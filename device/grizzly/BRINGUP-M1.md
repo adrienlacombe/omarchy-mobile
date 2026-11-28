@@ -9344,6 +9344,44 @@ After the USB reconnect, Fastboot confirmed slot A and
 stock D1 finished booting with enforcing verity and the
 original VBMeta digest.
 
+###### Offline mainline wrapper-plus-BE mux fixture
+
+Kernel [`ed5e7659316a`](https://github.com/adrienlacombe/linux-omarchy-mobile/commit/ed5e7659316a280ecc9e1baf5e293a7ed5fba4a4)
+builds as `7.3.0-rc6-omamobile-grizzly-dc9x00-be-csr`.
+It uses the selector 4 fixture's three display nodes and
+boot argument. Add `--require-dc9x00-be-csr` alongside
+`--dc9x00-binding <module> --require-dc9x00-be-gate` when
+packing the inventory ramdisk. PID 1 requests
+`sample_be_csr=1` only after the v73 read-only checks for
+42 unmounted partitions, the block comparison, UFS disk
+retirement and both SGIA bindings. The independent
+90-second timed return remains armed.
+
+The masked DC9x00 scaffold holds BE through runtime PM.
+The CPM check requires wrapper and BE AP votes of 1,
+DSI0, DSI1, FE0, FE1 and DP0 AP votes of 0, and selector 4
+gate status of 1. The sampler verifies frame-start is on
+input 4 at `0x0f46e020` and confirms the SGIA enable bit
+is clear before the single read of `0x0f6d4004`. It logs
+the raw result for comparison with stock D1's `0x4320`.
+The helper checks for one read and the BE release trace.
+The frame-start IRQ stays masked. The DSI0 PHY remains
+disabled and the device tree has no DSI0 host.
+
+The changed ARM64 objects, module and DTB built with
+`W=1`. Offline checks covered vote mismatches and transport
+errors, gate refusals, the one-shot trace parser and the
+legacy gate-only ramdisk. The five images passed checksum,
+AVB, DT, ramdisk, memory handoff and saved D1 slot-fit
+checks. The image manifest SHA-256 is
+`ebc263895b5a827767fdb5cd07449b9f62bfe142a84acea508cb4d9050c596a9`.
+
+Hardware verification remains pending. Use a fresh guarded
+NV backup before any attended slot B test. Compare the raw
+value, vote and gate logs, and mask readback, then return to
+stock A. The sample scope is the mux word. Frame-start
+status and external reset readiness remain unverified.
+
 ###### Mainline DSI0 readiness after stock connector registration
 
 The mainline prerequisite fixture at kernel

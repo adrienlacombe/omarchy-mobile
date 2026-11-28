@@ -37,6 +37,22 @@ grizzly_dc9x00_be_gate_trace() {
         END { exit !(armed && !failed && count == 8) }'
 }
 
+grizzly_dc9x00_be_csr_trace() {
+    # shellcheck disable=SC2016
+    "$1" awk -v irq="$2" '
+        /malibu-dc9x00 f600000\.display-controller: BE CSR before_read / {
+            if (++attempts != 1 || samples || !($0 ~ ("addr=0x0f6d4004 frame-start irq=" irq " masked$")))
+                failed = 1
+        }
+        /malibu-dc9x00 f600000\.display-controller: BE CSR sampled / {
+            if (++samples != 1 || attempts != 1 ||
+                $(NF - 1) !~ /^raw=0x[0-9a-f]+$/ || length($(NF - 1)) != 14 ||
+                $NF !~ /^mono_ns=[0-9]+$/)
+                failed = 1
+        }
+        END { exit !(attempts == 1 && samples == 1 && !failed) }'
+}
+
 grizzly_dc9x00_binding() (
     bb=$1
     module=/grizzly-inventory/malibu-dc9x00.ko
@@ -82,7 +98,17 @@ grizzly_dc9x00_binding() (
         stock_inventory_log 'DC9x00 BE selector 4 gate trace start'
     fi
 
-    if ! "$bb" insmod "$module"; then
+    set --
+    csr_marker=/grizzly-inventory/dc9x00-be-csr
+    if [ -e "$csr_marker" ] || [ -L "$csr_marker" ]; then
+        if ! { [ -f "$csr_marker" ] && [ ! -L "$csr_marker" ] && [ "$require_gate" = yes ]; }; then
+            stock_inventory_log 'DC9x00 skipped: BE CSR requires the selector 4 gate sampler'
+            return 1
+        fi
+        set -- sample_be_csr=1
+    fi
+
+    if ! "$bb" insmod "$module" "$@"; then
         stock_inventory_log 'DC9x00 module insertion failed'
         return 1
     fi
@@ -107,6 +133,13 @@ grizzly_dc9x00_binding() (
         return 1
     fi
     [ "$result" -eq 0 ] && stock_inventory_no_scsi_disks /sys/class/block || return 1
+    if [ "$#" -ne 0 ]; then
+        if ! "$bb" dmesg | grizzly_dc9x00_be_csr_trace "$bb" "$irq"; then
+            stock_inventory_log 'DC9x00 BE CSR sample incomplete'
+            return 1
+        fi
+        stock_inventory_log 'DC9x00 BE CSR one-shot sample verified'
+    fi
     if [ "$require_gate" = yes ]; then
         # Platform detach queues genpd power-off work.
         for attempt in 1 2 3 4 5; do
