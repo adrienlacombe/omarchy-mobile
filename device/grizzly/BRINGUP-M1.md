@@ -9411,6 +9411,35 @@ VBMeta digest. The result qualifies the mux word in this
 AP vote state. Frame-start status and external reset
 readiness remain unverified.
 
+###### Offline mainline BE vote lifetime fix
+
+Kernel [`9207e4d8a927`](https://github.com/adrienlacombe/linux-omarchy-mobile/commit/9207e4d8a9278e1d0d19f2baf1f04c625b907a61)
+builds as `7.3.0-rc6-omamobile-grizzly-dc9x00-be-csr-hold`.
+The corrected sampler retains its runtime PM reference
+after the guarded mux read. The driver core can take and
+drop its temporary reference during unbind while BE stays
+on. The remove callback then releases the sampler's
+reference. The failed-probe paths still release a reference
+they acquired, and the binding-only mode takes none.
+
+The fixture still requires the full AP vote check, the
+selector 4 gate reply and the frame-start mask readback
+before touching the mux. DSI0 host and PHY TX reads stay
+disabled. The NV guard and independent 90-second timed
+return are unchanged. The checker still requires one
+complete BE cycle and one mux read.
+
+The offline PM mock verified the reference count across
+probe, unbind and remove, plus the failure paths. The
+unchanged checker rejected the retained two-cycle trace
+and accepted a reconstructed single cycle. The ARM64
+module and DTB built with `W=1`. The five images passed
+checksum, AVB, DT, ramdisk, memory handoff and saved D1
+slot-fit checks. The image manifest SHA-256 is
+`823d99d9e02a9592f494ed953888a4bbcc57d23dd3df12e80eac5dd6e7b08cb0`.
+A slot B trial is still needed to verify the new release
+timing on the Pixel.
+
 ###### Mainline DSI0 readiness after stock connector registration
 
 The mainline prerequisite fixture at kernel
