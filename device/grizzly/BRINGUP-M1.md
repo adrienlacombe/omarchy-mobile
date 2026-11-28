@@ -9376,11 +9376,40 @@ AVB, DT, ramdisk, memory handoff and saved D1 slot-fit
 checks. The image manifest SHA-256 is
 `ebc263895b5a827767fdb5cd07449b9f62bfe142a84acea508cb4d9050c596a9`.
 
-Hardware verification remains pending. Use a fresh guarded
-NV backup before any attended slot B test. Compare the raw
-value, vote and gate logs, and mask readback, then return to
-stock A. The sample scope is the mux word. Frame-start
-status and external reset readiness remain unverified.
+###### Attended mainline wrapper-plus-BE mux trial
+
+On 2026-11-28, the guarded rescue saved and verified all
+nine NV partitions privately on the Mac (3,392,151,552
+bytes). Android stayed off between the backup and the
+single diagnostic boot. The five image staging checks
+passed, including the 8,192-byte `vendor_boot_b` readback.
+
+Ramoops and `SYSTEM_LAST_KMSG` record one read of
+`0x0f6d4004` at 6.428416 s. It returned `0x4320`,
+matching stock D1. Wrapper and BE were the only AP display
+votes set. DSI0, DSI1, FE0, FE1 and DP0 each reported zero.
+Selector 4 reported 1 and the sampled SGIA enable bit
+confirmed frame-start input 4 was masked. DSI0 host and
+PHY TX access stayed disabled. The guard verified 42
+read-only, unmounted LUN 0 partitions, and no SCSI disks
+remained at the timed return.
+
+The fixture verified the one-shot sample but reported an
+incomplete selector 4 trace. The runtime PM put after the
+sample released BE. Driver unbind then took and released
+another runtime PM reference, as expected from
+`__device_release_driver()`. Each cycle had ON ACK 5
+with readback 1, OFF ACK 0 with readback 0, and selector 4
+replies 0 → 1 → 1 → 0. The parser expects one cycle and
+rejected the two complete cycles. Module removal issued
+no second mux read.
+
+The timer requested restart at 91.203928 s. A USB-C
+reconnect restored Fastboot detection. Stock D1 completed
+boot on slot A with enforcing verity and the original
+VBMeta digest. The result qualifies the mux word in this
+AP vote state. Frame-start status and external reset
+readiness remain unverified.
 
 ###### Mainline DSI0 readiness after stock connector registration
 
