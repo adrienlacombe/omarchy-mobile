@@ -9506,6 +9506,45 @@ qualify the access. Keep frame-start masked, the pending
 read disabled, and DSI0 host and PHY TX reads disabled.
 The audited fixture retains its NV guard and timed return.
 
+###### Offline D1 BE clock-domain isolation and pending status
+
+In exact D1 `vs_drm.ko`, `dc_hw_enable_clock_domain_iso`
+at `0x31260` performs a full 32-bit write to FE/BE offset
+`0x80248` (AP `0x0f680248`). The helper writes `0xf`
+for isolate and `0` for release. The driver switches
+bits 3:0 together, without a read-modify-write or an
+isolation acknowledgment. The saved headers cover the
+separate GPCSR page and do not define these four signals.
+The binary identifies the control as clock-domain
+isolation but leaves the individual crossings unresolved.
+
+On stock suspend, the call at `0x2a8c4` disables BE
+interrupt sources and clears the pending and overflow
+latches. The pending clear at `0x33068` writes separately
+to `0x0f680008`. Only then does the call at `0x2a8d0`
+assert isolation. In the two corrected stock trace
+cycles, the source-enable word returned zero 20 and
+21 microseconds before the isolation writes. Neither
+cycle sampled pending status with isolation asserted.
+On resume, stock reads the mux before the isolation
+release. That sequence provides a pre-release witness
+for the mux alone.
+
+Exact D1 ABL also has a BE interrupt helper at
+`0xd6f54`. It reads BE-relative `0x80008` through
+`0xed8f4` at `0xd6f8c`, checks bit 0 and acknowledges
+the snapshot via a separate store at `0xd6fc0`. This
+is a second implementation of the pending/acknowledge
+sequence. Its callers supply no saved isolation or
+supplier state for the read.
+
+The stock evidence separates interrupt clearing from
+isolation. It leaves both the effect on pending-bit
+generation and the AP bus response while isolated
+unverified. Keep the frame-start IRQ masked, the
+pending-status sample disabled, and DSI0 host and PHY
+TX reads disabled.
+
 ###### Offline D1 BE IRQ bank readiness readbacks
 
 The exact D1 CPM selector 4 record at file offset
