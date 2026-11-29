@@ -10444,9 +10444,29 @@ and a byte-for-byte unpack roundtrip; the other four images match v11.
 Five-image SHA-256 and saved full slot-size checks passed. The v12
 `init_boot.img` SHA-256 is
 `e1822dfd2bb04fa28d0f8897e9ab4ec9ce5b5b0f386d9cbaef93e121caa716f6`.
-This candidate has not booted on D1. A live preflight, fresh NV backup
-after the stock A boot, attended approval and return to stock A remain
-required for a hardware trial.
+This candidate then required live preflight, a fresh NV backup after the
+stock A boot, attended approval and return to stock A.
+
+The attended v12 trial on 2026-11-29 completed those gates. The rescue
+copied and verified all nine NV partitions (3,392,151,552 bytes), and a
+separate Mac pass checked each size, SHA-256 digest and private file mode.
+The five v12 images passed live slot-size and AVB-envelope checks; the full
+`vendor_boot_b` readback matched. The RAM payload transferred and verified
+127,569,766 bytes. Fastboot returned on the 90-second timer, stock A was
+reselected, and exact D1 Android completed boot.
+
+The retained v12 console tail shows stock init repeatedly forking the
+`vendor_init` subcontext, whose `execv` fails with `No such file or
+directory`. The earlier v11 `Failed to remount / as 104000` and
+`SetupMountNamespaces failed` messages are absent from this v12 tail, and
+the subcontext attempt is evidence that init advanced further. The 2 MiB
+ramoops console wrapped during the rapid retry loop, however, so it no
+longer contains the earlier v12 mountpoint marker or the first failure.
+`SYSTEM_LAST_KMSG` retains only a truncated end of this boot. The trace
+collector reported `capture failed enforcing-context, trace or loss check`
+at 80 seconds. No modeset, ISR pending read or matching CRTC fence was
+verified. The subcontext executable path needs an offline fix before another
+trial; a new trial needs separate approval and a fresh NV backup.
 
 ###### Attended stock D1 BE trace
 
