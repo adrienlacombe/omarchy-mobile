@@ -9463,6 +9463,38 @@ requested restart at 91.239908 s and a USB-C reconnect
 restored Fastboot detection. Stock D1 completed boot on
 A with enforcing verity and its original VBMeta digest.
 
+###### Offline qualification of BE frame-start pending status
+
+The corrected wrapper-plus-BE trial qualifies the mux at
+`0x0f6d4004`. It confirms selector 4 is open and the
+SGIA leaf stays masked. The pending word at `0x0f680008`
+is in a separate register window. Both windows have GC
+rule `0x30303`, which establishes static access permission.
+The saved trial contains no pending word, isolation or
+external reset readback for the IRQ window.
+
+The exact factory `vs_drm.ko` confirms that
+`dc_hw_get_be_interrupt` reads the primary pending word
+at `0x32750` and acknowledges a nonzero snapshot with a
+separate write at `0x32768`. The non-IRQ check used during
+flip timeout and DC disable calls the same acknowledging
+helper via `vs_dc_check_interrupts`. The stock register
+dump takes a FE reference and writes control words before
+collecting the dump. Neither path provides a read-only
+BE-only test. The saved passive stock trace contains 60 mux
+reads and two source-enable reads at `0x0f680004`. It has
+zero pending-status reads. The source-enable reads were
+in the full supplier sequence, before re-isolation on
+suspend.
+
+The available evidence leaves wrapper-plus-BE access to
+the IRQ window unverified. A passive stock pending read
+with the matching vote and isolation state, or a verified
+read-only readiness indication for that bank, could
+qualify the access. Keep frame-start masked, the pending
+read disabled, and DSI0 host and PHY TX reads disabled.
+The audited fixture retains its NV guard and timed return.
+
 ###### Mainline DSI0 readiness after stock connector registration
 
 The mainline prerequisite fixture at kernel
