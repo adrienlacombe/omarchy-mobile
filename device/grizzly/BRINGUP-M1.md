@@ -9358,6 +9358,46 @@ existing ISR read while the normal display client runs.
 Mainline frame-start stays masked, and BE pending, DSI0 host
 and PHY TX reads stay disabled.
 
+###### Slot B feasibility for tracing the stock Composer ISR
+
+The saved revised `--dc-be-trace` boot proves that the D1
+probe can arm with the NV guard active. The guard passed at
+4.118647 s, the trace armed at 4.142954 s, and the 90-second
+timer requested the warm return. The probe at
+`vs_drm:dc_hw_get_be_interrupt+0x98` copies the result already
+in `w0` after the stock read of `0x0f680008`. It adds no
+MMIO. This boot used the inventory PID 1 and the scoped DTBO
+with both DSI hosts and PHYs disabled. It never starts Android
+or Composer, and the saved trace has zero pending samples.
+Extending its capture window would still leave Composer absent.
+
+The D1 Composer HAL normally runs from
+`/vendor/bin/hw/android.hardware.composer.drm-hwc3-service`.
+The exact factory vendor ramdisk's
+`first_stage_ramdisk/system/etc/fstab.malibu` selects the
+logical Android partitions by active slot. It also mounts
+the unsuffixed physical `metadata` at `/metadata` in first
+stage and `userdata` at `/data` later. Both are configured
+for writable mounts and marked `formattable`. Slot B selects
+the logical Android images but does not isolate those shared
+partitions. The current NV guard makes the five UFS parents
+read-only and checks for mounts and holders. Handing off to
+unmodified factory init with these guards cannot provide its
+normal writable Android storage environment.
+
+No existing guarded slot B fixture can combine the ISR probe
+with a normal stock Composer modeset. A separate RAM-backed
+Android environment would have to supply the writable Android
+paths and prove that it starts the exact D1 Composer, completes
+a modeset, and leaves the physical guard and independent timed
+return in force. Its trace would need to retain the existing
+ISR sample and correlate it with the stock IRQ and fence.
+Such a sample would describe stock's powered path and would
+not qualify mainline wrapper-and-BE-only access. No fixture was
+built or booted for this check. Mainline frame-start remains
+masked, and the mainline BE pending, DSI0 host and PHY TX reads
+remain disabled.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
