@@ -10256,14 +10256,50 @@ be mounted without `nosuid` for init's SELinux domain transition. The
 fixture runtime is being changed to check each loop device and mount before
 handoff. This is an emulated init milestone, not a Composer or scanout result.
 
-The next QEMU blocker is the labels on `/apex` and `/linkerconfig`. A plain
-tmpfs at those paths remains `tmpfs` under enforcing policy; the restricted
-init's APEX metadata write fails. Attempts to set `security.selinux` on
-tmpfs before policy load returned `EOPNOTSUPP`, and a pre-policy tmpfs
-`context=` mount failed with `EINVAL`. A late relabel from the inherited
-kernel domain received `relabelto` AVCs. A pre-labeled read-only layout for
-the fixed APEX metadata and linker configuration is under test. No further
-slot B Composer trial is ready yet.
+The next QEMU blocker was the `/apex` and `/linkerconfig` labels. A plain
+tmpfs at those paths stays `tmpfs` under enforcing policy, and the
+restricted init's APEX metadata write fails. Attempts to set
+`security.selinux` on tmpfs before policy load returned `EOPNOTSUPP`, a
+pre-policy tmpfs `context=` mount failed with `EINVAL`, and a late relabel
+from the inherited kernel domain received `relabelto` AVCs.
+
+The exact D1 init later mounted new tmpfs filesystems over `/apex` and
+`/linkerconfig`, hiding the pre-handoff views. PID 1 mountinfo and four
+early-init waits showed that the Runtime APEX under `/bootstrap-apex` and
+its `/mnt` backing source survived, while `/apex/.../linker64` and the
+`/system/bin/linker64` symlink did not resolve. This matches the separate
+bootstrap/default APEX mount namespaces described by
+[AOSP init](https://android.googlesource.com/platform/system/core/+/android16-release/init/mount_namespace.cpp),
+but the D1 result is from the exact stock binary in QEMU.
+
+A private QEMU prototype kept labeled EROFS parent views under `/mnt` and
+bound them over `/apex` and `/linkerconfig` in restricted `early-init`,
+after the tmpfs overlays. It then bound the Runtime and i18n child images
+onto precreated APEX directories. Both linker paths resolved immediately;
+stock `logd` executed and ran, while `servicemanager` reached the missing
+Binder device on QEMU virt. There was no APEX or linkerconfig AVC or failed
+init command. The public fixture now expresses this no-write order and
+carries the labeled parent views in the existing system image. A stricter
+QEMU run used the final canonical archive's system image and the
+byte-identical public restricted init script,
+with no extra pre-init APEX parent mounts. Stock init reached late-init;
+`logd` ran and `servicemanager` entered Binder before stopping on QEMU virt's
+missing `/dev/binder`. No APEX or linkerconfig AVC, failed bind or fatal
+appeared. The signed bundle must still pass offline checks before another
+attended slot B trial. The phone has not exercised this correction.
+
+The final private four-image archive is 127,569,766 bytes, SHA-256
+`f96e714dfaca1bb6c77998fbcaea5a056f9b1158a114ceb38c6e9dfc9e575dbe`.
+Two independent runs of the public repacker reproduced it byte for byte.
+The new five-image slot B bundle passed local checksum checks, AVB footer
+verification for all five images, the RSA-4096 public-key match for
+`init_boot`, and the packer's captured slot-size and bootloader checks.
+The replacement `init_boot.img` SHA-256 is
+`0f6cc24cf08212e75a9123f372db991c806ab35972c60dbb34b11ee35ace4810`;
+the other four images match the previous IRQ-guard bundle. The archive
+has not been transferred to the phone. An attended trial still needs a
+fresh nine-partition NV backup after stock A, live Fastboot checks, image
+readback and the independent 90-second return.
 
 ###### Attended stock D1 BE trace
 

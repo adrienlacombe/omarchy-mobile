@@ -13,7 +13,6 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
-import sys
 import tarfile
 from tempfile import NamedTemporaryFile, TemporaryDirectory
 
@@ -21,13 +20,13 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 PARTS = ("product", "system", "system_ext", "vendor")
 UUIDS = {
     "product": "0e07a38c-f82b-551d-8d86-8beeef56efa6",
-    "system": "d33a683d-0985-5e33-9ac9-cc90a23eecc4",
+    "system": "69be56ca-3674-5b9c-988a-09cadd6447c6",
     "system_ext": "413031a1-1603-5c20-afc2-bf55ba69c8e7",
     "vendor": "59f40e6b-a7a5-5c62-9895-484c87587f89",
 }
 IMAGE_HASHES = {
     "product": (10_731_520, "bd8d0eef88e50ceaccce0cb9e6e3743d323f28fa26ee2eb6d970614b6fdde76f"),
-    "system": (65_716_224, "f6f405e510ce55848c5fe0a60f92787c56ed7815d79df6a8751fc4c20037c707"),
+    "system": (65_724_416, "c6f0ae1618c8a2e17bcaff2a13bb6f75a300c2e24cc685717c84de19469b5bb2"),
     "system_ext": (69_632, "91b38410e2f0fb543f15ce0d38341201fe870832f2575b954e58afedeab01c10"),
     "vendor": (52_322_304, "05cbd55bced6ca430c9970abe0eaa8820f6047223080ef8c388c83a5d9b1a720"),
 }
@@ -38,6 +37,13 @@ CONTEXT_PATHS = (
     "vendor/etc/selinux/vendor_file_contexts",
     "vendor/odm/etc/selinux/odm_file_contexts",
 )
+EXTRA_CONTEXTS = (
+    b"/system/etc/grizzly-composer/apex-root u:object_r:apex_mnt_dir:s0\n",
+    rb"/system/etc/grizzly-composer/apex-root/com\.android\.runtime(@1)? u:object_r:apex_mnt_dir:s0" + b"\n",
+    rb"/system/etc/grizzly-composer/apex-root/com\.android\.i18n(@1)? u:object_r:apex_mnt_dir:s0" + b"\n",
+    rb"/system/etc/grizzly-composer/apex-root/apex-info-list\.xml u:object_r:apex_info_file:s0" + b"\n",
+    b"/system/etc/grizzly-composer/linkerconfig-root(/.*)? u:object_r:linkerconfig_file:s0\n",
+)
 APEX_LINKS = {
     "system/bin/linker64": "/apex/com.android.runtime/bin/linker64",
     **{f"system/lib64/{name}.so": f"/apex/com.android.runtime/lib64/bionic/{name}.so"
@@ -47,9 +53,11 @@ APEX_LINKS = {
 INPUT_SIZE = 123_929_245
 INPUT_SHA256 = "2a1ee3e0ed9d76192ad84d59457c53c55513eaa50beaa1c4619bd739c569d090"
 CONTEXT_SHA256 = "6b06eff6cd7cc9f8103ca373d15ab3e9665f847fb06dcc0e002b6252a763866f"
+GENERATED_CONTEXT_SHA256 = "3ecc696df799c3bc6ea0d0d2dcb25c5bb307e252fc42e2526cbb1c06bb81e14f"
+INIT_RC_SHA256 = "6e01b402f692c30ae1f6e10594a8265232a0213c52688c693653fce1ae0236bd"
 MKFS_SHA256 = "2d788644a67d905e6d2e5d27d35533f7e2207133526d575bfed905e1e8140f09"
-OUTPUT_SIZE = 127_568_419
-OUTPUT_SHA256 = "607e4c5e6c89a0996f8828b45908736b310f8f12cad6cadf9b6b9918cc7801c5"
+OUTPUT_SIZE = 127_569_766
+OUTPUT_SHA256 = "f96e714dfaca1bb6c77998fbcaea5a056f9b1158a114ceb38c6e9dfc9e575dbe"
 MAX_PAYLOAD = 150_000_000
 
 
@@ -118,7 +126,35 @@ def make_contexts(root, destination):
     contexts = b"".join((root / name).read_bytes() + b"\n" for name in CONTEXT_PATHS)
     if hashlib.sha256(contexts).hexdigest() != CONTEXT_SHA256:
         raise ValueError("stock D1 file contexts changed")
+    contexts += b"".join(EXTRA_CONTEXTS)
+    if hashlib.sha256(contexts).hexdigest() != GENERATED_CONTEXT_SHA256:
+        raise ValueError("generated D1 file contexts changed")
     destination.write_bytes(contexts)
+
+
+def stage_labeled_parents(root):
+    system = root / "system"
+    composer = system / "etc/grizzly-composer"
+    apex = composer / "apex-root"
+    linkerconfig = composer / "linkerconfig-root"
+    for directory in (apex, linkerconfig):
+        directory.mkdir(mode=0o755)
+        directory.chmod(0o755)
+    for name in ("com.android.runtime", "com.android.i18n"):
+        mountpoint = apex / name
+        mountpoint.mkdir(mode=0o755)
+        mountpoint.chmod(0o755)
+        (apex / f"{name}@1").symlink_to(f"/apex/{name}")
+    shutil.copyfile(composer / "apex-info-list.xml", apex / "apex-info-list.xml")
+    shutil.copyfile(composer / "ld.config.txt", linkerconfig / "ld.config.txt")
+    (apex / "apex-info-list.xml").chmod(0o644)
+    (linkerconfig / "ld.config.txt").chmod(0o644)
+    init_rc = Path(__file__).with_name("stock-composer-init.rc")
+    if digest(init_rc) != INIT_RC_SHA256:
+        raise ValueError("restricted Composer init.rc changed")
+    target = system / "etc/init/hw/init.rc"
+    shutil.copyfile(init_rc, target)
+    target.chmod(0o644)
 
 
 def build_images(work, image):
@@ -199,6 +235,7 @@ def main():
             root.mkdir()
             (work / "images").mkdir()
             extract_pinned_input(archive, root)
+            stage_labeled_parents(root)
             make_contexts(root, work / "combined_file_contexts")
             build_images(work, args.docker_image)
             pack_images(work / "images", output)

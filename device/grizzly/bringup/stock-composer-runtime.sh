@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # shellcheck shell=sh
-# shellcheck disable=SC2034,SC2154
+# shellcheck disable=SC2034,SC2100,SC2154
 
 composer_home=/grizzly-composer
 composer_root=/grizzly-composer-root
@@ -84,21 +84,29 @@ stock_composer_payload() (
                    END { exit (ok != 1) }' /proc/meminfo &&
         "$bb" mkdir -m 0755 "$composer_root" || return 1
     bundle=$composer_root/.payload.tar
+    images=$composer_root/.parts
     # Decode and extract separately so a decoder error cannot be masked by tar.
-    "$decode" -dc "$stage/$name" > "$bundle" &&
-        "$bb" tar -xf "$bundle" -C "$composer_root" &&
+    "$decode" -dc "$stage/$name" > "$bundle" || return 1
+    entries=$("$bb" tar -tf "$bundle") || return 1
+    expected=$(printf '%s\n' product.erofs system.erofs system_ext.erofs vendor.erofs)
+    [ "$entries" = "$expected" ] && "$bb" mkdir -m 0700 "$images" &&
+        "$bb" tar -xf "$bundle" -C "$images" &&
         "$bb" rm -f "$bundle" "$stage/$name" || return 1
+    for part in system system_ext product vendor; do
+        [ -f "$images/$part.erofs" ] && [ ! -L "$images/$part.erofs" ] &&
+            [ "$("$bb" stat -c %s "$images/$part.erofs")" -gt 4096 ] &&
+            "$bb" chmod 0400 "$images/$part.erofs" || return 1
+    done
     for tree in system vendor product system_ext apex dev proc sys data metadata linkerconfig mnt; do
         [ ! -L "$composer_root/$tree" ] && "$bb" mkdir -p "$composer_root/$tree" || return 1
     done
     [ ! -e "$composer_root/etc" ] && [ ! -L "$composer_root/etc" ] &&
         "$bb" ln -s /system/etc "$composer_root/etc" &&
         [ "$("$bb" readlink "$composer_root/etc")" = /system/etc ] || return 1
-    [ -x "$composer_root/system/bin/init" ] && [ -f "$composer_root/system/etc/init/hw/init.rc" ] &&
-        [ -f "$composer_root/system/etc/grizzly-composer/ld.config.txt" ] &&
-        "$bb" cp "$composer_root/system/etc/grizzly-composer/ld.config.txt" \
-            "$composer_root/linkerconfig/ld.config.txt" || return 1
-    stock_inventory_log 'Composer RAM archive length and SHA-256 verified'
+    [ ! -e "$composer_root/odm" ] && [ ! -L "$composer_root/odm" ] &&
+        "$bb" mkdir -m 0755 "$composer_root/odm" &&
+        "$bb" ln -s /vendor/odm/etc "$composer_root/odm/etc" || return 1
+    stock_inventory_log 'Composer labeled EROFS archive length and SHA-256 verified'
 )
 
 stock_composer_loop_minor() (
@@ -115,6 +123,60 @@ stock_composer_loop_minor() (
     printf '%s\n' "$minor"
 )
 
+# The stock partition labels are stored as EROFS security xattrs. Rootfs
+# copies cannot be relabeled after the exact D1 policy becomes enforcing.
+# Mount the four RAM images before entering stock init. In particular, system
+# must not be nosuid: stock init re-executes across a SELinux domain boundary.
+stock_composer_partition() (
+    part=$1
+    loop=$2
+    image=$composer_root/.parts/$part.erofs
+    target=$composer_root/$part
+    loopnode=$composer_home/loop-$loop
+    block=/sys/class/block/loop$loop
+    case $part:$loop in system:2|system_ext:3|product:4|vendor:5) ;; *) return 1 ;; esac
+    [ -f "$image" ] && [ ! -L "$image" ] &&
+        [ -d "$target" ] && [ ! -L "$target" ] &&
+        [ -z "$("$bb" ls -A "$target")" ] &&
+        [ ! -e "$loopnode" ] && [ ! -L "$loopnode" ] &&
+        [ ! -e "$block/loop/backing_file" ] || return 1
+    minor=$(stock_composer_loop_minor /sys "$loop") || return 1
+    "$bb" mknod -m 0600 "$loopnode" b 7 "$minor" &&
+        "$bb" losetup -r "$loopnode" "$image" &&
+        [ "$("$bb" cat "$block/ro")" = 1 ] &&
+        [ "$("$bb" cat "$block/loop/backing_file")" = "$image" ] &&
+        "$bb" mount -t erofs -o ro,nodev "$loopnode" "$target" || return 1
+    # Check both the block read-only bit and the mounted filesystem state.
+    # shellcheck disable=SC2016
+    "$bb" awk -v target="$target" '$5 == target {
+        count++; if ($6 !~ /^ro(,|$)/) bad++;
+        for (i=7; i<=NF; i++) if ($i == "-") {
+            if ($(i+1) == "erofs") erofs++;
+            break;
+        }
+    } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || return 1
+    stock_inventory_log "Composer labeled partition ready part=$part loop=$loop ro=1"
+)
+
+stock_composer_partitions() {
+    stock_composer_partition system 2 &&
+        stock_composer_partition system_ext 3 &&
+        stock_composer_partition product 4 &&
+        stock_composer_partition vendor 5 &&
+        [ -x "$composer_root/system/bin/init" ] &&
+        [ -f "$composer_root/system/etc/init/hw/init.rc" ] &&
+        [ -f "$composer_root/system/etc/grizzly-composer/apex-root/apex-info-list.xml" ] &&
+        [ -d "$composer_root/system/etc/grizzly-composer/apex-root/com.android.runtime" ] &&
+        [ -d "$composer_root/system/etc/grizzly-composer/apex-root/com.android.i18n" ] &&
+        [ "$("$bb" readlink "$composer_root/system/etc/grizzly-composer/apex-root/com.android.runtime@1")" = \
+            /apex/com.android.runtime ] &&
+        [ "$("$bb" readlink "$composer_root/system/etc/grizzly-composer/apex-root/com.android.i18n@1")" = \
+            /apex/com.android.i18n ] &&
+        [ -f "$composer_root/system/etc/grizzly-composer/linkerconfig-root/ld.config.txt" ] &&
+        [ "$("$bb" sha256sum < "$composer_root/system/etc/grizzly-composer/linkerconfig-root/ld.config.txt")" = \
+          "$("$bb" sha256sum < "$composer_root/system/etc/grizzly-composer/ld.config.txt")" ]
+}
+
 # Stock first-stage init mounts /mnt as tmpfs before second-stage namespace
 # setup. Keep the read-only APEX loop mounts beneath the same private tmpfs;
 # mounting it later would hide their source paths.
@@ -130,6 +192,8 @@ stock_composer_mnt() (
     stock_inventory_log 'Composer private /mnt tmpfs ready before APEX mounts'
 )
 
+# Keep the read-only APEX sources under /mnt. Stock second-stage init
+# overmounts /apex, so restricted early-init binds each child afterward.
 stock_composer_apex() (
     id=$1
     loop=$2
@@ -137,7 +201,6 @@ stock_composer_apex() (
     loopnode=$composer_home/loop-$loop
     archive=$composer_root/system/apex/$id.apex
     target=$composer_root/mnt/grizzly-composer/apex/$id
-    link=$composer_root/apex/$id
     block=/sys/class/block/loop$loop
     apex_fail() {
         stock_inventory_log "Composer APEX refused id=$id loop=$loop step=$1"
@@ -148,7 +211,7 @@ stock_composer_apex() (
         [ ! -e "$block/loop/backing_file" ] || { apex_fail preflight; return 1; }
     minor=$(stock_composer_loop_minor /sys "$loop") || { apex_fail device-number; return 1; }
     { "$bb" unzip -p "$archive" apex_payload.img > "$img" && [ -s "$img" ] &&
-        "$bb" chmod 0400 "$img" && "$bb" mkdir -p "$target" "$link"; } ||
+        "$bb" chmod 0400 "$img" && "$bb" mkdir -p "$target"; } ||
         { apex_fail extract; return 1; }
     { "$bb" mknod -m 0600 "$loopnode" b 7 "$minor" &&
         "$bb" losetup -r "$loopnode" "$img"; } || { apex_fail attach; return 1; }
@@ -157,7 +220,6 @@ stock_composer_apex() (
         { apex_fail readback; return 1; }
     "$bb" mount -t erofs -o ro,nosuid,nodev "$loopnode" "$target" ||
         { apex_fail mount; return 1; }
-    "$bb" mount --bind "$target" "$link" || { apex_fail bind; return 1; }
     stock_inventory_log "Composer APEX ready id=$id loop=$loop minor=$minor ro=1"
 )
 
@@ -312,7 +374,7 @@ stock_composer_run() {
         stock_composer_fail receive
         return 1
     fi
-    if ! { stock_composer_payload && stock_composer_mnt &&
+    if ! { stock_composer_payload && stock_composer_partitions && stock_composer_mnt &&
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
         stock_composer_bootstrap_linker && stock_composer_check_time 68; }; then
