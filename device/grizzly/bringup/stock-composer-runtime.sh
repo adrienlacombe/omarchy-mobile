@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: MIT
+# shellcheck shell=sh
+# shellcheck disable=SC2034,SC2154
+
+composer_home=/grizzly-composer
+composer_root=/grizzly-composer-root
+composer_inventory=/grizzly-inventory
+composer_runtime=$composer_home/runtime
+composer_manifest=$composer_home/display.modules
+composer_guard=$composer_inventory/nv-verified
+
+stock_composer_fail() {
+    stock_inventory_log "Composer startup refused at step=$1"
+    return 1
+}
+
+stock_composer_timer_arm() {
+    [ -x "$composer_runtime" ] && [ ! -L "$composer_runtime" ] &&
+        [ ! -e "$composer_home/.timer-armed" ] && [ ! -L "$composer_home/.timer-armed" ] ||
+        return 1
+    "$composer_runtime" return &
+    composer_timer=$!
+    for _composer_try in 1 2 3; do
+        if stock_composer_timer_alive; then
+            stock_inventory_log 'Composer independent warm return armed deadline_s=90'
+            return 0
+        fi
+        "$bb" sleep 1 || break
+    done
+    "$bb" kill -KILL "$composer_timer" 2>/dev/null || :
+    wait "$composer_timer" 2>/dev/null || :
+    return 1
+}
+
+stock_composer_timer_alive() {
+    [ -f "$composer_home/.timer-armed" ] && [ ! -L "$composer_home/.timer-armed" ] &&
+        "$bb" kill -0 "$composer_timer"
+}
+
+stock_composer_check_time() {
+    stock_composer_timer_alive &&
+        IFS=' ' read -r composer_uptime _ < /proc/uptime &&
+        [ "${composer_uptime%%.*}" -lt "$1" ]
+}
+
+stock_composer_guard_recheck() {
+    [ -f "$composer_guard" ] && [ ! -L "$composer_guard" ] &&
+        stock_nv_guard "$bb" /sys/class/block /proc/self/mountinfo "$composer_inventory/composer-nv-recheck"
+}
+
+stock_composer_i2c_check() (
+    set +f
+    panel=/sys/bus/platform/drivers/i2c_designware
+    [ -L "$panel/3a1ce000.i2c" ] && [ -L "$panel/3a1cd000.i2c" ] || return 1
+    for entry in "$panel"/*; do
+        [ -L "$entry" ] || continue
+        case ${entry##*/} in 3a1ce000.i2c|3a1cd000.i2c|module) ;; *) return 1 ;; esac
+    done
+)
+
+stock_composer_payload() (
+    stage=$composer_home/payload
+    name=part-01.tar.zst
+    meta=$composer_home/payload.sha256
+    size=$composer_home/payload.bytes
+    decode=$composer_home/zstd
+    for path in "$stage/$name" "$meta" "$size" "$decode"; do
+        [ -f "$path" ] && [ ! -L "$path" ] || return 1
+    done
+    [ -x "$decode" ] && [ "$( "$bb" readlink -f "$stage" )" = "$stage" ] || return 1
+    IFS=' ' read -r hash recorded more < "$meta" &&
+        [ "${#hash}" -eq 64 ] && [ "$recorded" = "$name" ] && [ -z "$more" ] || return 1
+    case $hash in *[!0-9a-f]*) return 1 ;; esac
+    IFS= read -r bytes < "$size" || return 1
+    case $bytes in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#bytes}" -le 9 ] && [ "$bytes" -gt 0 ] && [ "$bytes" -le 150000000 ] &&
+        [ "$( "$bb" stat -c %s "$stage/$name" )" = "$bytes" ] || return 1
+    [ "$( "$bb" sha256sum < "$stage/$name" )" = "$hash  -" ] || return 1
+    # Factory SELinux permits init's early policy files on rootfs, before restorecon.
+    # shellcheck disable=SC2016
+    "$bb" awk '$5 == "/" { for (i=6; i<=NF; i++) if ($i == "-" && $(i+1) == "rootfs") ok++ }
+               END { exit (ok != 1) }' /proc/self/mountinfo &&
+        "$bb" awk '$1 == "MemAvailable:" && $2 >= 2097152 { ok++ }
+                   END { exit (ok != 1) }' /proc/meminfo &&
+        "$bb" mkdir -m 0755 "$composer_root" || return 1
+    bundle=$composer_root/.payload.tar
+    # Decode and extract separately so a decoder error cannot be masked by tar.
+    "$decode" -dc "$stage/$name" > "$bundle" &&
+        "$bb" tar -xf "$bundle" -C "$composer_root" &&
+        "$bb" rm -f "$bundle" "$stage/$name" || return 1
+    for tree in system vendor product system_ext apex dev proc sys data metadata linkerconfig mnt; do
+        [ ! -L "$composer_root/$tree" ] && "$bb" mkdir -p "$composer_root/$tree" || return 1
+    done
+    [ -x "$composer_root/system/bin/init" ] && [ -f "$composer_root/system/etc/init/hw/init.rc" ] &&
+        [ -f "$composer_root/system/etc/grizzly-composer/ld.config.txt" ] &&
+        "$bb" cp "$composer_root/system/etc/grizzly-composer/ld.config.txt" \
+            "$composer_root/linkerconfig/ld.config.txt" || return 1
+    stock_inventory_log 'Composer RAM archive length and SHA-256 verified'
+)
+
+stock_composer_apex() (
+    id=$1
+    loop=$2
+    img=$composer_root/.$id.apex.img
+    loopnode=$composer_home/loop-$loop
+    archive=$composer_root/system/apex/$id.apex
+    target=$composer_root/mnt/grizzly-composer/apex/$id
+    link=$composer_root/apex/$id
+    [ -f "$archive" ] && [ ! -L "$archive" ] && [ ! -e "$target" ] && [ ! -L "$target" ] &&
+        [ ! -e "$loopnode" ] && [ ! -L "$loopnode" ] &&
+        [ ! -e "/sys/class/block/loop$loop/loop/backing_file" ] || return 1
+    "$bb" unzip -p "$archive" apex_payload.img > "$img" && [ -s "$img" ] &&
+        "$bb" chmod 0400 "$img" && "$bb" mkdir -p "$target" "$link" &&
+        "$bb" mknod -m 0600 "$loopnode" b 7 "$loop" &&
+        "$bb" losetup -r "$loopnode" "$img" &&
+        [ "$( "$bb" cat "/sys/class/block/loop$loop/ro" )" = 1 ] &&
+        [ "$( "$bb" cat "/sys/class/block/loop$loop/loop/backing_file" )" = "$img" ] &&
+        "$bb" mount -t erofs -o ro,nosuid,nodev "$loopnode" "$target" &&
+        "$bb" mount --bind "$target" "$link"
+)
+
+# Read kernel registration data only. Do not open the existing devices.
+stock_composer_node() (
+    name=$1
+    mode=$2
+    owner=$3
+    required=${4:-yes}
+    set +f
+    found=
+    for sysnode in /sys/dev/char/*; do
+        [ -L "$sysnode" ] && [ -r "$sysnode/uevent" ] || continue
+        "$bb" grep -Fxq "DEVNAME=$name" "$sysnode/uevent" || continue
+        [ -z "$found" ] || return 1
+        found=${sysnode##*/}
+    done
+    if [ -z "$found" ]; then
+        [ "$required" = no ] || return 1
+        stock_inventory_log "Composer optional device unavailable path=/dev/$name"
+        return 0
+    fi
+    case $found in *[!0-9:]*) return 1 ;; esac
+    major=${found%:*}
+    minor=${found#*:}
+    case $major$minor in *[!0-9]*) return 1 ;; esac
+    [ -n "$major" ] && [ -n "$minor" ] && [ "$major" -ge 1 ] || return 1
+    dest=$composer_root/dev/$name
+    [ ! -L "$dest" ] && [ ! -e "$dest" ] &&
+        "$bb" mknod -m "$mode" "$dest" c "$major" "$minor" &&
+        "$bb" chown "$owner" "$dest"
+)
+
+stock_composer_devices() (
+    root=$composer_root
+    "$bb" mount -t tmpfs -o mode=0755,nosuid,noexec,size=16m tmpfs "$root/dev" &&
+        "$bb" mount --bind /proc "$root/proc" &&
+        "$bb" mount --bind /sys "$root/sys" &&
+        "$bb" mount -t selinuxfs -o nosuid,nodev,noexec selinuxfs "$root/sys/fs/selinux" &&
+        "$bb" mkdir -m 0755 "$root/dev/binderfs" "$root/dev/dri" "$root/dev/dma_heap" "$root/dev/socket" &&
+        "$bb" mount -t binder -o stats=global binder "$root/dev/binderfs" &&
+        "$composer_runtime" binder || return 1
+    "$bb" mknod -m 0666 "$root/dev/null" c 1 3 &&
+        "$bb" mknod -m 0666 "$root/dev/zero" c 1 5 &&
+        "$bb" mknod -m 0666 "$root/dev/random" c 1 8 &&
+        "$bb" mknod -m 0666 "$root/dev/urandom" c 1 9 &&
+        "$bb" mknod -m 0600 "$root/dev/kmsg" c 1 11 &&
+        "$bb" mknod -m 0600 "$root/dev/console" c 5 1 || return 1
+    for _composer_try in 1 2 3 4 5; do
+        [ -d /sys/class/drm/card0-DSI-1 ] && break
+        "$bb" sleep 1 || return 1
+    done
+    [ -d /sys/class/drm/card0-DSI-1 ] &&
+        stock_composer_node dri/card0 0666 0:1003 &&
+        stock_composer_node pvrsrvkm 0666 1000:1003 &&
+        stock_composer_node pvr_sync 0666 1000:1003 no &&
+        stock_composer_node dri/renderD128 0666 0:1003 no &&
+        stock_composer_node dma_heap/system 0444 1000:1000 &&
+        stock_composer_node dma_heap/system-uncached 0444 1000:1000 &&
+        stock_composer_node dma_heap/system-secure 0444 1000:1000 no || return 1
+    block_nodes=$("$bb" find "$root/dev" -type b -print) || return 1
+    [ -z "$block_nodes" ] || return 1
+    stock_inventory_log 'Composer private /dev prepared without block nodes'
+)
+
+stock_composer_run() {
+    if ! { [ "$$" -eq 1 ] && stock_composer_timer_alive && stock_composer_guard_recheck &&
+        [ -r /proc/bootconfig ] && [ -r /proc/cmdline ] &&
+        ! "$bb" grep -q 'androidboot\.init_rc' /proc/bootconfig /proc/cmdline; }; then
+        stock_composer_fail pre-receive
+        return 1
+    fi
+    if ! { stock_panel_check_dp_off /sys/firmware/devicetree/base &&
+        (panel_other_buses='3a1ca000.i2c 3bdcb000.i2c'; stock_panel_scope_i2c /sys) &&
+        stock_usb2_test "$bb" composer-receiver &&
+        stock_composer_i2c_check && stock_composer_guard_recheck && stock_composer_check_time 60; }; then
+        stock_composer_fail receive
+        return 1
+    fi
+    if ! { stock_composer_payload &&
+        stock_composer_apex com.android.runtime 0 &&
+        stock_composer_apex com.android.i18n 1 && stock_composer_check_time 68; }; then
+        stock_composer_fail ram-root
+        return 1
+    fi
+    if ! { stock_composer_trace_arm && stock_inventory_modules load "$composer_manifest" &&
+        "$bb" insmod "$composer_home/modules/rust_binder.ko" >/dev/kmsg 2>&1 &&
+        "$bb" insmod "$composer_home/modules/pvrsrvkm.ko" >/dev/kmsg 2>&1; }; then
+        stock_composer_fail module-load
+        return 1
+    fi
+    if ! { stock_composer_devices && stock_composer_trace_start && stock_composer_guard_recheck &&
+        stock_composer_check_time 72; }; then
+        stock_composer_fail handoff
+        return 1
+    fi
+    stock_inventory_log 'Composer restricted Android handoff begins with guarded UFS and live return timer'
+    exec "$composer_runtime" android
+}

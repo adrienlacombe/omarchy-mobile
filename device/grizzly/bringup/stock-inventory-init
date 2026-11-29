@@ -14,6 +14,7 @@ single_lun_marker=/grizzly-inventory/single-lun-only
 single_disk_marker=/grizzly-inventory/single-disk-only
 gpt_scan_marker=/grizzly-inventory/gpt-scan-only
 systemd_root_marker=/grizzly-systemd/root.sh
+composer_root_marker=/grizzly-inventory/ram-composer
 inventory_prefix=grizzly-stock-inventory
 if [ -e "$mainline_marker" ] || [ -L "$mainline_marker" ]; then
     inventory_prefix=grizzly-mainline-inventory
@@ -33,7 +34,7 @@ end_inventory() {
 }
 
 start_return_timer() {
-    if [ -f "$systemd_root_marker" ]; then
+    if [ "${1:-}" != composer ] && [ -f "$systemd_root_marker" ]; then
         /grizzly-systemd/return &
         timer=$!
         for wait in 1 2 3 4 5; do
@@ -47,8 +48,8 @@ start_return_timer() {
         return 1
     fi
     (
-        case $fixture in
-            inventory|mainline-inventory) delay=90 ;;
+        case "${1:-$fixture}" in
+            inventory|mainline-inventory|composer) delay=90 ;;
             nv-reader) delay=1200 ;;
             *) delay=20 ;;
         esac
@@ -57,7 +58,7 @@ start_return_timer() {
             stock_inventory_log "return timer sleep failed delay_s=$delay"
             exit 1
         fi
-        case $fixture in
+        case "${1:-$fixture}" in
             handoff-only)
                 if stock_inventory_handoff /proc/modules /sys/class/block; then
                     stock_inventory_log "before restart modules=0 scsi_disks=0"
@@ -294,7 +295,7 @@ run_mainline_inventory() {
         /grizzly-inventory/handoff-only /grizzly-inventory/preloads-only \
         /grizzly-inventory/preloaded.modules /grizzly-inventory/nv-guard-only \
         /grizzly-inventory/nv-reader-mode /grizzly-inventory/ufs-refclk-only \
-        /grizzly-inventory/ufs-power-trace /grizzly-inventory/usb2-test; do
+        /grizzly-inventory/ufs-power-trace /grizzly-inventory/usb2-test "$composer_root_marker"; do
         if [ -e "$conflict" ] || [ -L "$conflict" ]; then
             end_inventory 'ambiguous mainline inventory fixture'
         fi
@@ -748,7 +749,24 @@ elif [ -e /grizzly-inventory/preloads-only ] || [ -L /grizzly-inventory/preloads
 elif [ -e /grizzly-inventory/nv-reader-mode ] || [ -L /grizzly-inventory/nv-reader-mode ]; then
     fixture=nv-reader
 fi
-start_return_timer
+if [ -e "$composer_root_marker" ] || [ -L "$composer_root_marker" ]; then
+    if ! { [ "$fixture" = inventory ] && [ ! -e "$systemd_root_marker" ] && [ ! -L "$systemd_root_marker" ] &&
+          [ -f /grizzly-inventory/stock-composer-runtime.sh ] && [ ! -L /grizzly-inventory/stock-composer-runtime.sh ]; }; then
+        start_return_timer composer
+        end_inventory "ambiguous RAM Composer fixture"
+    fi
+    # shellcheck source=stock-composer-runtime.sh
+    . /grizzly-inventory/stock-composer-runtime.sh
+    if ! stock_composer_timer_arm; then
+        start_return_timer composer
+        end_inventory "Composer independent timer failed"
+    fi
+    [ -f "$composer_root_marker" ] && [ ! -L "$composer_root_marker" ] ||
+        end_inventory "RAM Composer marker invalid"
+    fixture=composer
+else
+    start_return_timer
+fi
 
 "$bb" grep -Eq '^ramoops(-?[0-9]+)?[[:space:]].*\(E' /proc/consoles ||
     end_inventory "ramoops console missing"
@@ -862,6 +880,18 @@ if [ "$fixture" = nv-reader ]; then
     fi
     nv_snapshot_output=/grizzly-inventory/nv-verified
 fi
+if [ "$fixture" = composer ]; then
+    [ "$usb2_requested" = yes ] && [ ! -e /grizzly-inventory/usb2-ep0 ] &&
+        [ ! -L /grizzly-inventory/usb2-ep0 ] &&
+        [ -f /grizzly-inventory/stock-dsi0-panel.sh ] && [ ! -L /grizzly-inventory/stock-dsi0-panel.sh ] &&
+        [ -f /grizzly-inventory/stock-composer-trace.sh ] && [ ! -L /grizzly-inventory/stock-composer-trace.sh ] ||
+        end_inventory "Composer transport or trace missing"
+    nv_snapshot_output=/grizzly-inventory/nv-verified
+    # shellcheck source=stock-dsi0-panel.sh
+    . /grizzly-inventory/stock-dsi0-panel.sh
+    # shellcheck source=stock-composer-trace.sh
+    . /grizzly-inventory/stock-composer-trace.sh
+fi
 nv_guard_requested=no
 if [ -e "$nv_guard_marker" ] || [ -L "$nv_guard_marker" ]; then
     if [ ! -f "$nv_guard_marker" ] || [ -L "$nv_guard_marker" ] ||
@@ -875,6 +905,10 @@ if [ -e "$nv_guard_marker" ] || [ -L "$nv_guard_marker" ]; then
 fi
 check_factory_preloads startup || end_inventory "inventory startup checks failed"
 stock_inventory_modules check || end_inventory "module manifest rejected"
+if [ "$fixture" = composer ]; then
+    stock_inventory_modules check /grizzly-composer/display.modules ||
+        end_inventory "Composer module manifest rejected"
+fi
 ufs_uic_marker=/grizzly-inventory/ufs-uic-trace
 if [ -e "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ]; then
     ufs_uic_helper=/grizzly-inventory/stock-ufs-uic-trace.sh
@@ -1065,6 +1099,12 @@ if stock_inventory_scan /sys/class/block yes; then
     if [ "$nv_guard_requested" = yes ]; then
         stock_nv_guard "$bb" /sys/class/block /proc/self/mountinfo /grizzly-inventory/nv-ro "$nv_snapshot_output" ||
             end_inventory "NV guard failed"
+        if [ "$fixture" = composer ]; then
+            # shellcheck source=stock-usb2-test.sh
+            . /grizzly-inventory/usb2-test.sh
+            stock_composer_run || end_inventory "Composer trial stopped"
+            end_inventory "Composer handoff returned unexpectedly"
+        fi
         if [ "$dc_be_csr_requested" = yes ]; then
             # shellcheck source=stock-dc-be-csr.sh
             . "$dc_be_csr_helper"

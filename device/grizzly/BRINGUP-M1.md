@@ -9597,6 +9597,65 @@ commit with the matching fence in the BE IRQ containing the
 existing pending sample. Keep mainline frame-start masked.
 No boot bundle, new MMIO, reboot or flash was performed.
 
+###### Offline D1 RAM Composer fixture
+
+Built a private five-image slot B bundle and a separate
+123,929,245-byte RAM payload. The payload includes stock
+boot animation and its assets, the Runtime and i18n APEX
+images, and the exact ANGLE and PowerVR EGL implementations
+selected by the D1 properties. The fixture uses the audited
+rescue board tree with the same DP-off overlay that previously
+registered the stock DSI0 connector.
+
+The known ABL initrd window is 64 MiB. The signed inventory
+ramdisk pins the payload's length and digest, and the stock
+ACM gadget receives it once into RAM after the NV guard.
+The receiver verifies the hash before accepting the payload.
+The sender requires the matching fixture handshake. The
+fixture then disconnects the gadget, rechecks the guard,
+mounts the two RAM-backed APEX images read-only, and
+prepares a private `/dev` without physical block nodes.
+The independent return timer requests a warm restart at
+90 seconds. A failed precondition parks PID 1 for the timer.
+
+The restricted Android init starts logd, servicemanager,
+the stock Pixel allocator, Composer, SurfaceFlinger and
+stock boot animation. It stages data and metadata paths in
+RAM and skips the factory mount, modem and storageproxy
+startup scripts. The stock display driver supplies MMIO
+through its normal operations. The trace adds no MMIO
+or extra DRM client.
+
+The trace arms before loading exact D1 `vs_drm.ko`.
+It copies the return value already in `w0` at
+`dc_hw_get_be_interrupt+0x98` and samples the stock
+atomic ioctl, mode property and fence events. At 80 s the
+collector exports a bounded, loss-checked summary to ramoops
+under the enforcing stock policy. A complete witness requires
+a successful non-test mode-bearing Composer ioctl and a
+matching CRTC fence signal in the same BE IRQ invocation
+as the pending sample with bit 0 set. Mainline frame-start
+stays masked.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `init_boot.img` | `63673068a672047fcfae6e3d388305b7570527bf37f848d7ae4418aa94ab39b2` |
+| `dtbo.img` | `5de69d7cb7ba8ff2844182c5f3bb1797c7c21a0aca209b524c650560ab8b1cd1` |
+| RAM payload | `2a1ee3e0ed9d76192ad84d59457c53c55513eaa50beaa1c4619bd739c569d090` |
+
+The five image hashes, AVB descriptors, scoped B0 merge,
+ABL bounds and archived slot-fit checks passed. The exact
+BusyBox receiver passed a full local socket transfer and
+rejected equal-length corruption. Trace replay covered
+success, failed ioctls, unrelated fences, wrong IRQ CPU
+and trace loss. A local QEMU boot of the exact D1 kernel
+and unchanged enforcing policy verified the collector's
+transition from the kernel domain to init, tracefs access
+and trace freeze. The Bionic linker smoke test on the
+generic ARM64 container exited with SIGILL, leaving
+Android service startup, ACM transfer rate and the modeset
+unverified on Grizzly. No phone operation was performed.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
