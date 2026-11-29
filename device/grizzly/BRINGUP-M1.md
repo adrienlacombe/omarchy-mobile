@@ -10176,6 +10176,37 @@ stock init enables enforcement. No UFS partition should be mounted
 for that fix. The backup is private; another trial requires a new
 fresh backup after this stock A boot and separate approval.
 
+###### Offline stock init bootstrap-linker correction
+
+The D1 kernel has EROFS xattrs but no tmpfs xattrs. The RAM copy of
+`/system/bin/bootstrap/linker64` therefore cannot carry the stock
+`system_linker_exec` label into enforcing mode. The exact D1 Runtime
+APEX already has a labeled, read-only `bin/linker64` inode. The next
+fixture verifies the SHA-256 of that inode and the expected RAM target,
+binds the APEX inode over the target before the stock init handoff,
+then checks inode identity and the mounted file's hash. It refuses
+the handoff if any check fails. This uses the RAM payload and its
+existing read-only APEX loop; no UFS partition is mounted.
+
+An offline QEMU run with the D1 kernel, policy, Runtime APEX and init
+executed `selinux_setup` as PID 1. Policy became enforcing, and the
+re-executed process entered `u:r:init:s0` without the prior linker
+`EACCES`. The smoke harness then stopped on its unlabeled `/dev/null`;
+it does not establish that the full private `/dev`, stock services,
+Composer or scanout will work on the phone. The next hardware trace
+must record any further AVC and the first Composer failure precisely.
+
+The corrected five-image bundle passed SHA-256, AVB RSA-4096 and
+historical slot-size checks. Its `init_boot.img` SHA-256 is
+`7450b8b6457bfbe836a77567008f1eea58c928a9e68b8a0f733befe3296d1bc3`;
+the other four images match the prior IRQ-guard trial byte for byte.
+This is an offline result only. Before one attended slot B boot, take
+a new verified nine-partition NV backup after the completed stock A
+boot, check live Fastboot slot and bootloader measurements, stage and
+read back the five images, and arm the 90-second return. Stop at any
+guard, hash, AVC or timeout failure; select stock A in Fastboot and
+verify Android boot completion before interpreting retained logs.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
