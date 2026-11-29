@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # shellcheck shell=sh
-# shellcheck disable=SC2034,SC2100,SC2154
+# shellcheck disable=SC2016,SC2034,SC2100,SC2154
 
 composer_home=/grizzly-composer
 composer_root=/grizzly-composer-root
@@ -78,11 +78,34 @@ stock_composer_payload() (
     [ "$( "$bb" sha256sum < "$stage/$name" )" = "$hash  -" ] || return 1
     # Factory SELinux permits init's early policy files on rootfs, before restorecon.
     # shellcheck disable=SC2016
-    "$bb" awk '$5 == "/" { for (i=6; i<=NF; i++) if ($i == "-" && $(i+1) == "rootfs") ok++ }
-               END { exit (ok != 1) }' /proc/self/mountinfo &&
+    "$bb" awk '$5 == "/" {
+        if ($6 !~ /^rw(,|$)/) bad++;
+        for (i=7; i<=NF; i++) {
+            if ($i == "-") { if ($(i+1) == "rootfs") ok++; break; }
+            if ($i ~ /^(shared|master):/) bad++;
+        }
+    } END { exit (ok != 1 || bad) }' /proc/self/mountinfo &&
         "$bb" awk '$1 == "MemAvailable:" && $2 >= 2097152 { ok++ }
                    END { exit (ok != 1) }' /proc/meminfo &&
         "$bb" mkdir -m 0755 "$composer_root" || return 1
+    # Android second-stage init changes propagation on / itself. A chroot
+    # into an ordinary rootfs directory is not a mount root, so that call
+    # returns EINVAL. Bind the empty RAM root to itself before any children
+    # are mounted, so later system/APEX/dev mounts remain visible beneath it.
+    [ ! -L "$composer_root" ] &&
+        [ -z "$("$bb" ls -A "$composer_root")" ] &&
+        "$bb" awk -v target="$composer_root" '$5 == target { count++ }
+                   END { exit (count != 0) }' /proc/self/mountinfo &&
+        "$bb" mount --bind "$composer_root" "$composer_root" &&
+        "$bb" awk -v target="$composer_root" '$5 == target {
+            count++; if ($6 !~ /^rw(,|$)/) bad++;
+            for (i=7; i<=NF; i++) if ($i == "-") {
+                if ($(i+1) == "rootfs") rootfs++;
+                break;
+            }
+        } END { exit (count != 1 || bad || rootfs != 1) }' \
+            /proc/self/mountinfo || return 1
+    stock_inventory_log 'Composer RAM root is a mountpoint before child mounts'
     bundle=$composer_root/.payload.tar
     images=$composer_root/.parts
     # Decode and extract separately so a decoder error cannot be masked by tar.

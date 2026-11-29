@@ -10390,6 +10390,7 @@ images match v10, and the replacement `init_boot` passed AVB verification.
 Five-image SHA-256 and historical full slot-size checks passed offline. The
 v11 `init_boot.img` SHA-256 is
 `c26d4fd594a81f481fd25542b69e63de0ddd616800b23970b8df60bbfbea97e5`.
+
 On 2026-11-29, the attended v11 trial began with a new guarded rescue and
 private backup of all nine NV partitions (3,392,151,552 bytes). Phone-side
 verification and an independent Mac size, hash and permission check passed.
@@ -10414,10 +10415,38 @@ init: SetupMountNamespaces failed: Invalid argument
 Stock init called `InitFatalReboot`; no Composer modeset, ISR pending read
 or CRTC fence was exported. Fastboot returned about 88 seconds after the
 boot request, stock A was selected, and the exact D1 Android build
-completed boot. The next offline task is to identify why stock init's root
-remount is invalid for this RAM chroot and correct its mount setup. Another
+completed boot. The root remount failure was traced offline below. Another
 hardware trial needs a fresh backup after this stock A boot and separate
 approval.
+
+The remount flag `0x104000` is `MS_SHARED | MS_REC`. Android 16 init applies
+it to `/` at the start of `SetupMountNamespaces`. The Malibu kernel's
+`do_change_type` returns `EINVAL` when that path is not the root of a mount.
+The fixture chroots into an ordinary rootfs subdirectory, while the QEMU
+prototype executed stock init at a real root mount. This explains why QEMU
+passed the namespace step and v11 on D1 did not.
+
+The v12 offline candidate bind-mounts the empty RAM root onto itself
+immediately after creating it, before extracting the payload or mounting
+any children. It refuses a pre-existing mount at that path and checks for
+one writable `rootfs` mount afterward. The parent rootfs check also refuses
+an already shared or slave propagation state, so the fixture's later child
+mounts do not propagate outside its RAM root before stock init takes over.
+The change adds no UFS write or display MMIO access.
+In an isolated Linux container, `mount --make-rshared` on an ordinary
+directory failed before the self-bind and succeeded afterward. This checks
+the mountpoint mechanism, not D1's full stock init path.
+
+The updated shell parsed and passed ShellCheck. Only the Composer shell
+member changed among the 32 cpio members; the compressed ramdisk decoded
+to the expected archive. The signed `init_boot` passed AVB verification
+and a byte-for-byte unpack roundtrip; the other four images match v11.
+Five-image SHA-256 and saved full slot-size checks passed. The v12
+`init_boot.img` SHA-256 is
+`e1822dfd2bb04fa28d0f8897e9ab4ec9ce5b5b0f386d9cbaef93e121caa716f6`.
+This candidate has not booted on D1. A live preflight, fresh NV backup
+after the stock A boot, attended approval and return to stock A remain
+required for a hardware trial.
 
 ###### Attended stock D1 BE trace
 
