@@ -9695,6 +9695,52 @@ stayed offline. Any later trial needs a fresh rescue
 backup after the stock A boot. Mainline frame-start
 remains masked.
 
+###### Attended corrected RAM Composer trial and APEX loop fix
+
+On 2026-11-29, a new guarded rescue copied all nine NV
+partitions privately to the Mac. The independent verification
+checked all 3,392,151,552 bytes, their SHA-256 digests,
+private permissions, and read-only, unmounted device state.
+Android stayed off between this backup and one corrected
+Composer boot on B. All five staged images passed checks,
+including a full 64 MiB `vendor_boot_b` readback.
+
+Ramoops and `SYSTEM_LAST_KMSG` agree that the NV guard
+passed for five parent disks and nine targets before the
+USB receiver and again after the payload. The high-speed
+ACM transfer verified all 123,929,245 payload bytes at
+20.619827 s. The fixture verified and extracted the RAM
+archive at 26.463339 s, and EROFS mounted the Runtime APEX
+on loop0 at 26.494111 s. PID 1 then refused the RAM root at
+26.546014 s, before the display trace armed. There is no
+ISR pending sample, Composer modeset or matching CRTC
+fence from this trial. The independent timer requested the
+warm return at 90.004792 s; Fastboot returned with A
+selected. Stock D1 booted on A with enforcing verity and
+the original VBMeta digest.
+
+The D1 kernel command line sets `loop.max_part=7`.
+The fixture had created loop device nodes with minor equal
+to the loop index. With this kernel setting, loop0 is `7:0`
+and loop1 is `7:8`, so the second node addressed the wrong
+device. The retained log confirms the first APEX mounted
+and the RAM-root step failed; it did not report a granular
+loop1 error. The revised helper reads each minor from
+`/sys/class/block/loopN/dev`, verifies the matching
+`/sys/dev/block` link and major 7, then checks the read-only
+loop backing file and logs each APEX step separately.
+
+A local VM boot with the exact D1 kernel, `loop.max_part=7`
+and both D1 APEX images verified loop0 minor 0 and loop1
+minor 8, then mounted and bound both images read-only with
+the revised helper. The rebuilt five-image bundle passed
+hashes and AVB checks. Its `init_boot.img` SHA-256 is
+`d2082ef420c9dc7e4e873bfb4329af3977465770fd495253d0fb7b5d1b46739b`;
+the other four images and the RAM payload match the trial
+inputs byte for byte. This rebuild remains offline and has
+not run on the Pixel. A later trial needs a fresh NV backup
+after the stock A boot. Mainline frame-start remains masked.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
