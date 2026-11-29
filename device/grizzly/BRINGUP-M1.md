@@ -10586,6 +10586,13 @@ exact D1 stock Android completed boot with enforcing SELinux and the
 original VBMeta digest. This retry still does not exercise the v14
 collector or identify the failed `vendor_init` exec path.
 
+The saved macOS unified USB messages for this boot record the stock Pixel
+being removed when v14 started, with no subsequent fixture attach message
+in the 60-second window. The log does not guarantee that every USB event
+is emitted, so it cannot establish whether a partial descriptor reached
+the host. The two v14 kernel consoles show the same role, PHY and gadget
+bind sequence, about one second apart.
+
 The first observer recorded only devices with both expected USB strings,
 so its empty result cannot distinguish no host enumeration from a partial
 descriptor or ACM driver failure. The host-only observer now also records
