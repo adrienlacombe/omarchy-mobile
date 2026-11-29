@@ -10297,9 +10297,38 @@ verification for all five images, the RSA-4096 public-key match for
 The replacement `init_boot.img` SHA-256 is
 `0f6cc24cf08212e75a9123f372db991c806ab35972c60dbb34b11ee35ace4810`;
 the other four images match the previous IRQ-guard bundle. The archive
-has not been transferred to the phone. An attended trial still needs a
-fresh nine-partition NV backup after stock A, live Fastboot checks, image
-readback and the independent 90-second return.
+was transferred during the attended trial below.
+
+###### Attended labeled Composer handoff
+
+On 2026-11-29, a fresh guarded rescue copied all nine NV partitions
+(3,392,151,552 bytes) to a private Mac directory. The reader checked
+each phone-side hash and inventory; a separate Mac pass checked all nine
+file sizes and hashes and private permissions. Android stayed off between
+that backup and the Composer boot. All five slot B image writes, live
+Fastboot checks and the full `vendor_boot_b` readback passed. The Mac
+sent 127,569,766 bytes, and the receiver verified the pinned payload hash.
+
+Ramoops and `SYSTEM_LAST_KMSG` show four labeled RAM EROFS partitions,
+both Runtime APEX mounts, the bound stock linker, display trace arming,
+PowerVR and Trusty initialization, and the final guard of five UFS parents
+and nine read-only targets. There were no block nodes in the private
+`/dev`. At 30.180067 s PID 1 began the restricted stock Android handoff.
+It exited with status 1 at 30.194888 s, causing an `Attempted to kill
+init` panic. The log contains no stock init message after handoff, including
+the expected `Opening SELinux policy`; it does not identify the userspace
+failure. The 90-second timed return did not fire. Fastboot appeared about
+80 seconds after the boot request, A was selected, and the exact stock D1
+Android build completed boot. The display collector did not export an ISR
+pending read, CRTC fence or modeset.
+
+The next diagnostic sends the stock dynamic linker's standard error to
+`/dev/kmsg` before PID 1 execs stock init. The observed exit is consistent
+with a pre-main linker failure, but this is only a hypothesis until the
+linker or init emits the specific error. Do not infer that EROFS labels or
+APEX namespace setup passed merely because their pre-handoff checks did.
+A new slot B trial needs another fresh NV backup after this stock A boot,
+live image readback and separate attended approval.
 
 ###### Attended stock D1 BE trace
 

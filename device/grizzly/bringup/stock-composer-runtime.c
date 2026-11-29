@@ -99,7 +99,10 @@ static int boot_android(void)
 	if (getpid() != 1)
 		return 1;
 	log = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
-	if (log >= 0 && chroot(ROOT) == 0 && chdir("/") == 0)
+	/* The stock linker runs before init installs kernel logging. Preserve its
+	 * diagnostic on a failed load instead of losing it with the old console. */
+	if (log >= 0 && dup2(log, STDERR_FILENO) == STDERR_FILENO &&
+	    chroot(ROOT) == 0 && chdir("/") == 0)
 		execve(argv[0], argv, env);
 	if (log >= 0)
 		(void)dprintf(log, "<3>grizzly-composer: restricted init exec failed errno=%d\n", errno);
