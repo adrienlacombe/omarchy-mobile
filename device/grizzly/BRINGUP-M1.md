@@ -10330,6 +10330,15 @@ APEX namespace setup passed merely because their pre-handoff checks did.
 A new slot B trial needs another fresh NV backup after this stock A boot,
 live image readback and separate attended approval.
 
+The diagnostic runtime was compiled as a static ARM64 musl executable.
+An offline cpio rebuild changed only `grizzly-composer/runtime` among the
+32 archive members. The signed `init_boot` ramdisk unpacked byte for byte;
+the other four images match the last trial, and the five-image checksum,
+AVB and saved Fastboot slot checks passed. Its `init_boot.img` SHA-256 is
+`8ca765314d21ad1182390170e57532df45c286d23f9dd342e58dc47e70ee12ea`.
+This image has not booted on the phone. It only adds stderr capture before
+the existing stock init exec; it does not enable new MMIO or UFS writes.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
