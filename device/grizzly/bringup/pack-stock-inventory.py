@@ -63,6 +63,14 @@ DSI0_PANEL_MODULES = (
     "i2c-designware-core.ko", "i2c-designware-platform.ko", "s2dos07x02-regulator.ko",
     "da9188-gpio.ko", "gs-panel.ko", "panel-gs-pkcgda.ko",
 )
+COMPOSER_FACTORY_FILES = {
+    "system_dlkm/lib/modules/rust_binder.ko":
+        "6e8f3ff7c2ff8432e14917f6ba4db6b3674df81a0c067f8e51c0457ceac4b47b",
+    "vendor_dlkm/lib/modules/pvrsrvkm.ko":
+        "b3fb08e94c4c328f6a86ae7a2ee3209c0c7b48d7ac58fedfd936adfb7c25e4ea",
+    "vendor/firmware/rgx.fw.signed.70.3.2448.1042":
+        "e6a780d579e91532c2f092fdf643cbada6a3d234183f66a1bd97da51633e6595",
+}
 
 
 def digest(path):
@@ -263,21 +271,73 @@ def add_usb2_test(root, vendor_cpio, manifest, count, preloads, reader):
         write_payload(test / "nv-reader", reader, 0o755)
 
 
-def read_nv_reader(path):
+def read_static_arm64(path):
     reader = path.read_bytes()
     if len(reader) < 64 or reader[:6] != b"\x7fELF\x02\x01":
-        raise ValueError("expected a static ARM64 NV reader executable")
+        raise ValueError(f"expected a static ARM64 executable at {path}")
     kind, machine = struct.unpack_from("<HH", reader, 16)
     headers = struct.unpack_from("<Q", reader, 32)[0]
     header_size, header_count = struct.unpack_from("<HH", reader, 54)
     if (kind != 2 or machine != 183 or header_size != 56 or not header_count
             or headers < 64 or headers + header_count * header_size > len(reader)):
-        raise ValueError("invalid ARM64 NV reader ELF headers")
+        raise ValueError(f"invalid ARM64 ELF headers in {path}")
     segments = {struct.unpack_from("<I", reader, headers + i * header_size)[0]
                 for i in range(header_count)}
     if 1 not in segments or segments & {2, 3}:
-        raise ValueError("NV reader must be linked statically")
+        raise ValueError(f"{path} must be linked statically")
     return reader
+
+
+def composer_modules(cpio, base_manifest):
+    audit = runpy.run_path(str(HERE / "audit-stock-ufs.py"))
+    dependencies = audit["module_dependencies"](
+        capture("bsdtar", "-xOf", cpio, "lib/modules/modules.dep").decode())
+    loaded = set()
+    modules = []
+    for line in base_manifest.splitlines():
+        if line.strip() and not line.lstrip().startswith("#"):
+            loaded.add(line.split()[0])
+    loaded.update(USB2_MODULES)
+
+    def include(name):
+        if name not in loaded:
+            for supplier in dependencies[name]:
+                include(supplier)
+            loaded.add(name)
+            modules.append(name)
+
+    for name in (*DSI0_MODULES, *DSI0_PANEL_MODULES, "pixel_stat_mm.ko"):
+        include(name)
+    contents = "\n".join(modules) + "\n"
+    check_modules(cpio, base_manifest.rstrip() + "\n" + "\n".join(USB2_MODULES) + "\n" + contents)
+    return contents
+
+
+def add_composer(root, cpio, manifest, count, preloads, inputs):
+    stream, runtime, decoder, collector, factory = inputs
+    if not 0 < stream.stat().st_size <= 150_000_000:
+        raise ValueError("Composer stream does not fit the bounded receiver")
+    with stream.open("rb") as source:
+        if source.read(4) != b"\x28\xb5\x2f\xfd":
+            raise ValueError("Composer stream is not a zstd archive")
+    add_usb2_test(root, cpio, manifest, count, preloads, None)
+    ram = root / "grizzly-composer"
+    inventory = root / "grizzly-inventory"
+    write_payload(inventory / "ram-composer", b"", 0o400)
+    for name in ("stock-composer-runtime.sh", "stock-composer-trace.sh", "stock-dsi0-panel.sh"):
+        write_payload(inventory / name, (HERE / name).read_bytes(), 0o400)
+    for name, path in (("runtime", runtime), ("zstd", decoder), ("trace-collector", collector)):
+        write_payload(ram / name, read_static_arm64(path), 0o500)
+    write_payload(ram / "request", b"GRIZZLY-COMPOSER-1\n", 0o400)
+    write_payload(ram / "payload.bytes", f"{stream.stat().st_size}\n".encode(), 0o400)
+    write_payload(ram / "payload.sha256", f"{digest(stream)}  part-01.tar.zst\n".encode(), 0o400)
+    write_payload(ram / "display.modules", composer_modules(cpio, manifest).encode(), 0o400)
+    for path, expected in COMPOSER_FACTORY_FILES.items():
+        source = factory / path
+        if digest(source) != expected:
+            raise ValueError(f"D1 Composer factory file mismatch: {path}")
+        folder = root / "lib/firmware" if path.startswith("vendor/firmware/") else ram / "modules"
+        write_payload(folder / source.name, source.read_bytes(), 0o400)
 
 
 def pack(args):
@@ -287,7 +347,7 @@ def pack(args):
     dc_isolated_trace = args.dc_cid_trace or args.dc_be_trace
     display_trace = args.dsi0_trace or dc_isolated_trace
     scoped_display_tree = dc_isolated_trace or args.dc_be_csr is not None
-    rescue_base = display_trace or args.ufs_uic_trace or args.dc_be_csr is not None
+    rescue_base = display_trace or args.ufs_uic_trace or args.dc_be_csr is not None or args.ram_composer
     dc_be_sampler = None
     if args.dc_be_csr is not None:
         dc_be_sampler = args.dc_be_csr.read_bytes()
@@ -312,7 +372,7 @@ def pack(args):
     isolation_dtbo = args.usb2_ep0_trace
     if args.usb2_nv_reader:
         reader_path, isolation_dtbo = args.usb2_nv_reader
-        reader = read_nv_reader(reader_path)
+        reader = read_static_arm64(reader_path)
     if isolation_dtbo:
         if (digest(isolation_dtbo) != USB2_ISOLATION_DTBO_SHA256
                 or digest(args.board_dtb) != USB2_ISOLATION_BOARD_SHA256):
@@ -329,11 +389,11 @@ def pack(args):
         vendor_kernel_ramdisk = temp / "vendor_kernel_boot/vendor_ramdisk00"
         vendor_kernel_cpio = temp / "vendor-kernel.cpio"
         vendor_kernel_cpio.write_bytes(capture("lz4", "-dc", vendor_kernel_ramdisk))
-        if dc_be_sampler is not None or args.dc_be_trace:
+        if dc_be_sampler is not None or args.dc_be_trace or args.ram_composer:
             controller = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/power_controller.ko")
             if hashlib.sha256(controller).hexdigest() != DSI0_POWER_CONTROLLER_SHA256:
                 raise ValueError("factory power_controller.ko differs from the audited D1 module")
-        if args.dc_be_trace:
+        if args.dc_be_trace or args.ram_composer:
             gia = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/irq-gia-lib.ko")
             if hashlib.sha256(gia).hexdigest() != STOCK_GIA_SHA256:
                 raise ValueError("factory irq-gia-lib.ko differs from the audited D1 module")
@@ -368,11 +428,11 @@ def pack(args):
                 write_payload(root / "stock-inventory.modules", manifest.encode(), 0o644)
                 archive_members.append("stock-inventory.modules")
                 if (args.nv_guard_only or args.ufs_refclk_only or power_trace or args.usb2_test
-                        or display_trace or dc_be_sampler is not None):
+                        or display_trace or dc_be_sampler is not None or args.ram_composer):
                     write_payload(root / "grizzly-inventory/nv-guard.sh",
                                   (HERE / "stock-nv-guard.sh").read_bytes(), 0o644)
                 if (args.nv_guard_only or (display_trace and not args.ufs_uic_trace)
-                        or dc_be_sampler is not None):
+                        or dc_be_sampler is not None or args.ram_composer):
                     write_payload(root / "grizzly-inventory/nv-guard-only", b"", 0o644)
                 if dc_be_sampler is not None:
                     inventory = root / "grizzly-inventory"
@@ -467,6 +527,12 @@ def pack(args):
                         write_payload(root / "grizzly-inventory/usb2-ep0", b"", 0o644)
                         write_payload(root / "grizzly-inventory/usb2-ep0.sh",
                                       (HERE / "stock-usb2-ep0.sh").read_bytes(), 0o644)
+                if args.ram_composer:
+                    add_composer(root, vendor_kernel_cpio, manifest, count, preloads, args.ram_composer)
+                    archive_members.extend(("grizzly-composer", "lib/firmware/rgx.fw.signed.70.3.2448.1042"))
+                    dc_module = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/vs_drm.ko")
+                    if hashlib.sha256(dc_module).hexdigest() != STOCK_DC_SHA256:
+                        raise ValueError("factory vs_drm.ko differs from the audited ISR module")
         if not args.handoff_only:
             capture(sys.executable, args.unpack, "--boot_img", stock["init_boot"],
                     "--out", temp / "factory-init_boot")
@@ -498,7 +564,7 @@ def pack(args):
             cpio = temp / (fragment.name + ".cpio")
             cpio.write_bytes(capture("lz4", "-dc", fragment))
             cpio_sources.append(cpio)
-        if args.usb2_test:
+        if args.usb2_test or args.ram_composer:
             firmware = capture("bsdtar", "-xOf", temp / "vendor_ramdisk00.cpio", USB2_FIRMWARE)
             if len(firmware) != 40960 or hashlib.sha256(firmware).hexdigest() != USB2_FIRMWARE_SHA256:
                 raise ValueError("factory ramdisk USB2 PHY firmware differs from the audited D1 vendor image")
@@ -565,7 +631,7 @@ def pack(args):
         vendor_ramdisks.write_bytes(b"".join(fragment.read_bytes()
                                              for fragment in vendor_fragments))
         board_dtb = args.board_dtb
-        if args.dsi0_panel_dp_off or scoped_display_tree:
+        if args.dsi0_panel_dp_off or scoped_display_tree or args.ram_composer:
             board_dtb = pack_display_dtbo(stock["dtbo"], temp / "vendor_kernel_boot/dtb",
                                          board_dtb, temp, images / "dtbo.img", args.avbtool,
                                          scoped_display_tree, dc_be_csr=dc_be_sampler is not None)
@@ -577,7 +643,7 @@ def pack(args):
 
     for name, path in stock.items():
         if name != "init_boot":
-            if name == "dtbo" and (args.dsi0_panel_dp_off or scoped_display_tree):
+            if name == "dtbo" and (args.dsi0_panel_dp_off or scoped_display_tree or args.ram_composer):
                 continue
             if name == "dtbo" and isolation_dtbo:
                 path = isolation_dtbo
@@ -640,6 +706,9 @@ def pack(args):
         elif args.usb2_test:
             print(f"USB2 prototype loads {len(USB2_MODULES)} modules after the NV guard "
                   "and sends 65536 synthetic bytes on request.")
+        elif args.ram_composer:
+            print(f"RAM Composer receiver pins {args.ram_composer[0].stat().st_size} bytes, "
+                  f"SHA-256 {digest(args.ram_composer[0])}.")
         if args.usb2_ep0_trace:
             print("EP0 trace prototype uses the tested DWC3 isolation DTBO.")
     print(f"Replacement init_boot SHA-256: {digest(image)}")
@@ -680,6 +749,9 @@ def main():
                       help="trace the stock DC customer ID with DSI host and PHY nodes disabled")
     mode.add_argument("--dc-be-trace", action="store_true",
                       help="trace stock BE register accesses and supplier votes with DSI hosts and PHYs disabled")
+    mode.add_argument("--ram-composer", type=Path, nargs=5,
+                      metavar=("STREAM", "RUNTIME_ELF", "ZSTD_ELF", "COLLECTOR_ELF", "FACTORY_ROOT"),
+                      help="stage the guarded stock Composer RAM fixture and one-shot USB receiver")
     mode.add_argument("--dc-be-csr", type=Path, metavar="SAMPLER_KO",
                       help="sample the stock BE CSR with a masked IRQ and display modules disabled")
     mode.add_argument("--ufs-refclk-only", action="store_true",

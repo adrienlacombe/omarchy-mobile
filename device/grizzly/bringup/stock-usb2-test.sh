@@ -1,6 +1,44 @@
 # SPDX-License-Identifier: MIT
 # shellcheck shell=sh
 
+stock_usb2_receive_composer() {
+    receive_bb=$1
+    receive_root=/grizzly-composer
+    receive_dir=$receive_root/payload
+    receive_name=part-01.tar.zst
+    IFS= read -r receive_bytes < "$receive_root/payload.bytes" || return 1
+    case $receive_bytes in ''|*[!0-9]*) return 1 ;; esac
+    [ "${#receive_bytes}" -le 9 ] &&
+        [ "$receive_bytes" -gt 0 ] && [ "$receive_bytes" -le 150000000 ] || return 1
+    IFS= read -r receive_manifest < "$receive_root/payload.sha256" || return 1
+    receive_hash=${receive_manifest%% *}
+    case $receive_hash in *[!0-9a-f]*) return 1 ;; esac
+    [ "${#receive_hash}" -eq 64 ] &&
+        [ "$receive_manifest" = "$receive_hash  $receive_name" ] &&
+        [ "$("$receive_bb" readlink -f "$receive_root")" = "$receive_root" ] || return 1
+    case $("$receive_bb" stat -f -c %T "$receive_root") in tmpfs|ramfs) ;; *) return 1 ;; esac
+    "$receive_bb" mkdir -m 0700 "$receive_dir" || return 1
+    receive_partial=$receive_dir/.incoming
+    (umask 077; : > "$receive_partial") || return 1
+    if ! {
+        "$receive_bb" dd bs=19 count=1 iflag=fullblock status=none <&3 |
+            "$receive_bb" cmp -s - "$receive_root/request" &&
+        printf 'GRIZZLY-COMPOSER-READY %s %s\n' "$receive_bytes" "$receive_hash" >&3 &&
+        "$receive_bb" dd bs=65536 count=$((receive_bytes / 65536)) iflag=fullblock status=none <&3 &&
+        "$receive_bb" dd bs=1 count=$((receive_bytes % 65536)) iflag=fullblock status=none <&3
+    } > "$receive_partial"; then
+        "$receive_bb" rm -f "$receive_partial"
+        return 1
+    fi
+    if ! { [ "$("$receive_bb" stat -c %s "$receive_partial")" = "$receive_bytes" ] &&
+           [ "$("$receive_bb" sha256sum < "$receive_partial")" = "$receive_hash  -" ] &&
+           "$receive_bb" mv "$receive_partial" "$receive_dir/$receive_name"; }; then
+        "$receive_bb" rm -f "$receive_partial"
+        return 1
+    fi
+    printf 'GRIZZLY-COMPOSER-OK\n' >&3 && "$receive_bb" sleep 1
+}
+
 # The worker runs with a deadline and opens the verified tty before binding the UDC.
 stock_usb2_exchange() {
     exchange_bb=$1
@@ -18,6 +56,11 @@ stock_usb2_exchange() {
     if [ "$exchange_mode" = nv-reader ]; then
         /grizzly-inventory/nv-reader <&3 >&3 3>&- || exit 15
         "$exchange_bb" sleep 2 && exec 3>&- || exit 14
+        return 0
+    fi
+    if [ "$exchange_mode" = composer-receiver ]; then
+        stock_usb2_receive_composer "$exchange_bb" || exit 16
+        exec 3>&-
         return 0
     fi
 
@@ -73,6 +116,10 @@ stock_usb2_test() (
                 usb_fail 'NV reader or verified storage inventory unavailable'
             fi
             usb_exchange_timeout=1140 ;;
+        composer-receiver)
+            [ -f "$usb_home/nv-verified" ] && [ ! -L "$usb_home/nv-verified" ] &&
+                [ -f /grizzly-composer/payload.sha256 ] &&
+                [ ! -e "$usb_home/usb2-ep0" ] || usb_fail 'Composer receiver precondition failed' ;;
         *) usb_fail 'unknown USB2 exchange mode' ;;
     esac
 
@@ -304,6 +351,7 @@ stock_usb2_test() (
     usb_state=$("$usb_bb" cat "$usb_udc/state") || usb_state=unavailable
     case $usb_mode:$usb_result in
         nv-reader:0) stock_inventory_log "NV restricted reader acknowledged completion speed=$usb_speed state=$usb_state" ;;
+        composer-receiver:0) stock_inventory_log "Composer payload received and verified speed=$usb_speed state=$usb_state" ;;
         dummy:0) stock_inventory_log "USB2 diagnostic queued bytes=65536 speed=$usb_speed state=$usb_state" ;;
         *) stock_inventory_log "USB2 diagnostic exchange failed status=$usb_result speed=$usb_speed state=$usb_state" ;;
     esac
