@@ -9656,6 +9656,45 @@ generic ARM64 container exited with SIGILL, leaving
 Android service startup, ACM transfer rate and the modeset
 unverified on Grizzly. No phone operation was performed.
 
+###### Attended D1 RAM Composer trial and dispatch correction
+
+On 2026-11-29 the guarded rescue copied all nine NV
+partitions privately after leaving stock A. The Mac
+independently verified 3,392,151,552 bytes, all hashes,
+read-only and unmounted state, and private permissions.
+Android stayed off between the rescue and the single
+Composer boot. The five slot B images passed staging
+and the full 64 MiB vendor boot readback matched.
+
+Ramoops and the newest `SYSTEM_LAST_KMSG` entry both
+record the Composer return timer armed at 1.924910 s
+and PID 1 refusing the USB2 fixture at 1.927227 s.
+The packer had included both `usb2-test` and
+`nv-guard-only`. The inventory dispatch rejects that
+combination before loading UFS or starting the guard.
+The Composer boot received no payload, armed no display
+trace and recorded no pending sample or modeset.
+
+Fastboot returned 103 seconds after the slot B boot
+request. The retained kernel log confirms the timer
+armed but does not include its restart request. Stock
+D1 completed boot on A with enforcing verity and the
+original VBMeta digest.
+
+The corrected Composer archive uses the USB2 marker
+to select the NV guard and receiver. Replaying the
+actual packaged marker dispatch reproduced the original
+refusal and confirmed the corrected archive requests
+both the NV guard and the restricted receiver. The
+rebuilt `init_boot.img` SHA-256 is
+`50c06aaa22b4eff3e0a6172a6a0f8e30a389e5b67212728e892979fa4b5b660f`.
+AVB, handoff, archived slot limits and all five hashes
+passed. The other four images and the RAM payload
+match the trial inputs byte for byte. This correction
+stayed offline. Any later trial needs a fresh rescue
+backup after the stock A boot. Mainline frame-start
+remains masked.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
