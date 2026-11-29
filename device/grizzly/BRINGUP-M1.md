@@ -10364,6 +10364,35 @@ The next image must correct the stock linker namespace or its runtime APEX
 library path and pass an offline check before another attended boot. That
 boot needs a new fresh NV backup after the stock A boot and separate approval.
 
+The missing view is now localized. The restricted root mounts the exact D1
+Runtime and I18n APEX images read-only under `/mnt/grizzly-composer/apex`,
+but left `/apex` empty until stock init's `early-init` action. The stock
+linker runs before that action. Its default system namespace searches
+`/system/lib64`; that directory's `libc.so` link points to
+`/apex/com.android.runtime/lib64/bionic/libc.so`, which could not resolve
+at the v10 handoff. The earlier QEMU preserved-parent fixture bound the
+labeled APEX parent and children before the exec and reached stock init's
+SELinux setup and second stage. This is the narrow fix for the observed
+`libc.so` lookup failure; further Android startup remains untested on D1.
+
+The v11 offline candidate binds the labeled APEX parent, Runtime and I18n
+children, and labeled linkerconfig directory into the restricted root before
+exec. Each bind requires an empty, non-symlink target, matching source and
+destination device/inode, one EROFS mount and a read-only mount state. It
+also checks the Runtime `libc.so` path and the copied stock linkerconfig
+hash. Restricted `early-init` continues to restore these same views after
+stock init overmounts `/apex` and `/linkerconfig`.
+
+The updated shell parsed and passed ShellCheck. A byte-level cpio comparison
+found only `grizzly-inventory/stock-composer-runtime.sh` changed among the
+32 members. The new compressed ramdisk unpacked byte for byte; four boot
+images match v10, and the replacement `init_boot` passed AVB verification.
+Five-image SHA-256 and historical full slot-size checks passed offline. The
+v11 `init_boot.img` SHA-256 is
+`c26d4fd594a81f481fd25542b69e63de0ddd616800b23970b8df60bbfbea97e5`.
+This candidate has not booted on the phone. Live Fastboot preflight and a
+fresh backup are still required for an attended trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
