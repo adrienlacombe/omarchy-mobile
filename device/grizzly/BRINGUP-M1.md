@@ -9398,6 +9398,61 @@ built or booted for this check. Mainline frame-start remains
 masked, and the mainline BE pending, DSI0 host and PHY TX reads
 remain disabled.
 
+###### Offline RAM-backed D1 Composer feasibility
+
+The retained D1 Composer ELF (build ID
+`15624aeacf413834366f43c4a1b02941`) requests
+`/system/bin/linker64` and has 33 direct shared-library
+dependencies. Its imports include Binder service registration
+and thread-pool startup, Android property lookups,
+`GraphicBufferMapper` buffer import, and `drmModeAtomicCommit`.
+The factory vendor inventories list `drm_hwc3.rc`,
+`drm_hwc3.xml`, the Pixel gralloc allocator service and the
+mapper manifest. The factory file contexts label the Composer
+and allocator executables for their respective HAL domains.
+The saved stock modeset was a mode-bearing `PresentDisplay`
+through the existing SurfaceFlinger/Composer connection.
+Launching the Composer binary alone does not reproduce that
+transaction or supply the matching allocator, mapper and client.
+
+The current guarded boot cannot simply mount D1 logical
+volumes from physical `super`. The guard checks mounts and
+block holders across the UFS topology, and a device-mapper
+stack backed by `super` would add a holder. A RAM fixture
+would need matching read-only D1 userspace inputs, including
+the linker and active APEX libraries, Binder service manager,
+the graphics HALs and the stock SurfaceFlinger client. It
+would need writable Android paths in RAM and a restricted
+init service set. In particular, the UFS block guard does
+not cover RPMB, so storageproxyd and unrelated stock services
+must not start.
+
+The factory member inventory gives 8,178,987,008 bytes for
+`system`, `vendor`, `system_ext` and `product` images alone,
+before either DLKM image or writable runtime space. This is
+the archive member total, not a measured RAM footprint. The
+earlier USB RAM-root trial took about five minutes to receive
+and verify 3,081,094,118 bytes. Preloading the full D1 image
+set over that path is therefore not qualified for the
+existing 90-second stock return window. The independent
+return helper survived an Omarchy root switch, but its
+survival across Android init and policy setup is unverified.
+
+A reduced display userspace payload is the remaining RAM
+candidate. Before packaging it, resolve the exact D1
+transitive linker, APEX, init and VINTF dependencies for the
+allocator, mapper, Composer and SurfaceFlinger, then measure
+the payload and RAM budget. Keep the physical UFS guard and
+independent return active across handoff. The pass condition
+is a real mode-bearing atomic commit from the stock client,
+followed by the matching CRTC out-fence signal within the
+BE IRQ invocation that contains the existing
+`dc_hw_get_be_interrupt+0x98` sample. Retain a bounded,
+loss-checked trace. The probe only copies the returned value
+from `w0`. No additional DRM client, MMIO operation or
+mainline IRQ unmask is needed. No guarded Composer-capable
+fixture was established by this offline check.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
