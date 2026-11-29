@@ -9775,6 +9775,37 @@ unknown. Keep the frame-start IRQ masked and leave
 BE pending and isolation, DSI0 host, and PHY TX
 reads disabled.
 
+###### Offline D1 PSM1 descriptor second word
+
+DPU LPCM `0x23` uses eight-byte PSM slots beginning
+at controller offset `0x10`. For PSM1, the second
+word is at AP `0x0f40901c`, CPM `0x6f40901c`.
+The exact D1 firmware readers below load the first
+32-bit word at slot offset zero.
+
+| Component | Verified descriptor use |
+| --- | --- |
+| CPM | `0x40c0c` and `0x40c80` load `base + 0x10 + 8 * psm` at `0x40c2e` and `0x40ca4`. The state count and address fields come from this first word. The control, status and PC/return-pointer reads use the derived control block. None of the 8,192 address-field combinations puts those reads at the second slot word. |
+| ABL | The reader at `0x7b888` supplies bits 7:4 to the initialization cache. The reader at `0x7b908` supplies the fields for the status address. Both perform single 32-bit loads from the first word. |
+| GDMC | The generic descriptor reader at image offset `0x1d068` loads one word at `0x1d08a`. The identified state-request caller uses a different LPCM controller. |
+
+The BE `4 → 3` callback at `0x3a708` uses the fixed
+request word `0x6f40a000`. It does not decode the
+second descriptor word. Across the 15 populated
+CPM initializer tables, none of the 484 records
+overlaps the second word at either alias. Neither
+alias appears literally in either byte order in the
+exact FBPK. The saved stock bootloader log has no
+sample of the word. The literal search leaves open
+other computed accesses or hardware-only use.
+
+The word's value and field layout remain unknown.
+No traced use maps it to the BE `4 → 3` entry point
+or to instruction memory. There is no qualified EL1
+read of the word. Leave the descriptor and BE pending
+and isolation reads disabled, keep frame-start
+masked, and leave DSI0 host and PHY TX reads disabled.
+
 ###### Offline D1 BE IRQ bank readiness readbacks
 
 The exact D1 CPM selector 4 record at file offset
