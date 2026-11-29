@@ -10191,10 +10191,15 @@ existing read-only APEX loop; no UFS partition is mounted.
 An offline QEMU run with the D1 kernel, policy, Runtime APEX and init
 executed `selinux_setup` as PID 1. Policy became enforcing, and the
 re-executed process entered `u:r:init:s0` without the prior linker
-`EACCES`. The smoke harness then stopped on its unlabeled `/dev/null`;
-it does not establish that the full private `/dev`, stock services,
-Composer or scanout will work on the phone. The next hardware trace
-must record any further AVC and the first Composer failure precisely.
+`EACCES`. The first harness used rootfs device nodes and stopped on an
+unlabeled `/dev/null`. A second run used the fixture's private tmpfs
+`/dev` and six character nodes; stock init logged `init second stage
+started!` and loaded the platform, system_ext, product, vendor and ODM
+file contexts without an AVC. QEMU then restarted to the bootloader
+without an explanatory fatal line. This does not prove that context
+restoration completed, or that stock services, Composer or scanout
+will work on the phone. The next hardware trace must record any
+further AVC and the first Composer failure precisely.
 
 The corrected five-image bundle passed SHA-256, AVB RSA-4096 and
 historical slot-size checks. Its `init_boot.img` SHA-256 is
