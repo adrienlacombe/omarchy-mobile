@@ -9437,8 +9437,31 @@ module and DTB built with `W=1`. The five images passed
 checksum, AVB, DT, ramdisk, memory handoff and saved D1
 slot-fit checks. The image manifest SHA-256 is
 `823d99d9e02a9592f494ed953888a4bbcc57d23dd3df12e80eac5dd6e7b08cb0`.
-A slot B trial is still needed to verify the new release
-timing on the Pixel.
+
+###### Attended mainline BE vote lifetime trial
+
+On 2026-11-29, the guarded rescue saved all nine NV
+partitions privately on the Mac and verified the
+3,392,151,552 bytes against separate phone-side reads.
+Android stayed off between backup and the single slot B
+trial. All five staging checks passed, including the
+8,192-byte `vendor_boot_b` readback.
+
+Ramoops and `SYSTEM_LAST_KMSG` agree on one BE ON with
+ACK 5 and readback 1, one read of `0x4320` from
+`0x0f6d4004` at 6.475770 s, and one BE OFF with ACK 0
+and readback 0 during removal. Selector 4 replies were
+0 → 1 → 1 → 0. Wrapper and BE were the only active AP
+display votes at the read. The hardware mask readback
+confirmed frame-start input 4 was masked. DSI0 host and
+PHY TX reads stayed disabled. PID 1 verified both the
+one-shot sample and the complete selector 4 trace.
+
+The guard verified 42 read-only, unmounted LUN 0
+partitions. No SCSI disks remained at return. The timer
+requested restart at 91.239908 s and a USB-C reconnect
+restored Fastboot detection. Stock D1 completed boot on
+A with enforcing verity and its original VBMeta digest.
 
 ###### Mainline DSI0 readiness after stock connector registration
 
