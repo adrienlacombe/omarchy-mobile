@@ -3,6 +3,7 @@
 """Send one preverified RAM payload to the stock D1 Composer fixture on macOS."""
 
 import argparse
+from contextlib import nullcontext
 import hashlib
 import os
 from pathlib import Path
@@ -57,6 +58,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("payload", type=Path)
     parser.add_argument("--port", help="specify the verified fixture callout")
+    parser.add_argument("--observe", type=Path,
+                        help="save USB fixture enumeration changes to a new private JSONL file")
     args = parser.parse_args()
     scripts = Path(__file__).resolve().parent
     usb = runpy.run_path(str(scripts / "check-stock-usb2.py"))
@@ -68,7 +71,9 @@ def main():
                 raise ValueError("unexpected Composer payload size")
             digest = hashlib.file_digest(source, "sha256").hexdigest()
             source.seek(0)
-            port = usb["wait_for_port"](args.port, 35)
+            observation = usb["open_observation"](args.observe) if args.observe else nullcontext()
+            with observation as stream:
+                port = usb["wait_for_port"](args.port, 35, stream)
             with transport["open_serial"](port, usb["configure_tty"]) as fd:
                 exchange(fd, source, size, digest, time.monotonic() + 42)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
