@@ -10138,6 +10138,44 @@ SELinux. The pre-boot backup remains a private recovery snapshot.
 Another powered trial requires a fresh verified NV backup after this
 stock A boot and separate attended approval.
 
+###### Attended IRQ guard retry and SELinux handoff stop
+
+The owner approved one retry on 2026-11-29. A second fresh rescue
+copied and independently verified all nine NV partitions before the
+fixture boot. Android stayed off between backup and trial. The same
+five signed Composer images passed staging and the full 64 MiB
+`vendor_boot_b` readback. The Mac transferred and the receiver
+verified all 123,929,245 bytes of the pinned RAM payload.
+
+Ramoops and the matching `SYSTEM_LAST_KMSG` entry show all five UFS
+parents and nine NV targets read-only at 6.792489 s. The post-transfer
+guard passed again at 23.804095 s. The exact shader, PowerVR DRM,
+Trusty IPC and both system DMA heaps initialized. The private `/dev`
+contained no block nodes. At 30.642583 s the Composer collector armed
+for an 80-second boottime export. This proves that the corrected BE
+IRQ selector passed its live guard, but the selected Linux IRQ number
+was not logged and the collector did not reach its export deadline.
+
+At 32.261044 s the fixture handed PID 1 to stock Android init in the
+restricted RAM root. The stock `selinux_setup` loaded D1 policy and
+enabled enforcing mode, then its `execv("/system/bin/init")` failed
+with `EACCES`: an AVC denied `execute` on `linker64`, whose copied RAM
+inode still had `u:object_r:rootfs:s0`. Stock D1 labels
+`/system/bin/bootstrap/linker64` as `system_linker_exec`; the
+factory file contexts label `/system/bin/init` as `init_exec`.
+`InitFatalReboot` selected the bootloader at 32.415073 s, before a
+Composer modeset, existing ISR pending read or matching CRTC fence.
+The independent 90-second timer was still armed but did not fire.
+
+Fastboot returned 75 seconds after the boot request. Stock A was
+selected and Android completed the exact D1 build with its original
+factory VBMeta digest and enforcing SELinux. The copied payload's
+`/system` files live on unlabeled rootfs, so the next RAM fixture must
+provide stock labels to the init ELF and its interpreter before
+stock init enables enforcement. No UFS partition should be mounted
+for that fix. The backup is private; another trial requires a new
+fresh backup after this stock A boot and separate approval.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
