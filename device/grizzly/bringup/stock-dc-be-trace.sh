@@ -53,17 +53,24 @@ stock_dc_be_capture() {
 
 stock_dc_be_enable_event() {
     event=$instance/events/$1
-    if [ "$#" -eq 2 ]; then
-        printf '%s\n' "$2" > "$event/filter" || return 1
+    if [ "$#" -eq 2 ] && ! printf '%s\n' "$2" > "$event/filter"; then
+        stock_inventory_log "DC BE trace could not set filter for $1"
+        return 1
     fi
-    printf '1\n' > "$event/enable"
+    if ! printf '1\n' > "$event/enable"; then
+        stock_inventory_log "DC BE trace could not enable $1"
+        return 1
+    fi
 }
 
 stock_dc_be_add_probe() {
     name=$1
     location=$2
     shift 2
-    printf '%s\n' "p:$group/$name $location" >> "$probes" || return 1
+    if ! printf '%s\n' "p:$group/$name $location" >> "$probes"; then
+        stock_inventory_log "DC BE trace could not register $name"
+        return 1
+    fi
     created="$created $name"
     stock_dc_be_enable_event "$group/$name" "$@"
 }
@@ -81,42 +88,53 @@ stock_dc_be_cleanup() {
     return "$failed"
 }
 
-stock_dc_be_check_sgia() {
-    set -- "$1"/f46e020.*
-    [ "$#" -eq 1 ] && [ -L "$1/driver" ] && [ -L "$1/of_node" ] || return 1
-    case "$("$bb" readlink "$1/of_node")" in
-        */dpu_multicast_aggr_1@f46e020) return 0 ;;
-        *) return 1 ;;
-    esac
-}
-
 stock_dc_be_trace() (
-    [ "$("$bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] || return 1
-    stock_dc_cid_check_tree /sys/firmware/devicetree/base || return 1
+    if [ "$("$bb" uname -r)" != 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ]; then
+        stock_inventory_log 'DC BE trace kernel release mismatch'
+        return 1
+    fi
+    tree=/sys/firmware/devicetree/base
+    if ! stock_dc_cid_check_tree "$tree" || [ ! -d "$tree/dpu_multicast_aggr_1@f46e020" ]; then
+        stock_inventory_log 'DC BE trace device-tree check failed'
+        return 1
+    fi
     # shellcheck disable=SC2016
     "$bb" awk '
         $1 == "power_controller" { controllers++ }
         $1 ~ /^(vs_drm|mipi_dsi2h|mipi_cdphy)$/ { bad = 1 }
         END { exit (bad || controllers != 1) }
-    ' /proc/modules || return 1
-    stock_dc_be_check_sgia /sys/bus/platform/devices || return 1
+    ' /proc/modules || {
+        stock_inventory_log 'DC BE trace module precondition failed'
+        return 1
+    }
+    # SGIA events can be armed before the platform driver's bind finishes.
+    if [ ! -L /sys/bus/platform/devices/f46e020.dpu_multicast_aggr_1/driver ]; then
+        stock_inventory_log 'DC BE trace inner SGIA not bound at setup'
+    fi
 
     tracefs=/grizzly-inventory/dc-be-tracefs
     instance=$tracefs/instances/grizzly_dc_be
     group=grizzly_dc_be
     probes=$tracefs/kprobe_events
     created=
-    "$bb" mkdir -m 0700 "$tracefs" || return 1
-    "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$tracefs" || return 1
+    if ! "$bb" mkdir -m 0700 "$tracefs" ||
+       ! "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$tracefs"; then
+        stock_inventory_log 'DC BE trace could not mount tracefs'
+        return 1
+    fi
     if [ -e "$tracefs/events/$group" ] || [ -e "$instance" ]; then
+        stock_inventory_log 'DC BE trace instance or probe group already exists'
         "$bb" umount "$tracefs"
         return 1
     fi
     trap 'stock_dc_be_cleanup || stock_inventory_log "DC BE trace cleanup failed"' 0
-    "$bb" mkdir "$instance" || return 1
-    printf '0\n' > "$instance/tracing_on" || return 1
-    printf 'mono\n' > "$instance/trace_clock" || return 1
-    printf '64\n' > "$instance/buffer_size_kb" || return 1
+    if ! "$bb" mkdir "$instance" ||
+       ! printf '0\n' > "$instance/tracing_on" ||
+       ! printf 'mono\n' > "$instance/trace_clock" ||
+       ! printf '64\n' > "$instance/buffer_size_kb"; then
+        stock_inventory_log 'DC BE trace could not configure its instance'
+        return 1
+    fi
 
     # Audited DC offsets are relative to the dpu-fe-be resource at 0x0f600000.
     # At dc_read+0x30, x0 contains the returned value and x19 the offset.
