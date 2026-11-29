@@ -9812,9 +9812,52 @@ slot fit passed offline. The four images other than
 `init_boot.img` match the tested bundle byte for byte.
 The new `init_boot.img` SHA-256 is
 `383cbdcd60780c2cd0b2569883e3bea20ce5cabfcdc64f6085f8d7edaa2f827d`.
-This image has not booted on the Pixel. The next test
-still needs a fresh verified NV backup and an attended
-slot B return to stock A.
+At this offline checkpoint, the image had not booted on
+the Pixel. The attended test below took a fresh verified
+NV backup and returned through Fastboot to stock A.
+
+###### Attended GPU-clock-corrected RAM Composer trial
+
+On 2026-11-29, after another stock A boot, the guarded
+rescue saved a fresh private nine-partition NV backup. The
+Mac independently verified all 3,392,151,552 bytes,
+phone-side and local digests, read-only and unmounted
+state, and private permissions. Android stayed off between
+that backup and the single GPU-clock-corrected slot B boot.
+All five staged images passed the slot preflight and the
+full 64 MiB `vendor_boot_b` readback. Stock A was selected
+for both returns through Fastboot.
+
+Ramoops and `SYSTEM_LAST_KMSG` agree that the NV guard
+passed before and after the 123,929,245-byte high-speed
+USB payload transfer. Runtime and i18n APEX mounted
+read-only on loop devices, and the pending-read trace armed
+before `vs_drm.ko` at 25.354500 s. The stock display
+driver registered DRM and bound the CGYDA panel. The
+exact D1 `gpu_pf_state.ko` loaded at 25.718550 s; the
+provider was bound before `pvrsrvkm.ko` at 25.942604 s.
+The previous GPU clock error did not recur.
+
+The next blocker is the GPU secure channel. `pvrsrvkm`
+reached its firmware carveout, then logged
+`tipc_create_channel() failed (-2)` at 25.966714 s and
+`Failed to initialize secure channel: 1`. Its probe cleanup
+warned in `deinit_genpd`; `PVRSRV_ERROR_OUT_OF_MEMORY` is
+the final device-creation error after the secure-channel
+failure, so it does not establish a memory shortage.
+`/dev/pvrsrvkm` never appeared. The restricted runtime
+refused at `step=private-dev` at 26.063888 s, before a
+Composer modeset, ISR pending read, or CRTC fence. The
+independent timer requested the warm return at about
+90 s. The Mac then selected and booted stock A and verified
+the exact D1 build, completed boot, enforcing state, and
+the original VBMeta digest.
+
+Trace the stock D1 `gpu_secure` Trusty service and its
+module and startup order before another trial. The latest
+backup predates this stock A boot, so another powered trial
+needs a fresh verified backup. Mainline frame-start remains
+masked; DSI0 host and PHY TX reads remain disabled.
 
 ###### Attended stock D1 BE trace
 
