@@ -10201,16 +10201,39 @@ restoration completed, or that stock services, Composer or scanout
 will work on the phone. The next hardware trace must record any
 further AVC and the first Composer failure precisely.
 
-The corrected five-image bundle passed SHA-256, AVB RSA-4096 and
-historical slot-size checks. Its `init_boot.img` SHA-256 is
+The first linker-only five-image bundle passed SHA-256, AVB RSA-4096
+and historical slot-size checks. Its `init_boot.img` SHA-256 is
 `7450b8b6457bfbe836a77567008f1eea58c928a9e68b8a0f733befe3296d1bc3`;
 the other four images match the prior IRQ-guard trial byte for byte.
-This is an offline result only. Before one attended slot B boot, take
+This was an offline result and was superseded before hardware by the
+namespace and root-label findings below. Before any attended slot B boot, take
 a new verified nine-partition NV backup after the completed stock A
 boot, check live Fastboot slot and bootloader measurements, stage and
 read back the five images, and arm the 90-second return. Stop at any
 guard, hash, AVC or timeout failure; select stock A in Fastboot and
 verify Android boot completion before interpreting retained logs.
+
+###### Offline D1 namespace and root-label prerequisites
+
+The next QEMU run added the fixture's private tmpfs `/dev`, including
+`/dev/socket`. With the labeled linker in place, stock D1 init created
+both property sockets but `SetupMountNamespaces` was denied an
+`associate` operation on the rootfs `/mnt` mountpoint. Stock first-stage
+init mounts tmpfs there before SELinux enforcement. The fixture now
+mounts its private `/mnt` tmpfs **before** placing the two read-only
+APEX loop mounts under `/mnt/grizzly-composer/apex` and checks the
+new mount's device and group. This preserves their bind sources.
+
+With that layout, the exact D1 init logged `SetupMountNamespaces done`
+under enforcing policy. The next QEMU stop is broader: `vendor_init`
+was denied `read` on rootfs-labeled `libbase.so`, and init could not
+relabel the rootfs `/system` directory to `system_file`. Stock A has
+`/etc -> /system/etc`; the payload already includes the exact
+`cgroups.json` and task profiles but lacked the root link. The
+fixture now installs that guarded link before handoff. A further
+RAM-backed labeled filesystem for the stock system and vendor files
+is still required before a Composer trial. No phone boot exercised
+these changes. Keep the earlier five-image bundle off the phone.
 
 ###### Attended stock D1 BE trace
 
