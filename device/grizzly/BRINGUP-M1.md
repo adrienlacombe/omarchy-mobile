@@ -10235,6 +10235,36 @@ RAM-backed labeled filesystem for the stock system and vendor files
 is still required before a Composer trial. No phone boot exercised
 these changes. Keep the earlier five-image bundle off the phone.
 
+###### Offline D1 labeled RAM partition prototype
+
+The restricted Composer stream was repacked into four deterministic EROFS
+images for `/system`, `/system_ext`, `/product` and `/vendor`. The repacker
+pins the exact private input archive, stock file contexts, mkfs binary,
+per-image hashes and final archive hash. It writes only a private output;
+no factory files or images are checked into the repository. The compressed
+four-image archive is 127,568,419 bytes, below the receiver's 150,000,000-byte
+limit. A second build reproduced its SHA-256 byte for byte. The four mounted
+images contain the measured 508 regular files and five symlinks under those
+partitions; the remaining root-level linker configuration and ODM link need
+to be recreated by the RAM setup.
+
+The exact D1 kernel in QEMU mounted all four zstd-compressed EROFS images
+read-only from loop devices and loaded D1's enforcing policy. Stock init
+reached second stage, completed `SetupMountNamespaces` and `SetupCgroups`,
+processed `early-init`, and started logd and servicemanager. `/system` must
+be mounted without `nosuid` for init's SELinux domain transition. The
+fixture runtime is being changed to check each loop device and mount before
+handoff. This is an emulated init milestone, not a Composer or scanout result.
+
+The next QEMU blocker is the labels on `/apex` and `/linkerconfig`. A plain
+tmpfs at those paths remains `tmpfs` under enforcing policy; the restricted
+init's APEX metadata write fails. Attempts to set `security.selinux` on
+tmpfs before policy load returned `EOPNOTSUPP`, and a pre-policy tmpfs
+`context=` mount failed with `EINVAL`. A late relabel from the inherited
+kernel domain received `relabelto` AVCs. A pre-labeled read-only layout for
+the fixed APEX metadata and linker configuration is under test. No further
+slot B Composer trial is ready yet.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
