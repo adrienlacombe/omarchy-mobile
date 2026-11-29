@@ -243,6 +243,24 @@ stock_composer_gpu_clock_ready() (
     return 1
 )
 
+stock_composer_trusty_ipc_ready() (
+    # trusty-ipc creates this class device only after its virtio transport
+    # receives GO_ONLINE. pvrsrvkm's default TIPC channel returns -ENOENT
+    # before that point, even when trusty-core and trusty-ipc are loaded.
+    # shellcheck disable=SC2016
+    "$bb" awk '$1 == "trusty_virtio" { count++ } END { exit (count != 1) }' /proc/modules ||
+        return 1
+    for _composer_try in 1 2 3 4 5; do
+        if [ -L /sys/class/trusty_ipc/trusty-ipc-dev0 ] &&
+            [ -e /sys/class/trusty_ipc/trusty-ipc-dev0 ]; then
+            stock_inventory_log 'Composer Trusty IPC online before pvrsrvkm'
+            return 0
+        fi
+        "$bb" sleep 1 || return 1
+    done
+    return 1
+)
+
 stock_composer_run() {
     if ! { [ "$$" -eq 1 ] && stock_composer_timer_alive && stock_composer_guard_recheck &&
         [ -r /proc/bootconfig ] && [ -r /proc/cmdline ] &&
@@ -270,6 +288,10 @@ stock_composer_run() {
     fi
     if ! stock_composer_gpu_clock_ready; then
         stock_composer_fail gpu-clock-provider
+        return 1
+    fi
+    if ! stock_composer_trusty_ipc_ready; then
+        stock_composer_fail trusty-ipc
         return 1
     fi
     if ! "$bb" insmod "$composer_home/modules/pvrsrvkm.ko" >/dev/kmsg 2>&1; then
