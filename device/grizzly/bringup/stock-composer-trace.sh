@@ -87,14 +87,20 @@ stock_composer_trace_start() {
     fi
     unset composer_probe_log
 
-    # Linux can assign a different IRQ number in the restricted boot.
+    # Linux can assign a different IRQ number in the restricted boot. The BE
+    # has many leaves; output-0 frame-start is inner SGIA input 4 at f46e020.
     composer_display_irq=$("$bb" awk '
         $1 ~ /^[0-9]+:$/ && $NF == "f600000.dc9x00:dpu_be@80000" {
-            sub(/:$/, "", $1); irq=$1; count++
+            for (i=2; i+3<NF; i++) {
+                if ($i == "GIA" && $(i+1) == "4" && $(i+2) == "Level" &&
+                    $(i+3) == "-dpu_multicast_aggr_1@f46e020") {
+                    sub(/:$/, "", $1); irq=$1; count++; break
+                }
+            }
         }
         END { if (count != 1) exit 1; print irq }
     ' /proc/interrupts) || {
-        stock_inventory_log 'Composer trace needs one bound stock BE IRQ'
+        stock_inventory_log 'Composer trace needs one bound stock output-0 frame-start IRQ'
         stock_composer_trace_cleanup
         return 1
     }

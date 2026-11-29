@@ -10047,6 +10047,66 @@ This image has not booted on the phone. The verified NV
 backup predates the subsequent stock A boot, so another
 attended powered trial requires a new verified backup.
 
+###### Attended DMA-heap-corrected RAM Composer trial
+
+On 2026-11-29, the guarded rescue took a fresh private
+nine-partition NV backup after stock A. The Mac independently
+verified 3,392,151,552 bytes, the phone and local hashes,
+read-only and unmounted state, and private permissions.
+Android stayed off between backup and the one DMA-heap-corrected
+slot B boot. All five images passed staging and the full
+64 MiB `vendor_boot_b` readback. The USB receiver verified
+all 123,929,245 payload bytes.
+
+Ramoops and the newest `SYSTEM_LAST_KMSG` entry agree that
+`samsung_dma_heap.ko` loaded at 28.093314 s and registered
+`system` and `system-uncached` at 28.107865–28.107900 s.
+The signed GPU firmware, exact shader and PowerVR DRM
+driver initialized again. The private `/dev` check passed
+without block nodes at 28.704097 s. `system-secure` was
+absent and remained optional, matching stock A.
+
+At 29.275413 s the trace guard refused because it could
+not find **one** bound stock BE IRQ; the runtime stopped
+at `step=trace-start`. Composer did not start and no
+modeset, ISR pending read or matching CRTC fence was
+captured. A scheduler deadline warning followed the
+refusal, as in the preceding GPU trial. The independent
+timer requested a warm return at 90.004956 s. Fastboot
+returned, stock A was selected, and Android completed
+the exact D1 build with its original VBMeta digest and
+enforcing SELinux.
+
+###### Offline output-0 frame-start IRQ guard correction
+
+The guard counted every `/proc/interrupts` row ending in
+`f600000.dc9x00:dpu_be@80000` and required a count of
+one. A read-only stock A check found 22 such BE leaves.
+This likely explains the restricted boot refusal, though
+that boot's `/proc/interrupts` was not retained. The
+previously confirmed output-0 frame-start route is
+`dpu_multicast_aggr_1@f46e020` GIA input 4. It was Linux
+IRQ 429 on this stock A boot and IRQ 439 on the earlier
+modeset boot; the number must be resolved at runtime.
+
+The guard now requires one row with the BE device, GIA
+input 4, `Level` and that exact aggregator parent. An
+offline replay of the new parser against stock A selected
+429 and rejected a duplicate or missing route. The trace
+continues to read the value already returned by stock
+`dc_hw_get_be_interrupt`; it adds no MMIO. Mainline
+frame-start remains masked.
+
+The new private image packages this guard and retains the
+DMA heap closure and both exact GPU firmware files. The
+other four boot images are byte-identical to the previous
+fixture. All five hashes, AVB, handoff and archived slot-fit
+checks passed. The signed `init_boot.img` SHA-256 is
+`2d288ca5dfa4005534f3336da0f60058b6d5720bd3647624d22b65eb32132ca2`.
+It has not booted on the phone. Its next attended trial
+requires a fresh verified backup after the latest stock A
+boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
