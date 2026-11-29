@@ -10336,8 +10336,33 @@ An offline cpio rebuild changed only `grizzly-composer/runtime` among the
 the other four images match the last trial, and the five-image checksum,
 AVB and saved Fastboot slot checks passed. Its `init_boot.img` SHA-256 is
 `1aa31d7bccdf17d86c9c27c99cd9299cac98c87a07c9745c9ee0c096e080fae4`.
-This image has not booted on the phone. It only adds stderr capture before
-the existing stock init exec; it does not enable new MMIO or UFS writes.
+The diagnostic only adds stderr capture before the existing stock init exec;
+it does not enable new MMIO or UFS writes.
+
+On 2026-11-29, a fresh rescue copied all nine NV partitions
+(3,392,151,552 bytes) to a private Mac directory. Phone-side and separate
+Mac-side size and hash checks passed. Android stayed off between that backup
+and the single diagnostic boot. All five slot B images passed the staging
+checks and the full `vendor_boot_b` readback. The receiver checked the
+127,569,766-byte RAM payload hash. The retained `console-ramoops-0` and
+`SYSTEM_LAST_KMSG` agree: the NV guard completed with five parents and nine
+read-only targets at 27.255083 s. PID 1 announced the restricted stock init
+handoff at 27.256322 s. The stock linker then reported at 27.269450 s:
+
+```
+linker: CANNOT LINK EXECUTABLE "/system/bin/init": library "libc.so" not found: needed by main executable
+```
+
+PID 1 exited with status 1 and the kernel panicked at 27.269579 s. The
+90-second timed return did not fire. Fastboot returned, stock A was selected,
+and the exact D1 Android build completed boot. This confirms the previous
+pre-main linker hypothesis. The failure is in the restricted root's
+runtime-library lookup, before stock init can open SELinux policy. It does
+not show that Composer or frame-start capture failed. The display collector
+did not export an ISR pending read, CRTC fence or modeset on this boot.
+The next image must correct the stock linker namespace or its runtime APEX
+library path and pass an offline check before another attended boot. That
+boot needs a new fresh NV backup after the stock A boot and separate approval.
 
 ###### Attended stock D1 BE trace
 
