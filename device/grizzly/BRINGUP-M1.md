@@ -9690,10 +9690,9 @@ rebuilt `init_boot.img` SHA-256 is
 `50c06aaa22b4eff3e0a6172a6a0f8e30a389e5b67212728e892979fa4b5b660f`.
 AVB, handoff, archived slot limits and all five hashes
 passed. The other four images and the RAM payload
-match the trial inputs byte for byte. This correction
-stayed offline. Any later trial needs a fresh rescue
-backup after the stock A boot. Mainline frame-start
-remains masked.
+match the trial inputs byte for byte. The attended
+trial below tested this correction after a fresh rescue
+backup. Mainline frame-start remains masked.
 
 ###### Attended corrected RAM Composer trial and APEX loop fix
 
@@ -9737,9 +9736,9 @@ the revised helper. The rebuilt five-image bundle passed
 hashes and AVB checks. Its `init_boot.img` SHA-256 is
 `d2082ef420c9dc7e4e873bfb4329af3977465770fd495253d0fb7b5d1b46739b`;
 the other four images and the RAM payload match the trial
-inputs byte for byte. This rebuild remains offline and has
-not run on the Pixel. A later trial needs a fresh NV backup
-after the stock A boot. Mainline frame-start remains masked.
+inputs byte for byte. The attended trial below tested this
+rebuild after a new verified backup. Mainline frame-start
+remains masked.
 
 ###### Attended APEX-corrected RAM Composer trial
 
@@ -9777,12 +9776,45 @@ independent timer requested a warm restart at
 stock A and verified the exact D1 build, completed boot,
 enforcing verity, and the original VBMeta digest.
 
-Before another Composer trial, identify the stock D1
-GPU clock provider and its binding in the B fixture,
-and make the handoff gate report its failing prerequisite.
+The provider and the revised handoff gates are described
+below.
 The fresh backup predates the subsequent stock A boot,
 so another powered trial needs a new verified backup.
 Mainline frame-start remains masked.
+
+###### Offline D1 Composer GPU clock-provider correction
+
+The exact D1 `gpu0@700000` node names `gpu_pf_state`
+as its clock. Its `clocks` phandle points to
+`gpu_pf_state@34809000` in both the stock B0 tree and
+the tested slot B display tree. The factory
+`vendor_kernel_boot.img` contains `gpu_pf_state.ko`
+(SHA-256
+`4783d5b3985cec246be39fb5a104b8d2c87452cf7508a1ec42d942a06a064791`).
+Its declared dependencies are already in the guarded
+module sequence. Stock A has that module loaded and its
+platform device bound to `google-gpu-pf-state`. The
+hardware-tested Composer inventory omitted it; the
+`pvrsrvkm` failure followed that omission. This explains
+the missing GPU clock without changing the D1 tree.
+
+The next Composer inventory explicitly loads the exact
+factory provider before `pvrsrvkm.ko`. The runtime checks
+the provider module, device-tree node and bound driver
+through sysfs before loading the GPU driver. Its final
+handoff now logs separate failures for private device
+setup, trace start, NV recheck and deadline. Device
+setup names its failed mount, node or connector stage.
+A missing required device names its path. These checks
+add no MMIO read or UFS write. The exact D1 module digest,
+packaged script, five image hashes, AVB descriptors and
+slot fit passed offline. The four images other than
+`init_boot.img` match the tested bundle byte for byte.
+The new `init_boot.img` SHA-256 is
+`383cbdcd60780c2cd0b2569883e3bea20ce5cabfcdc64f6085f8d7edaa2f827d`.
+This image has not booted on the Pixel. The next test
+still needs a fresh verified NV backup and an attended
+slot B return to stock A.
 
 ###### Attended stock D1 BE trace
 
