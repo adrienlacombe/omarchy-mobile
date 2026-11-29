@@ -4,18 +4,21 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/magic.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/vfs.h>
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
 
 #define COLLECTOR "/grizzly-composer/trace-collector"
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
+#define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define EXPORT_DEADLINE 42
 #define MAX_LINES 65536
 #define MAX_ATTEMPTS 64
@@ -176,6 +179,7 @@ fail:
 static bool export_trace(void)
 {
     char domain[64] = { 0 }, enforce;
+    struct statfs mount_state;
     int fd = open("/proc/self/attr/current", O_RDONLY | O_CLOEXEC);
     if (fd < 0 || read(fd, domain, sizeof(domain) - 1) < 0) {
         if (fd >= 0) close(fd);
@@ -187,10 +191,17 @@ static bool export_trace(void)
         trace_log("collector did not enter init context");
         return false;
     }
-    fd = open("/sys/fs/selinux/enforce", O_RDONLY | O_CLOEXEC);
-    if (fd < 0 || read(fd, &enforce, 1) != 1 || enforce != '1') {
-        if (fd >= 0) close(fd);
-        trace_log("SELinux enforcing check failed");
+    /* The collector keeps the pre-chroot root. Stock init's selinuxfs lives
+     * under the private RAM root in that view of the mount namespace. */
+    fd = open(SELINUX_ENFORCE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
+        trace_log("private SELinux enforcing path unavailable");
+        return false;
+    }
+    if (fstatfs(fd, &mount_state) < 0 || mount_state.f_type != SELINUX_MAGIC ||
+        read(fd, &enforce, 1) != 1 || enforce != '1') {
+        close(fd);
+        trace_log("private SELinux enforcing check failed");
         return false;
     }
     close(fd);
