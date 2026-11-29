@@ -207,9 +207,8 @@ stock_composer_devices() (
     fi
     if ! { \
         stock_composer_node dri/card0 0666 0:1003 &&
-        stock_composer_node pvrsrvkm 0666 1000:1003 &&
+        stock_composer_node dri/renderD128 0666 0:1003 &&
         stock_composer_node pvr_sync 0666 1000:1003 no &&
-        stock_composer_node dri/renderD128 0666 0:1003 no &&
         stock_composer_node dma_heap/system 0444 1000:1000 &&
         stock_composer_node dma_heap/system-uncached 0444 1000:1000 &&
         stock_composer_node dma_heap/system-secure 0444 1000:1000 no; }; then
