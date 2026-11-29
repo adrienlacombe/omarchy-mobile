@@ -10390,8 +10390,34 @@ images match v10, and the replacement `init_boot` passed AVB verification.
 Five-image SHA-256 and historical full slot-size checks passed offline. The
 v11 `init_boot.img` SHA-256 is
 `c26d4fd594a81f481fd25542b69e63de0ddd616800b23970b8df60bbfbea97e5`.
-This candidate has not booted on the phone. Live Fastboot preflight and a
-fresh backup are still required for an attended trial.
+On 2026-11-29, the attended v11 trial began with a new guarded rescue and
+private backup of all nine NV partitions (3,392,151,552 bytes). Phone-side
+verification and an independent Mac size, hash and permission check passed.
+Android stayed off between backup and diagnostic. All five slot B images
+passed live staging checks and the full `vendor_boot_b` readback. The
+receiver checked all 127,569,766 RAM payload bytes. Ramoops and
+`SYSTEM_LAST_KMSG` show five read-only UFS parents and nine targets at
+31.305768 s. The four EROFS partitions and two APEX images mounted, and
+the new labeled APEX and linkerconfig binds completed at 27.079904 s.
+
+At 31.308015 s PID 1 handed off to stock init. The linker loaded the
+Runtime APEX `libc.so`; init opened and loaded SELinux policy, then
+reported `init second stage started!` at 31.482984 s. This verifies the
+v10 `libc.so` blocker is fixed on D1. Second-stage namespace setup then
+failed:
+
+```
+init: Failed to remount / as 104000: Invalid argument
+init: SetupMountNamespaces failed: Invalid argument
+```
+
+Stock init called `InitFatalReboot`; no Composer modeset, ISR pending read
+or CRTC fence was exported. Fastboot returned about 88 seconds after the
+boot request, stock A was selected, and the exact D1 Android build
+completed boot. The next offline task is to identify why stock init's root
+remount is invalid for this RAM chroot and correct its mount setup. Another
+hardware trial needs a fresh backup after this stock A boot and separate
+approval.
 
 ###### Attended stock D1 BE trace
 
