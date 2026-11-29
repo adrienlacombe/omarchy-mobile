@@ -13,6 +13,20 @@ stock_dc_be_capture() {
         /^[[:space:]]*#/ || !NF { next }
         {
             if ($0 ~ /: be_read: /) reads++
+            else if ($0 ~ /: be_irq_write: /) irq_writes++
+            else if ($0 ~ /: be_pending: /) {
+                if ($NF !~ /^value=0x[0-9a-f]+$/) { bad = 1; exit }
+                if (!pending) {
+                    first_pending = $NF
+                    first_pending_event = count + 1
+                    first_pending_imr = imr
+                }
+                pending++
+            } else if ($0 ~ /: gia_cache_update: /) {
+                if (!match($0, /imr=0x[0-9a-f]+,/)) { bad = 1; exit }
+                imr = substr($0, RSTART + 4, RLENGTH - 5)
+                sgia++
+            } else if ($0 ~ /: gia_irq_(mask|unmask): /) sgia_requests++
             else if ($0 ~ /: be_isolation_write: /) writes++
             else if ($0 ~ /: be_isolation_returned: /) returns++
             else if ($0 ~ /: rpm_status: /) rpm++
@@ -27,6 +41,12 @@ stock_dc_be_capture() {
             if (bad || !intact || !count || count != entries[1]) exit 1
             printf "samples reads=%d isolation_writes=%d isolation_returns=%d rpm=%d domains=%d requests=%d replies=%d\n",
                    reads, writes, returns, rpm, domains, requests, replies
+            printf "frame-start pending_reads=%d irq_writes=%d sgia_updates=%d sgia_requests=%d\n",
+                   pending, irq_writes, sgia, sgia_requests
+            if (pending)
+                printf "frame-start first_pending_event=%d %s prior_sgia_imr=%s\n",
+                       first_pending_event, first_pending, (first_pending_imr == "" ? "unknown" : first_pending_imr)
+            else print "frame-start pending read not observed"
         }
     ' "$1"
 }
@@ -61,6 +81,15 @@ stock_dc_be_cleanup() {
     return "$failed"
 }
 
+stock_dc_be_check_sgia() {
+    set -- "$1"/f46e020.*
+    [ "$#" -eq 1 ] && [ -L "$1/driver" ] && [ -L "$1/of_node" ] || return 1
+    case "$("$bb" readlink "$1/of_node")" in
+        */dpu_multicast_aggr_1@f46e020) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 stock_dc_be_trace() (
     [ "$("$bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] || return 1
     stock_dc_cid_check_tree /sys/firmware/devicetree/base || return 1
@@ -70,6 +99,7 @@ stock_dc_be_trace() (
         $1 ~ /^(vs_drm|mipi_dsi2h|mipi_cdphy)$/ { bad = 1 }
         END { exit (bad || controllers != 1) }
     ' /proc/modules || return 1
+    stock_dc_be_check_sgia /sys/bus/platform/devices || return 1
 
     tracefs=/grizzly-inventory/dc-be-tracefs
     instance=$tracefs/instances/grizzly_dc_be
@@ -94,6 +124,12 @@ stock_dc_be_trace() (
     offsets='reg == 0xd4004 || reg == 0x80248 || reg == 0x80004 || reg == 0x80008 || reg == 0x80014'
     stock_dc_be_add_probe be_read 'vs_drm:dc_read+0x30 reg=%x19:x32 value=%x0:x32' "$offsets" ||
         return 1
+    # The first-bank pending value is in w0 immediately after the stock dc_read.
+    stock_dc_be_add_probe be_pending 'vs_drm:dc_hw_get_be_interrupt+0x98 value=%x0:x32' ||
+        return 1
+    # Stock source-enable writes and pending acknowledgments only.
+    stock_dc_be_add_probe be_irq_write 'vs_drm:dc_write+0x14 reg=%x1:x32 value=%x2:x32' \
+        'reg == 0x80004 || reg == 0x80008' || return 1
     # Observe the stock isolation call and its return. No probe reads MMIO.
     stock_dc_be_add_probe be_isolation_write \
         'vs_drm:dc_hw_enable_clock_domain_iso+0x30 reg=%x1:x32 value=%x2:x32' 'reg == 0x80248' ||
@@ -109,6 +145,12 @@ stock_dc_be_trace() (
     for vote_event in send_mail_mbfs recv_result_mbfs; do
         stock_dc_be_enable_event "power_controller/$vote_event" "$resources" || return 1
     done
+    sgia_node='dev_name == "dpu_multicast_aggr_1@f46e020"'
+    for mask_event in gia_irq_mask gia_irq_unmask; do
+        stock_dc_be_enable_event "irq_gia/$mask_event" "$sgia_node && hwirq == 4" || return 1
+    done
+    stock_dc_be_enable_event irq_gia/gia_cache_update \
+        "$sgia_node && chip_number == 0" || return 1
     printf '1\n' > "$instance/tracing_on" || return 1
     stock_inventory_log 'DC BE trace armed before vs_drm load, DSI hosts and PHYs disabled' || return 1
     stock_inventory_modules load "$1" || return 1
@@ -124,7 +166,7 @@ stock_dc_be_trace() (
     done <<EOF
 $capture
 EOF
-    if "$bb" dmesg | "$bb" grep -Eq 'trace_kprobe: Failed to re-register probe be_(read|isolation_write|isolation_returned) on vs_drm:'; then
+    if "$bb" dmesg | "$bb" grep -Eq 'trace_kprobe: Failed to re-register probe be_(read|pending|irq_write|isolation_write|isolation_returned) on vs_drm:'; then
         stock_inventory_log 'DC BE trace probe attachment incomplete'
         return 1
     fi

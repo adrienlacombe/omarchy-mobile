@@ -52,6 +52,7 @@ DSI0_MODULES = (
     "google_icc.ko", "drm_display_helper.ko", "vs_drm.ko",
 )
 STOCK_DC_SHA256 = "5f75caef5893c7513c9d928f7542e4931f1c4be96bbd0358bf7e775ec99a6a68"
+STOCK_GIA_SHA256 = "4ffb307817fa84ba18ace7e227062cc757a832419b8b9dc7a19ddf2a985bc13a"
 DC_CID_EXCLUSIONS = (
     "dsi2host@3d8000", "dsi2host@3f8000", "dw_mipi_cdphy@3c0000",
     "dw_mipi_cdphy@3e0000", "dp-encoder",
@@ -332,6 +333,10 @@ def pack(args):
             controller = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/power_controller.ko")
             if hashlib.sha256(controller).hexdigest() != DSI0_POWER_CONTROLLER_SHA256:
                 raise ValueError("factory power_controller.ko differs from the audited D1 module")
+        if args.dc_be_trace:
+            gia = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/irq-gia-lib.ko")
+            if hashlib.sha256(gia).hexdigest() != STOCK_GIA_SHA256:
+                raise ValueError("factory irq-gia-lib.ko differs from the audited D1 module")
         if sampler is not None or args.ufs_uic_trace:
             ufs = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/ufs.ko")
             if hashlib.sha256(ufs).hexdigest() != STOCK_UFS_SHA256:
