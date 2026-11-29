@@ -9328,6 +9328,36 @@ read with wrapper and BE alone. Mainline frame-start
 stays masked, and BE pending, DSI0 host and PHY TX
 reads stay disabled.
 
+###### Stock D1 atrace access to frame-start events
+
+The exact factory `/vendor/etc/atrace/atrace_categories.txt`
+lists `dpu/tracing_mark_write` under `gfx` and has no
+`vs_drm` category or event. The vendor atrace init script
+only adjusts permissions for the DPU marker among these
+display events. The stock atrace binary has controls for
+`events/irq/enable` and `events/dma_fence/enable`, but no
+`vs_drm` control. The vendor tracing descriptor bundle
+contains a camera TrackEvent schema, and the retained
+VINTF manifests declare no atrace HAL.
+
+The exact compiled policy has no tracefs override for
+`/events/vs_drm`, so the event controls and formats inherit
+`debugfs_tracing_debug`. The effective access check for
+this type denies open, read and write to `atrace`,
+`traced_probes` and shell. The same restriction covers
+`set_event`. The saved stock A `gfx sync irq` modeset capture
+has IRQ and fence records but zero `disp_be_intr_enabled`,
+`disp_frame_irqs` or `be_pending` records.
+
+There is no supported atrace category in these D1 artifacts
+that exposes the source-enable value or decoded frame IRQ
+flags from the existing Composer client. The saved IRQ/fence
+correlation still identifies the stock scanout path. A direct
+pending sample needs a trace environment that can observe the
+existing ISR read while the normal display client runs.
+Mainline frame-start stays masked, and BE pending, DSI0 host
+and PHY TX reads stay disabled.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
