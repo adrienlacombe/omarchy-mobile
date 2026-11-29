@@ -10335,7 +10335,7 @@ An offline cpio rebuild changed only `grizzly-composer/runtime` among the
 32 archive members. The signed `init_boot` ramdisk unpacked byte for byte;
 the other four images match the last trial, and the five-image checksum,
 AVB and saved Fastboot slot checks passed. Its `init_boot.img` SHA-256 is
-`8ca765314d21ad1182390170e57532df45c286d23f9dd342e58dc47e70ee12ea`.
+`1aa31d7bccdf17d86c9c27c99cd9299cac98c87a07c9745c9ee0c096e080fae4`.
 This image has not booted on the phone. It only adds stderr capture before
 the existing stock init exec; it does not enable new MMIO or UFS writes.
 
