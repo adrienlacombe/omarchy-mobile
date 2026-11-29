@@ -70,6 +70,8 @@ COMPOSER_FACTORY_FILES = {
         "b3fb08e94c4c328f6a86ae7a2ee3209c0c7b48d7ac58fedfd936adfb7c25e4ea",
     "vendor/firmware/rgx.fw.signed.70.3.2448.1042":
         "e6a780d579e91532c2f092fdf643cbada6a3d234183f66a1bd97da51633e6595",
+    "vendor/firmware/rgx.sh.70.3.2448.1042":
+        "16e81c74a05092a2d3e126eac99ddf0f2eed1f91cffd7dc5be00d23888e2ecd9",
 }
 
 
@@ -534,7 +536,7 @@ def pack(args):
                                       (HERE / "stock-usb2-ep0.sh").read_bytes(), 0o644)
                 if args.ram_composer:
                     add_composer(root, vendor_kernel_cpio, manifest, count, preloads, args.ram_composer)
-                    archive_members.extend(("grizzly-composer", "lib/firmware/rgx.fw.signed.70.3.2448.1042"))
+                    archive_members.append("grizzly-composer")
                     dc_module = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/vs_drm.ko")
                     if hashlib.sha256(dc_module).hexdigest() != STOCK_DC_SHA256:
                         raise ValueError("factory vs_drm.ko differs from the audited ISR module")

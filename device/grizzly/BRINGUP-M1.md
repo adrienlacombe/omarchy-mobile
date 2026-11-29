@@ -9925,8 +9925,10 @@ firmware image successfully at 29.081375 s. The earlier
 clock and Trusty transport errors did not recur.
 
 GPU initialization next failed in `PVRSRVTQLoadShaders`
-because `rgx.sh.70.3p.2448.1042` was missing
-(`PVRSRV_ERROR_NOT_FOUND`) at 29.083593 s. The subsequent
+with `PVRSRV_ERROR_NOT_FOUND` at 29.083593 s. The error
+named the missing `rgx.sh.70.3p.2448.1042` fallback;
+the driver first requests `rgx.sh.70.3.2448.1042`.
+Neither shader was in this fixture. The subsequent
 `RGXInitDevPart2` and DRM probe failures followed that
 missing resource; the later cleanup warning and memory
 leak diagnostics are not evidence of the original fault.
@@ -9938,10 +9940,8 @@ The Mac then booted stock A and verified the exact D1
 build, completed boot, enforcing state, and original
 VBMeta digest.
 
-Locate and verify the exact D1 shader binary in the
-factory image before packaging another fixture. The
-latest backup predates the subsequent stock A boot, so
-another powered trial needs a new verified backup.
+The latest backup predates the subsequent stock A boot,
+so another powered trial needs a new verified backup.
 
 A read-only check on restored stock A found the bound
 `pvrsrvkm` device under DRM, with `/dev/dri/renderD128`
@@ -9949,6 +9949,32 @@ present and no `/dev/pvrsrvkm` character node. The
 fixture's private device setup incorrectly required the
 absent node. Its next version requires the registered
 render node instead; this remains untested on slot B.
+
+###### Offline D1 shader correction
+
+The exact D1 factory `vendor.img` contains
+`/firmware/rgx.sh.70.3.2448.1042` (380,212 bytes,
+SHA-256 `16e81c74a05092a2d3e126eac99ddf0f2eed1f91cffd7dc5be00d23888e2ecd9`).
+It contains no `70.3p` variant. The matching D1
+`pvrsrvkm.ko` tries the unmodified `70.3` name first and
+only attempts `70.3p` after a load failure. The last log
+therefore identifies a missing factory file in the RAM
+fixture, not a distinct GPU revision. The packer now pins
+the exact shader hash and places it once in `lib/firmware`
+beside the signed firmware, where the preceding trial
+successfully loaded that firmware. It also removes the
+signed firmware's duplicate cpio entry.
+
+An offline repack retained the previous `boot`,
+`vendor_boot`, `vendor_kernel_boot`, and `dtbo` images
+byte for byte. The signed `init_boot.img` is 8,388,608
+bytes, SHA-256 `2b7e1863fd7ad16f2bf4771c04273b332cc20cb1d3a055961868262dcdd82cb4`.
+Both firmware files appear once in its inventory and
+match their pinned hashes. The slot B capacity and AVB
+checks passed. The same image includes the corrected DRM
+render-node check. It has not booted on the phone; a new
+trial needs a fresh verified nine-partition NV backup and
+the usual attended timed return to stock A.
 
 ###### Attended stock D1 BE trace
 
