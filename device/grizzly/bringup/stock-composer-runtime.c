@@ -102,6 +102,7 @@ static int boot_android(void)
 	/* The stock linker runs before init installs kernel logging. Preserve its
 	 * diagnostic on a failed load instead of losing it with the old console. */
 	if (log >= 0 && dup2(log, STDERR_FILENO) == STDERR_FILENO &&
+	    fcntl(STDERR_FILENO, F_SETFD, 0) == 0 &&
 	    chroot(ROOT) == 0 && chdir("/") == 0)
 		execve(argv[0], argv, env);
 	if (log >= 0)
