@@ -143,6 +143,26 @@ stock_composer_apex() (
     stock_inventory_log "Composer APEX ready id=$id loop=$loop minor=$minor ro=1"
 )
 
+# Stock init relabels its own ELF after loading policy, then re-executes it.
+# Its PT_INTERP is the bootstrap linker. The RAM copy has a rootfs label,
+# which kernel-domain init cannot execute once SELinux becomes enforcing.
+# Reuse the exact D1 Runtime APEX's already labeled, read-only linker inode.
+stock_composer_bootstrap_linker() (
+    source=$composer_root/mnt/grizzly-composer/apex/com.android.runtime/bin/linker64
+    target=$composer_root/system/bin/bootstrap/linker64
+    source_hash=fda2d3c32ab245d8b0403977f34b461bb64c8d6b9854c02619b536b977ca60b2
+    target_hash=18b5e2a6b6eb0cdb63cf95e446529469efc726266054b1e0fb77961906e79930
+    [ -f "$source" ] && [ ! -L "$source" ] &&
+        [ -f "$target" ] && [ ! -L "$target" ] &&
+        [ "$("$bb" sha256sum < "$source")" = "$source_hash  -" ] &&
+        [ "$("$bb" sha256sum < "$target")" = "$target_hash  -" ] &&
+        "$bb" mount --bind "$source" "$target" &&
+        [ "$("$bb" stat -c '%d:%i' "$source")" = \
+          "$("$bb" stat -c '%d:%i' "$target")" ] &&
+        [ "$("$bb" sha256sum < "$target")" = "$source_hash  -" ] || return 1
+    stock_inventory_log 'Composer stock Runtime APEX linker bound over RAM bootstrap linker'
+)
+
 # Read kernel registration data only. Do not open the existing devices.
 stock_composer_node() (
     name=$1
@@ -276,7 +296,8 @@ stock_composer_run() {
     fi
     if ! { stock_composer_payload &&
         stock_composer_apex com.android.runtime 0 &&
-        stock_composer_apex com.android.i18n 1 && stock_composer_check_time 68; }; then
+        stock_composer_apex com.android.i18n 1 &&
+        stock_composer_bootstrap_linker && stock_composer_check_time 68; }; then
         stock_composer_fail ram-root
         return 1
     fi
