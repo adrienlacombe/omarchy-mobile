@@ -10107,6 +10107,37 @@ It has not booted on the phone. Its next attended trial
 requires a fresh verified backup after the latest stock A
 boot.
 
+###### Attended output-0 frame-start IRQ guard trial
+
+On 2026-11-29, the approved rescue copied all nine NV partitions
+privately to the Mac. Independent checks verified 3,392,151,552
+bytes, all nine hashes, read-only and unmounted state, and private
+permissions. Android stayed off between this backup and the single
+IRQ guard fixture boot. All five slot B images passed staging and
+the full 64 MiB `vendor_boot_b` readback matched.
+
+The fixture's verified USB receiver did not appear, so the RAM
+Composer payload was not sent. Retained ramoops and the matching
+`SYSTEM_LAST_KMSG` entry show why it could not reach that stage:
+the exact stock D1 `ufs.ko` loaded at 2.454957 s, completed PHY
+calibration at 2.661908 s, then timed out on UIC command `0x2`
+while setting lane attribute `0x1560` to `2` at 3.200718 s.
+Link startup and the asynchronous scan returned `-110`. All nine
+expected NV labels were absent, and PID 1 stopped at `inventory
+incomplete` at 22.715389 s, before the NV guard, USB receiver and
+Composer trace. The retained log therefore does **not** exercise
+the corrected frame-start IRQ selector or resolve its behavior.
+An earlier stock PHY-reset fixture also stopped at UFS link
+startup before display tracing; this trial does not establish
+that the IRQ guard change caused the UFS timeout.
+
+The independent timer requested the warm return at 90.005123 s.
+Fastboot returned, stock A was selected, and Android completed the
+exact D1 build with the original factory VBMeta digest and enforcing
+SELinux. The pre-boot backup remains a private recovery snapshot.
+Another powered trial requires a fresh verified NV backup after this
+stock A boot and separate attended approval.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
