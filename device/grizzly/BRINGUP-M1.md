@@ -9151,6 +9151,51 @@ truncated trace and refusal to load with a DSI host enabled.
 Live probe attachment and samples remain to be verified.
 No phone access, reboot or flash was performed.
 
+###### Offline passive stock D1 frame-start pending trace
+
+The updated `--dc-be-trace` fixture arms before
+`vs_drm` loads. It keeps the scoped B0 DTBO, NV
+guard and independent 90-second return from the
+corrected BE trace. The packer verifies the exact
+D1 `vs_drm`, `power_controller` and `irq-gia-lib`
+modules. PID 1 verifies that the inner SGIA is bound
+to `dpu_multicast_aggr_1@f46e020` before arming.
+
+| Observation | Existing stock operation |
+| --- | --- |
+| `be_pending` | `dc_hw_get_be_interrupt+0x98` copies `w0` just after the first-bank read of `0x0f680008`. The general `be_read` probe retains the access and result too. |
+| `be_irq_write` | `dc_write+0x14` records stock source-enable writes at `0x0f680004` and pending acknowledgments at `0x0f680008`. |
+| `gia_irq_mask`, `gia_irq_unmask` | The stock events record mask requests on inner SGIA input 4. |
+| `gia_cache_update` | The stock event records chip 0's cached enable word. Bit 4 set means the programmed value enables frame-start. The event can precede a restore write and supplies no independent hardware readback. |
+
+The trace places those events on the same monotonic
+timeline as supplier votes and isolation writes and
+returns. The summary reports the first observed
+pending value and the prior SGIA enable word, or
+`unknown` if the capture had no preceding update.
+Use the surrounding vote replies and isolation
+write and return to classify that read. A return
+shows completion of the software call. The trace
+contains no physical isolation acknowledgment.
+
+The fixture supplies no new MMIO access, IRQ mask
+change, DRM client, or display commit. A passive
+boot may yield zero pending reads, as the corrected
+BE trace did. Treat that outcome as no read witness.
+The fixture leaves the DSI hosts and PHY nodes
+disabled. Mainline frame-start stays masked.
+
+The five-image bundle passed the AVB, ramdisk,
+scoped DTBO and archived slot-fit checks. Shell
+syntax, ShellCheck and parser mocks passed. The
+mocks cover ordering, missing observations and
+rejection of lost or malformed events. The new
+`init_boot` SHA-256 is
+`ddb9a3d333aaeda0e138ace8ff1e938bb7d89b650322e6ee2cb0a35351c42d27`.
+Live probe attachment and a pending-read witness
+still require an attended trial. The phone was
+untouched during this build.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
