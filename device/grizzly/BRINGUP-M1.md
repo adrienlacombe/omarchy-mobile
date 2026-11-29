@@ -167,6 +167,7 @@ whether it predated a stock boot.
 | [Stock D1 BE mux sample](#attended-stock-d1-wrapper-plus-be-mux-trial) | Left stock D1 A at 19:26:20 UTC on 2026-11-28. Booted the fixture at 19:36:40 UTC. | The guarded rescue retry verified all nine partitions at 19:35:18 UTC. |
 | [Mainline BE mux sample](#attended-mainline-wrapper-plus-be-mux-trial) | Left stock D1 A at 19:49:38 UTC on 2026-11-28. Booted the fixture at 19:56:53 UTC. | The guarded rescue verified all nine partitions at 19:55:43 UTC. |
 | [Mainline BE vote lifetime trial](#attended-mainline-be-vote-lifetime-trial) | Left stock D1 A at 06:04:44 UTC on 2026-11-29. Booted the fixture at 06:13:05 UTC. | The guarded rescue verified all nine partitions at 06:11:27 UTC. |
+| [Stock D1 frame-start pending trace](#attended-stock-d1-frame-start-pending-trace) | Left stock D1 A at 07:16:09 UTC on 2026-11-29. Booted the fixture at 07:23:38 UTC. | The guarded rescue verified all nine partitions at 07:22:11 UTC. |
 
 For the entries after the genpd worker trace, each verified copy
 preceded the linked B trial and Android stayed off between rescue
@@ -9195,6 +9196,40 @@ rejection of lost or malformed events. The new
 Live probe attachment and a pending-read witness
 still require an attended trial. The phone was
 untouched during this build.
+
+###### Attended stock D1 frame-start pending trace
+
+On 2026-11-29 the guarded rescue backed up all nine
+partitions, totaling 3,392,151,552 bytes. The Mac
+verified the hashes and private permissions. Stock
+Android stayed off from the backup through the
+single slot B trial. All five staging checks and
+the full 64 MiB vendor boot readback passed.
+
+Ramoops and the latest `SYSTEM_LAST_KMSG` record
+agree that the guard completed with five parents
+and nine targets at 4.140935 s. The trace exited
+before arming at 4.150640 s. There were no pending,
+isolation, supplier-vote or SGIA observations from
+this trace. Its original setup returned a generic
+error, so the first failed check is unconfirmed.
+The timer requested restart at 90.868120 s. After
+the USB-C reconnect, Fastboot selected A. Stock D1
+completed boot with enforcing verity and the
+original VBMeta digest.
+
+The revised fixture verifies the SGIA OF node and
+logs whether its platform driver is bound at setup.
+The stock A snapshot confirms the expected OF node
+and driver there. A missing early binding now leaves
+the corresponding SGIA samples unknown and allows
+the passive events to arm. Setup errors report the
+failed precondition, probe, filter or enable step.
+The replacement `init_boot` SHA-256 is
+`8211f807e052aec428de8060c0a4d38f3975b0e8a916f1439aa436a30b68489b`.
+The revised bundle passed offline AVB, ramdisk and
+slot-fit checks, and a shell mock confirmed filter
+failures are reported. It has not been booted.
 
 ###### Attended stock D1 BE trace
 
