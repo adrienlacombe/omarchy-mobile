@@ -9992,6 +9992,61 @@ preceding Trusty-corrected Composer boot, so it does not
 explain this rescue failure. A new rescue boot needs
 separate approval before the shader trial can proceed.
 
+###### Attended shader-corrected RAM Composer trial
+
+The owner approved one rescue retry and one shader-corrected
+Composer boot on 2026-11-29. The same rescue booted on B
+and its guarded reader copied all nine NV partitions
+privately to the Mac. The independent check verified
+3,392,151,552 bytes, both checksum passes, read-only and
+unmounted state, and private permissions. Android stayed
+off between this backup and the Composer boot. The five
+Composer images passed staging, slot preflight and a full
+64 MiB `vendor_boot_b` readback.
+
+The USB receiver verified all 123,929,245 payload bytes.
+Ramoops and the newest `SYSTEM_LAST_KMSG` entry agree that
+the guard passed before and after transfer, both APEX
+images mounted read-only, and the trace armed before
+`vs_drm.ko`. At 26.470755 s the exact
+`rgx.sh.70.3.2448.1042` shader loaded; at 26.473885 s
+the PowerVR DRM driver initialized. The prior shader,
+Trusty IPC and GPU clock failures did not recur.
+
+The restricted runtime then found no registered
+`/dev/dma_heap/system` at 26.666237 s and stopped at
+`step=private-dev`. It did not start Composer or capture
+a modeset, ISR pending read, or matching CRTC fence.
+A scheduler deadline warning followed the runtime refusal;
+the trace does not attribute that warning to the missing
+heap. The independent timer requested the warm return at
+90.004874 s. Fastboot returned, stock A was reselected,
+and Android completed the exact D1 build with the original
+VBMeta digest and enforcing SELinux.
+
+###### Offline D1 DMA heap correction
+
+A read-only stock A check found `samsung_dma_heap.ko`
+loaded and both `/dev/dma_heap/system` and
+`/dev/dma_heap/system-uncached` registered. The fixture
+did not request that module. Its loader now includes the
+exact D1 `samsung_dma_heap.ko` with the dependency order
+from the factory `modules.dep`: `samsung-secure-iova`,
+`page_pool`, `deferred-free-helper`, `vh_mm`, and `gcma`
+precede it. The existing private device setup requires
+the two stock heaps and leaves `system-secure` optional;
+stock A did not expose that name.
+
+An offline repack contains the ordered closure and still
+has one copy each of the signed GPU firmware and shader.
+The four boot images other than `init_boot` are unchanged.
+All five hashes, AVB, handoff and archived slot-fit checks
+passed. The signed `init_boot.img` SHA-256 is
+`4952f229ed79db786494c7e7dafc27ae867154122ed487310fd1a781dae92de5`.
+This image has not booted on the phone. The verified NV
+backup predates the subsequent stock A boot, so another
+attended powered trial requires a new verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
