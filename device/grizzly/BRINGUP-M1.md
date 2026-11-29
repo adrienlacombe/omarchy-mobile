@@ -9741,6 +9741,49 @@ inputs byte for byte. This rebuild remains offline and has
 not run on the Pixel. A later trial needs a fresh NV backup
 after the stock A boot. Mainline frame-start remains masked.
 
+###### Attended APEX-corrected RAM Composer trial
+
+On 2026-11-29, the guarded rescue saved a new private
+nine-partition NV backup after stock A boot. The Mac
+independently checked all 3,392,151,552 bytes, the
+phone-side and local digests, read-only and unmounted
+state, and private permissions. Android stayed off
+between that backup and one slot B boot of the rebuilt
+Composer image. The five images passed staging and a
+full 64 MiB `vendor_boot_b` readback.
+
+Ramoops and `SYSTEM_LAST_KMSG` agree on the following
+sequence. The NV guard passed before and after the
+123,929,245-byte high-speed USB payload transfer. The
+RAM archive passed its digest at 27.215695 s. Runtime
+APEX mounted read-only on loop0 minor 0 at 27.268361 s,
+and i18n APEX mounted read-only on loop1 minor 8 at
+27.342096 s. The pending-read trace armed before
+`vs_drm.ko` at 27.983455 s. The stock display driver
+probed, registered the DRM device, and bound the CGYDA
+panel by 28.583445 s.
+
+The GPU module then reported `Failed to get GPU clk`
+and `PVRSRV_ERROR_UNABLE_TO_GET_CLOCK` at 28.861894 s.
+PID 1 refused the Composer handoff at 29.112234 s. The
+current handoff gate does not identify which individual
+device or trace check failed, so the GPU clock error is
+strong evidence of a blocker but does not by itself
+prove the exact guard that rejected handoff. There was
+no restricted Android handoff or modeset. No ISR pending
+sample or matching CRTC fence was retained. The
+independent timer requested a warm restart at
+90.002575 s. After Fastboot returned, the Mac selected
+stock A and verified the exact D1 build, completed boot,
+enforcing verity, and the original VBMeta digest.
+
+Before another Composer trial, identify the stock D1
+GPU clock provider and its binding in the B fixture,
+and make the handoff gate report its failing prerequisite.
+The fresh backup predates the subsequent stock A boot,
+so another powered trial needs a new verified backup.
+Mainline frame-start remains masked.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
