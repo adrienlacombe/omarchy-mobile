@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: MIT
+# Sourced by stock-inventory-init only for the guarded stock D1 Composer run.
+# The v13 diagnostic records init exec attempts, not display MMIO or IRQs.
+# shellcheck disable=SC2154
+
+stock_composer_trace_cleanup() {
+    if [ -d "$composer_instance" ]; then
+        printf '0\n' > "$composer_instance/tracing_on" || :
+        "$bb" rmdir "$composer_instance" || :
+    fi
+    for probe in enter exit; do
+        printf '%s\n' "-:grizzly_exec/$probe" >> "$composer_tracefs/kprobe_events" || :
+    done
+    "$bb" umount "$composer_tracefs"
+}
+
+stock_composer_trace_arm() {
+    composer_tracefs=/grizzly-composer/tracefs
+    composer_instance=$composer_tracefs/instances/grizzly_composer
+    [ "$("$bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] ||
+        return 1
+    "$bb" awk '$3 == "do_execveat_common" { count++ }
+               END { exit (count != 1) }' /proc/kallsyms || return 1
+    "$bb" mkdir -m 0700 "$composer_tracefs" &&
+        "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
+    if [ -e "$composer_instance" ] || [ -e "$composer_tracefs/events/grizzly_exec" ]; then
+        "$bb" umount "$composer_tracefs"
+        return 1
+    fi
+    if ! { "$bb" mkdir "$composer_instance" &&
+           printf '0\n' > "$composer_instance/tracing_on" &&
+           printf 'mono\n' > "$composer_instance/trace_clock" &&
+           printf '0\n' > "$composer_instance/options/overwrite" &&
+           printf '1024\n' > "$composer_instance/buffer_size_kb" &&
+           printf '%s\n' 'p:grizzly_exec/enter do_execveat_common filename=+0(+0(%x1)):string' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'r32:grizzly_exec/exit do_execveat_common result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/enter/enable" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/exit/enable" &&
+           printf '1\n' > "$composer_instance/tracing_on"; }; then
+        stock_composer_trace_cleanup
+        return 1
+    fi
+    stock_inventory_log 'Composer init exec trace armed before stock init'
+}
+
+stock_composer_trace_start() {
+    stock_composer_check_time 41 &&
+        /grizzly-composer/trace-collector start || return 1
+    stock_inventory_log 'Composer init exec trace collector armed for 42-second export'
+}

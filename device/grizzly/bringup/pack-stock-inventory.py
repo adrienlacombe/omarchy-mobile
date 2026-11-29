@@ -318,7 +318,7 @@ def composer_modules(cpio, base_manifest):
     return contents
 
 
-def add_composer(root, cpio, manifest, count, preloads, inputs):
+def add_composer(root, cpio, manifest, count, preloads, inputs, exec_trace=False):
     stream, runtime, decoder, collector, factory = inputs
     if not 0 < stream.stat().st_size <= 150_000_000:
         raise ValueError("Composer stream does not fit the bounded receiver")
@@ -331,8 +331,11 @@ def add_composer(root, cpio, manifest, count, preloads, inputs):
     if (inventory / "nv-guard-only").exists():
         raise ValueError("Composer USB receiver owns the NV guard dispatch marker")
     write_payload(inventory / "ram-composer", b"", 0o400)
+    if exec_trace:
+        write_payload(inventory / "ram-composer-exec-trace", b"", 0o400)
     for name in ("stock-composer-runtime.sh", "stock-composer-trace.sh", "stock-dsi0-panel.sh"):
-        write_payload(inventory / name, (HERE / name).read_bytes(), 0o400)
+        source = "stock-composer-exec-trace.sh" if exec_trace and name == "stock-composer-trace.sh" else name
+        write_payload(inventory / name, (HERE / source).read_bytes(), 0o400)
     for name, path in (("runtime", runtime), ("zstd", decoder), ("trace-collector", collector)):
         write_payload(ram / name, read_static_arm64(path), 0o500)
     write_payload(ram / "request", b"GRIZZLY-COMPOSER-1\n", 0o400)
@@ -535,7 +538,8 @@ def pack(args):
                         write_payload(root / "grizzly-inventory/usb2-ep0.sh",
                                       (HERE / "stock-usb2-ep0.sh").read_bytes(), 0o644)
                 if args.ram_composer:
-                    add_composer(root, vendor_kernel_cpio, manifest, count, preloads, args.ram_composer)
+                    add_composer(root, vendor_kernel_cpio, manifest, count, preloads,
+                                 args.ram_composer, args.ram_composer_exec_trace)
                     archive_members.append("grizzly-composer")
                     dc_module = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/vs_drm.ko")
                     if hashlib.sha256(dc_module).hexdigest() != STOCK_DC_SHA256:
@@ -786,12 +790,16 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--dsi0-panel-dp-off", action="store_true",
                         help="exclude the DP encoder in the B0 DTBO for --dsi0-panel-discovery")
+    parser.add_argument("--ram-composer-exec-trace", action="store_true",
+                        help="replace only the RAM Composer frame trace with a bounded init exec diagnostic")
     args = parser.parse_args()
     if args.dsi0_dp0_vote_trace:
         args.dsi0_panel_discovery = True
         args.dsi0_panel_dp_off = True
     if args.dsi0_panel_dp_off and not args.dsi0_panel_discovery:
         parser.error("--dsi0-panel-dp-off requires --dsi0-panel-discovery")
+    if args.ram_composer_exec_trace and not args.ram_composer:
+        parser.error("--ram-composer-exec-trace requires --ram-composer")
     if args.dsi0_phy_reset_uic_trace:
         args.dsi0_phy_reset_trace = True
         args.ufs_uic_trace = True

@@ -22,7 +22,12 @@ stock_composer_timer_arm() {
     composer_timer=$!
     for _composer_try in 1 2 3; do
         if stock_composer_timer_alive; then
-            stock_inventory_log 'Composer independent warm return armed deadline_s=90'
+            if [ -f /grizzly-inventory/ram-composer-exec-trace ] &&
+               [ ! -L /grizzly-inventory/ram-composer-exec-trace ]; then
+                stock_inventory_log 'Composer independent warm return armed deadline_s=50'
+            else
+                stock_inventory_log 'Composer independent warm return armed deadline_s=90'
+            fi
             return 0
         fi
         "$bb" sleep 1 || break
@@ -429,6 +434,15 @@ stock_composer_trusty_ipc_ready() (
 )
 
 stock_composer_run() {
+    composer_receive_deadline=60
+    composer_ram_deadline=68
+    composer_handoff_deadline=72
+    if [ -f /grizzly-inventory/ram-composer-exec-trace ] &&
+       [ ! -L /grizzly-inventory/ram-composer-exec-trace ]; then
+        composer_receive_deadline=38
+        composer_ram_deadline=40
+        composer_handoff_deadline=41
+    fi
     if ! { [ "$$" -eq 1 ] && stock_composer_timer_alive && stock_composer_guard_recheck &&
         [ -r /proc/bootconfig ] && [ -r /proc/cmdline ] &&
         ! "$bb" grep -q 'androidboot\.init_rc' /proc/bootconfig /proc/cmdline; }; then
@@ -438,7 +452,8 @@ stock_composer_run() {
     if ! { stock_panel_check_dp_off /sys/firmware/devicetree/base &&
         (panel_other_buses='3a1ca000.i2c 3bdcb000.i2c'; stock_panel_scope_i2c /sys) &&
         stock_usb2_test "$bb" composer-receiver &&
-        stock_composer_i2c_check && stock_composer_guard_recheck && stock_composer_check_time 60; }; then
+        stock_composer_i2c_check && stock_composer_guard_recheck &&
+        stock_composer_check_time "$composer_receive_deadline"; }; then
         stock_composer_fail receive
         return 1
     fi
@@ -446,7 +461,7 @@ stock_composer_run() {
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
         stock_composer_linker_views && stock_composer_bootstrap_linker &&
-        stock_composer_check_time 68; }; then
+        stock_composer_check_time "$composer_ram_deadline"; }; then
         stock_composer_fail ram-root
         return 1
     fi
@@ -479,7 +494,7 @@ stock_composer_run() {
         stock_composer_fail final-guard
         return 1
     fi
-    if ! stock_composer_check_time 72; then
+    if ! stock_composer_check_time "$composer_handoff_deadline"; then
         stock_composer_fail handoff-deadline
         return 1
     fi

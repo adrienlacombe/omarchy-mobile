@@ -13,6 +13,7 @@
 
 #define ROOT "/grizzly-composer-root"
 #define TIMER "/grizzly-composer/.timer-armed"
+#define EXEC_MARKER "/grizzly-inventory/ram-composer-exec-trace"
 
 /* The arm64 userspace ABI for the stock binderfs control device. */
 struct binderfs_device {
@@ -25,10 +26,19 @@ struct binderfs_device {
 
 static int timed_return(void)
 {
-	static const char message[] = "<6>grizzly-composer: timed warm return requested deadline_s=90\n";
-	const struct timespec deadline = { .tv_sec = 90 };
+	char message[96];
+	struct timespec deadline = { .tv_sec = 90 };
+	struct stat marker_state;
 	struct timespec now;
 	int log, marker, wait_status;
+
+	if (lstat(EXEC_MARKER, &marker_state) == 0) {
+		if (!S_ISREG(marker_state.st_mode) || marker_state.st_uid != 0)
+			return 1;
+		deadline.tv_sec = 50;
+	} else if (errno != ENOENT) {
+		return 1;
+	}
 
 	if (setsid() < 0 || signal(SIGTERM, SIG_IGN) == SIG_ERR ||
 	    clock_gettime(CLOCK_BOOTTIME, &now) < 0 || now.tv_sec >= deadline.tv_sec)
@@ -47,7 +57,11 @@ static int timed_return(void)
 	if (wait_status)
 		return 1;
 
-	(void)write(log, message, sizeof(message) - 1);
+	int length = snprintf(message, sizeof(message),
+			      "<6>grizzly-composer: timed warm return requested deadline_s=%ld\n",
+			      deadline.tv_sec);
+	if (length > 0 && length < (int)sizeof(message))
+		(void)write(log, message, (size_t)length);
 	return reboot(RB_AUTOBOOT) < 0;
 }
 

@@ -49,7 +49,14 @@ start_return_timer() {
     fi
     (
         case "${1:-$fixture}" in
-            inventory|mainline-inventory|composer) delay=90 ;;
+            inventory|mainline-inventory) delay=90 ;;
+            composer)
+                if [ -f /grizzly-inventory/ram-composer-exec-trace ] &&
+                   [ ! -L /grizzly-inventory/ram-composer-exec-trace ]; then
+                    delay=50
+                else
+                    delay=90
+                fi ;;
             nv-reader) delay=1200 ;;
             *) delay=20 ;;
         esac
