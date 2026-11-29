@@ -9582,6 +9582,41 @@ polled call chain. The live isolation state and actual
 physical supplier states remain unobserved. Keep the
 pending read disabled and the frame-start IRQ masked.
 
+###### Offline D1 BE isolation before the first ABL vblank poll
+
+The exact D1 bootloader components give no explicit
+pre-poll write to BE isolation at AP `0x0f680248` in
+the paths traced.
+
+| Stage | Evidence |
+| --- | --- |
+| DBL | The `+0x248` read-modify-write at `0x23554`–`0x2355c` uses physical base `0x0a019000`, giving `0x0a019248`. The GC policy includes `0x0f680000`–`0x0f684fff` in a firewall range. The range entry configures access permissions. |
+| CPM | The DPU LPCM initializer, based at `0x6f409000`, decodes to 17 records in the exact CPM image at file offsets `0x618e4`–`0x6196c`. Their destinations run from `0x6f409008` to `0x6f41b0eb` and exclude the target CPM-side address `0x6f680248`. |
+| ABL | Splash initialization issues display command 1. The BE IRQ setup helper at `0xd6eac` writes offsets `0x80004`, `0x80018`, `0x8002c` and `0x80040`. The setup at `0x7c460` and `0x7c468` precedes the first poll on that path at `0x7c470`. The poll reads and conditionally acknowledges offset `0x80008`. The generic register-write handler at `0xea4c4` takes its offset from the request. No request targeting `0x80248` was identified in the traced startup path. |
+
+When BE ON takes the PSM1 4 → 3 transition, CPM's
+callback at `0x3a708` sets bit 2 at `0x6f40a000`.
+The traced wrapper and FE transitions also update LPCM
+requests and separate GPCSR controls. These writes
+give no direct readback of the isolation word.
+
+The bytewise little-endian search of DBL, CPM, ABL and
+GC found no literal `0x0f680248`, `0x6f680248` or
+`0x00080248`. This check cannot exclude a computed
+address, an untraced firmware path, or a hardware
+sequencer changing the state during power-up.
+
+The hardware reset value and the value at the first
+poll both remain unknown. The saved GPCSR definitions
+describe a different register bank. The bootloader log
+has no sample of this word. Stock Linux explicitly
+writes `0xf` to assert isolation and `0` to release it
+during runtime PM, which establishes the software
+values only. The ABL poll also follows FE and DSI votes,
+so it cannot qualify the wrapper-plus-BE fixture.
+Keep the pending-status read disabled, frame-start
+masked, and DSI0 host and PHY TX reads disabled.
+
 ###### Offline D1 BE IRQ bank readiness readbacks
 
 The exact D1 CPM selector 4 record at file offset
