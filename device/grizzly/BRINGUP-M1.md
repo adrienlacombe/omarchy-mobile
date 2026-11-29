@@ -9900,6 +9900,49 @@ It has not booted on the Pixel. Another attended trial
 needs a fresh verified NV backup after stock A boot and
 the usual timed return to stock A.
 
+###### Attended Trusty-corrected RAM Composer trial
+
+On 2026-11-29, after the preceding stock A boot, the
+guarded rescue took another fresh private nine-partition
+NV backup. The Mac independently checked all
+3,392,151,552 bytes, local and phone digests, read-only
+and unmounted state, and private permissions. Android
+stayed off until the single Trusty-corrected slot B boot.
+All five images passed staging and a full 64 MiB
+`vendor_boot_b` readback. Stock A was selected for both
+returns through Fastboot.
+
+Ramoops and `SYSTEM_LAST_KMSG` agree that the NV guard
+passed before and after the 123,929,245-byte USB payload.
+Runtime and i18n APEX mounted read-only, and the pending
+read trace armed before `vs_drm.ko` at 28.362350 s. The
+CGYDA panel bound. `trusty-virtio.ko` loaded at
+28.368154 s, and Trusty IPC was online before
+`pvrsrvkm.ko` at 29.032023 s. The GPU clock provider was
+also bound. `pvrsrvkm` connected to the `gpu_secure`
+Trusty app at 29.067802 s and sent the signed GPU
+firmware image successfully at 29.081375 s. The earlier
+clock and Trusty transport errors did not recur.
+
+GPU initialization next failed in `PVRSRVTQLoadShaders`
+because `rgx.sh.70.3p.2448.1042` was missing
+(`PVRSRV_ERROR_NOT_FOUND`) at 29.083593 s. The subsequent
+`RGXInitDevPart2` and DRM probe failures followed that
+missing resource; the later cleanup warning and memory
+leak diagnostics are not evidence of the original fault.
+`/dev/pvrsrvkm` did not appear, and the restricted runtime
+refused at `step=private-dev` at 29.284162 s. No Composer
+modeset, ISR pending read, or matching CRTC fence was
+retained. The 90-second timer requested a warm return.
+The Mac then booted stock A and verified the exact D1
+build, completed boot, enforcing state, and original
+VBMeta digest.
+
+Locate and verify the exact D1 shader binary in the
+factory image before packaging another fixture. The
+latest backup predates the subsequent stock A boot, so
+another powered trial needs a new verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
