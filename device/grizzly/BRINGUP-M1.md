@@ -9402,7 +9402,7 @@ remain disabled.
 
 The retained D1 Composer ELF (build ID
 `15624aeacf413834366f43c4a1b02941`) requests
-`/system/bin/linker64` and has 33 direct shared-library
+`/system/bin/linker64` and has 34 direct shared-library
 dependencies. Its imports include Binder service registration
 and thread-pool startup, Android property lookups,
 `GraphicBufferMapper` buffer import, and `drmModeAtomicCommit`.
@@ -9452,6 +9452,92 @@ loss-checked trace. The probe only copies the returned value
 from `w0`. No additional DRM client, MMIO operation or
 mainline IRQ unmask is needed. No guarded Composer-capable
 fixture was established by this offline check.
+
+###### Exact D1 display userspace and 90-second budget
+
+The saved CP4A.261105.040.D1 stock bugreport retains the
+generated linker configuration and live VINTF fragments.
+Its init and Binder logs resolve the following display
+startup chain.
+
+| Component | Exact D1 evidence |
+| --- | --- |
+| Binder and runtime | `servicemanager` starts at 2.789 s and `apexd` at 6.042 s. PID 1's mount list shows the `com.android.runtime` EROFS APEX. |
+| Composer | `drm_hwc3.rc` starts `vendor.hwcomposer-3` at 6.571 s from `/vendor/bin/hw/android.hardware.composer.drm-hwc3-service`. `drm_hwc3.xml` declares AIDL v5 `android.hardware.graphics.composer3.IComposer/default`. It registers at 6.635 s. |
+| Gralloc allocator | `pixel.gralloc.allocator-service.rc` starts `pixel.graphics.allocator-aidl` at 6.587 s from `/vendor/bin/hw/pixel.gralloc.allocator-service`. `manifest_allocator_aidl.xml` declares AIDL v2 `android.hardware.graphics.allocator.IAllocator/default`. It registers at 6.615 s. |
+| Gralloc mapper | `manifest_mapper_framework.xml` declares native `mapper@5.0/pixel`. Composer imports buffers through `GraphicBufferMapper`. The actual mapper ELF and its dependencies are missing from the retained inputs. |
+| SurfaceFlinger | `surfaceflinger.rc` starts `/system/bin/surfaceflinger` at 6.648 s. SurfaceFlinger finds Composer at 6.890 s, Composer finds the allocator at 6.890 s, and SurfaceFlinger finds the allocator at 7.430 s. Its dump identifies Vulkan Graphite RenderEngine and its saved stack names `/vendor/lib64/hw/vulkan.powervr.so`. |
+| Other service edges | Composer looks up Pixel display AIDL v24 `com.google.hardware.pixel.display.IDisplay/default`. SurfaceFlinger looks up the Android Power HAL. The saved boot confirms those lookups. Their necessity for the first modeset remains unverified. |
+
+The Composer executable is 2,835,848 bytes. Its direct
+`DT_NEEDED` set, grouped here by function, is:
+
+- Graphics and buffers: `libdrm.so`, `libui.so`, `libsync.so`,
+  `libdmabufheap.so`, `libgralloctypes.so`,
+  `android.hardware.graphics.composer@2.1-resources.so`,
+  `android.hardware.graphics.composer@2.2-resources.so`,
+  `android.hardware.graphics.composer3-V5-ndk.so`,
+  `android.hardware.graphics.mapper@4.0.so` and
+  `android.hardware.graphics.common-V7-ndk.so`.
+- Binder and platform: `libbinder.so`, `libbinder_ndk.so`,
+  `libhidlbase.so`, `libcutils.so`, `libvndksupport.so`,
+  `libprocessgroup.so`, `libbase.so`, `libutils.so` and
+  `liblog.so`.
+- Display and system interfaces: `com.google.hardware.pixel.display-V24-ndk.so`,
+  `android.hardware.drm.common-V1-ndk.so`,
+  `android.frameworks.stats-V2-ndk.so`, `pixel-power-ext-V1-ndk.so`,
+  `android.hardware.power-V2-ndk.so`, `android.hardware.thermal-V3-ndk.so`,
+  `pixel_stateresidency_provider_aidl_interface-ndk.so`,
+  `libhwc_flags.so`, `libhwc_xrr_flags.so`, `libperfetto_c.so`
+  and `libprotobuf-cpp-full-6.33.5-absl20260526.so`.
+- Runtime: `libc++.so`, `libc.so`, `libm.so` and `libdl.so`.
+
+The process stacks give additional path-qualified evidence.
+All three use `/apex/com.android.runtime/lib64/bionic/libc.so`.
+SurfaceFlinger also has frames in the system copies of
+`libbinder.so`, `libc++.so`, `libgui.so`, `libperfetto_c.so`
+and `libutils.so`. The allocator has frames in the system
+copies of `libbinder.so` and `libutils.so`. Composer's
+stack includes `/vendor/lib64/libdisplaycolor.so`, which
+does not appear in its direct `DT_NEEDED` set. Its stacks
+show distinct system and vendor copies of `libbinder.so`
+and `libutils.so`. Resolve the package against D1's
+`/linkerconfig/ld.config.txt` for the system, vendor,
+SP-HAL and runtime APEX namespaces.
+The legacy mapper library in Composer's
+`DT_NEEDED` set and the declared native Pixel mapper are
+both dependency leads. The retained artifacts do not include
+the allocator or SurfaceFlinger ELFs, their full process maps,
+or the factory logical-image contents needed to resolve the
+transitive and dynamically loaded files.
+
+In the stock snapshot SurfaceFlinger, Composer and the
+allocator used 130,568, 18,058 and 1,714 KiB PSS respectively.
+Their 150,340 KiB sum describes the running processes only.
+It cannot size the archive, RAM filesystem, boot services or
+graphics buffers. The smallest complete package is still
+unmeasured.
+
+For an initial transport budget, the earlier RAM trial
+received and verified 3,081,094,118 bytes between USB-ready
+at 9.449 s and image verification at 298.151 s. That works
+out to about 10.67 MB/s across transfer and verification.
+At that rate and the same USB-ready time, the 90-second
+deadline leaves about 860 MB of wire bytes if it is spent
+entirely on transfer and verification. A planning cutoff
+at 60 s leaves 30 s for handoff, modeset and trace export
+and reduces the budget to about 540 MB (515 MiB). These are
+estimates from the prior payload, not measured limits for D1
+Android. The full four-image archive member total is about
+9.5 times the transfer-only budget on that path.
+
+The next sizing step needs the verified exact D1 logical
+images locally. Resolve path-qualified ELF dependencies
+and the selected APEX, init, VINTF, mapper and Vulkan inputs
+from those images. Measure the resulting compressed transfer
+and expanded RAM footprint separately. Keep the physical NV
+guard, independent timed return and mainline frame-start
+mask in force. No bundle or phone operation was performed.
 
 ###### Attended stock D1 BE trace
 
