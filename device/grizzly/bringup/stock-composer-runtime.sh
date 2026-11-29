@@ -158,7 +158,10 @@ stock_composer_node() (
         found=${sysnode##*/}
     done
     if [ -z "$found" ]; then
-        [ "$required" = no ] || return 1
+        if [ "$required" != no ]; then
+            stock_inventory_log "Composer required device unavailable path=/dev/$name"
+            return 1
+        fi
         stock_inventory_log "Composer optional device unavailable path=/dev/$name"
         return 0
     fi
@@ -175,34 +178,69 @@ stock_composer_node() (
 
 stock_composer_devices() (
     root=$composer_root
-    "$bb" mount -t tmpfs -o mode=0755,nosuid,noexec,size=16m tmpfs "$root/dev" &&
+    if ! { "$bb" mount -t tmpfs -o mode=0755,nosuid,noexec,size=16m tmpfs "$root/dev" &&
         "$bb" mount --bind /proc "$root/proc" &&
         "$bb" mount --bind /sys "$root/sys" &&
         "$bb" mount -t selinuxfs -o nosuid,nodev,noexec selinuxfs "$root/sys/fs/selinux" &&
         "$bb" mkdir -m 0755 "$root/dev/binderfs" "$root/dev/dri" "$root/dev/dma_heap" "$root/dev/socket" &&
         "$bb" mount -t binder -o stats=global binder "$root/dev/binderfs" &&
-        "$composer_runtime" binder || return 1
-    "$bb" mknod -m 0666 "$root/dev/null" c 1 3 &&
+        "$composer_runtime" binder; }; then
+        stock_inventory_log 'Composer private /dev refused step=mount-binder'
+        return 1
+    fi
+    if ! { "$bb" mknod -m 0666 "$root/dev/null" c 1 3 &&
         "$bb" mknod -m 0666 "$root/dev/zero" c 1 5 &&
         "$bb" mknod -m 0666 "$root/dev/random" c 1 8 &&
         "$bb" mknod -m 0666 "$root/dev/urandom" c 1 9 &&
         "$bb" mknod -m 0600 "$root/dev/kmsg" c 1 11 &&
-        "$bb" mknod -m 0600 "$root/dev/console" c 5 1 || return 1
+        "$bb" mknod -m 0600 "$root/dev/console" c 5 1; }; then
+        stock_inventory_log 'Composer private /dev refused step=base-nodes'
+        return 1
+    fi
     for _composer_try in 1 2 3 4 5; do
         [ -d /sys/class/drm/card0-DSI-1 ] && break
         "$bb" sleep 1 || return 1
     done
-    [ -d /sys/class/drm/card0-DSI-1 ] &&
+    if [ ! -d /sys/class/drm/card0-DSI-1 ]; then
+        stock_inventory_log 'Composer private /dev refused step=dsi-connector'
+        return 1
+    fi
+    if ! { \
         stock_composer_node dri/card0 0666 0:1003 &&
         stock_composer_node pvrsrvkm 0666 1000:1003 &&
         stock_composer_node pvr_sync 0666 1000:1003 no &&
         stock_composer_node dri/renderD128 0666 0:1003 no &&
         stock_composer_node dma_heap/system 0444 1000:1000 &&
         stock_composer_node dma_heap/system-uncached 0444 1000:1000 &&
-        stock_composer_node dma_heap/system-secure 0444 1000:1000 no || return 1
+        stock_composer_node dma_heap/system-secure 0444 1000:1000 no; }; then
+        stock_inventory_log 'Composer private /dev refused step=device-nodes'
+        return 1
+    fi
     block_nodes=$("$bb" find "$root/dev" -type b -print) || return 1
-    [ -z "$block_nodes" ] || return 1
+    if [ -n "$block_nodes" ]; then
+        stock_inventory_log 'Composer private /dev refused step=block-node-check'
+        return 1
+    fi
     stock_inventory_log 'Composer private /dev prepared without block nodes'
+)
+
+stock_composer_gpu_clock_ready() (
+    provider=/sys/bus/platform/devices/34812000.gpu_pf_state
+    node=/sys/firmware/devicetree/base/gpu_pf_state@34809000
+    # shellcheck disable=SC2016
+    "$bb" awk '$1 == "gpu_pf_state" { count++ } END { exit (count != 1) }' /proc/modules ||
+        return 1
+    for _composer_try in 1 2 3; do
+        if [ -d "$node" ] && [ -L "$provider/of_node" ] && [ -L "$provider/driver" ] &&
+            [ "$("$bb" readlink -f "$provider/of_node")" = "$node" ] &&
+            [ "$("$bb" readlink -f "$provider/driver")" = \
+                /sys/bus/platform/drivers/google-gpu-pf-state ]; then
+            stock_inventory_log 'Composer GPU clock provider bound before pvrsrvkm'
+            return 0
+        fi
+        "$bb" sleep 1 || return 1
+    done
+    return 1
 )
 
 stock_composer_run() {
@@ -226,14 +264,32 @@ stock_composer_run() {
         return 1
     fi
     if ! { stock_composer_trace_arm && stock_inventory_modules load "$composer_manifest" &&
-        "$bb" insmod "$composer_home/modules/rust_binder.ko" >/dev/kmsg 2>&1 &&
-        "$bb" insmod "$composer_home/modules/pvrsrvkm.ko" >/dev/kmsg 2>&1; }; then
+        "$bb" insmod "$composer_home/modules/rust_binder.ko" >/dev/kmsg 2>&1; }; then
         stock_composer_fail module-load
         return 1
     fi
-    if ! { stock_composer_devices && stock_composer_trace_start && stock_composer_guard_recheck &&
-        stock_composer_check_time 72; }; then
-        stock_composer_fail handoff
+    if ! stock_composer_gpu_clock_ready; then
+        stock_composer_fail gpu-clock-provider
+        return 1
+    fi
+    if ! "$bb" insmod "$composer_home/modules/pvrsrvkm.ko" >/dev/kmsg 2>&1; then
+        stock_composer_fail gpu-module
+        return 1
+    fi
+    if ! stock_composer_devices; then
+        stock_composer_fail private-dev
+        return 1
+    fi
+    if ! stock_composer_trace_start; then
+        stock_composer_fail trace-start
+        return 1
+    fi
+    if ! stock_composer_guard_recheck; then
+        stock_composer_fail final-guard
+        return 1
+    fi
+    if ! stock_composer_check_time 72; then
+        stock_composer_fail handoff-deadline
         return 1
     fi
     stock_inventory_log 'Composer restricted Android handoff begins with guarded UFS and live return timer'

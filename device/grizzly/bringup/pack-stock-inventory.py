@@ -306,7 +306,9 @@ def composer_modules(cpio, base_manifest):
             loaded.add(name)
             modules.append(name)
 
-    for name in (*DSI0_MODULES, *DSI0_PANEL_MODULES, "pixel_stat_mm.ko"):
+    # The stock GPU names this clock provider in its D1 device-tree node.
+    # Load it before pvrsrvkm.ko is inserted by the restricted RAM runtime.
+    for name in (*DSI0_MODULES, *DSI0_PANEL_MODULES, "gpu_pf_state.ko", "pixel_stat_mm.ko"):
         include(name)
     contents = "\n".join(modules) + "\n"
     check_modules(cpio, base_manifest.rstrip() + "\n" + "\n".join(USB2_MODULES) + "\n" + contents)
