@@ -168,6 +168,7 @@ whether it predated a stock boot.
 | [Mainline BE mux sample](#attended-mainline-wrapper-plus-be-mux-trial) | Left stock D1 A at 19:49:38 UTC on 2026-11-28. Booted the fixture at 19:56:53 UTC. | The guarded rescue verified all nine partitions at 19:55:43 UTC. |
 | [Mainline BE vote lifetime trial](#attended-mainline-be-vote-lifetime-trial) | Left stock D1 A at 06:04:44 UTC on 2026-11-29. Booted the fixture at 06:13:05 UTC. | The guarded rescue verified all nine partitions at 06:11:27 UTC. |
 | [Stock D1 frame-start pending trace](#attended-stock-d1-frame-start-pending-trace) | Left stock D1 A at 07:16:09 UTC on 2026-11-29. Booted the fixture at 07:23:38 UTC. | The guarded rescue verified all nine partitions at 07:22:11 UTC. |
+| [Revised stock D1 frame-start trace](#attended-revised-stock-d1-frame-start-trace) | Left stock D1 A at 07:30:18 UTC on 2026-11-29. Booted the fixture at 07:41:30 UTC. | The guarded rescue verified all nine partitions at 07:39:42 UTC. |
 
 For the entries after the genpd worker trace, each verified copy
 preceded the linked B trial and Android stayed off between rescue
@@ -9229,7 +9230,50 @@ The replacement `init_boot` SHA-256 is
 `8211f807e052aec428de8060c0a4d38f3975b0e8a916f1439aa436a30b68489b`.
 The revised bundle passed offline AVB, ramdisk and
 slot-fit checks, and a shell mock confirmed filter
-failures are reported. It has not been booted.
+failures are reported.
+
+###### Attended revised stock D1 frame-start trace
+
+On 2026-11-29 the guarded rescue took a fresh private
+backup. The Mac verified all nine read-only, unmounted
+NV partitions, totaling 3,392,151,552 bytes. The five
+images passed slot B staging and the full 64 MiB vendor
+boot readback. Android stayed off between backup and
+the single revised fixture boot.
+
+Ramoops and the latest `SYSTEM_LAST_KMSG` agree on
+the five-parent, nine-target NV guard at 4.118647 s
+and early trace arming at 4.142954 s. The trace
+completed with 62 BE reads, four IRQ writes, four
+isolation writes and four returns, 26 vote replies,
+15 SGIA cache updates, and one input-4 mask action.
+
+| Observation | First DC cycle (s) | Second DC cycle (s) |
+| --- | ---: | ---: |
+| Last supplier ON reply | 4.244176 | 4.288025 |
+| Isolation release write and return | 4.244272 / 4.244279 | 4.288111 / 4.288115 |
+| Source-enable read and write, both zero | 4.280148 / 4.280156 | 4.324095 / 4.324100 |
+| Bulk pending clear, `0xffff1fff` | 4.280167 | 4.324112 |
+| Isolation assert write and return | 4.280181 / 4.280188 | 4.324125 / 4.324131 |
+
+Both releases followed successful wrapper, BE, DSI0,
+DSI1, FE0 and FE1 ON votes. In the second cycle, the
+stock IRQ driver requested unmask of inner SGIA input 4
+at 4.288564 s. Its cached enable word changed from
+`0` to `0x10` at 4.288569 s. The stock BE source-enable
+word still returned zero at the later suspend. The two
+pending clears are stock writes. Neither log shows a
+read of `0x0f680008`, so the trial did not qualify
+access to the pending word with wrapper and BE alone.
+The binding and mask evidence stays separate from
+physical isolation or pending-read safety.
+
+The timer requested restart at 90.845413 s. USB-C
+reconnection restored Fastboot detection. Stock D1
+completed boot on A with enforcing verity and its
+original VBMeta digest. Mainline frame-start stays
+masked and BE pending, DSI0 host, and PHY TX reads
+remain disabled.
 
 ###### Attended stock D1 BE trace
 
