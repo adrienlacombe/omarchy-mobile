@@ -10538,9 +10538,34 @@ slot-size checks. Its Composer payload and four other boot images are
 byte-identical to v13; only `init_boot` changed. The v14 `init_boot.img`
 SHA-256 is
 `a8bf857693d4db54f2bc1f10fa501933536a8903d6e991e78c5db8aad1858fdd`.
-This collector correction has not booted on the Pixel; another trial needs
-a fresh NV backup and separate approval. The v13 probe path and return
-remain unknown until the collector exports an intact trace.
+The v13 probe path and return remain unknown until the collector exports
+an intact trace.
+
+###### Attended v14 transport-limited trial
+
+On 2026-11-29 the owner approved one v14 boot after a fresh guarded rescue.
+All nine NV partitions (3,392,151,552 bytes) were copied to private Mac
+storage and passed independent size, SHA-256, permission, read-only and
+unmounted checks. The five v14 images passed the live slot preflight and
+full `vendor_boot_b` readback. The rescue and v14 each booted once on B,
+with stock A kept as the return slot between them.
+
+The v14 kernel log records the USB gadget bound to `a210000.dwc3` at
+10.467944 s. The Mac's verified ACM endpoint did not appear within the
+sender's discovery window, so the Composer payload was not sent. The
+50-second timer requested the warm return; Fastboot came back, A was
+selected and exact D1 stock Android completed boot with enforcing SELinux
+and its original VBMeta digest. The trial did not reach the RAM root,
+stock init, or the corrected trace collector. It therefore says nothing
+new about the `vendor_init` exec path or the collector correction.
+
+The host sender now accepts `--observe PRIVATE.jsonl` to record read-only
+USB fixture enumeration changes while waiting for the verified ACM port.
+This host-only change does not alter the v14 boot images or phone USB
+configuration. A repeat needs a fresh NV backup and separate approval.
+The next capture should record whether macOS sees the fixture descriptor,
+an ACM service, and a callout; a cable reconnect while the gadget is bound
+may distinguish a missed host attach from a device-side enumeration fault.
 
 ###### Attended stock D1 BE trace
 
