@@ -9976,6 +9976,22 @@ render-node check. It has not booted on the phone; a new
 trial needs a fresh verified nine-partition NV backup and
 the usual attended timed return to stock A.
 
+On 2026-11-29, the first approved backup attempt failed.
+The five previously verified rescue images staged on B and
+the full `vendor_boot_b` readback matched. The rescue
+booted once, but its guarded USB reader never appeared
+on the Mac, including after one cable reconnect. The
+screen remained black. The owner returned it to Fastboot
+with the buttons; Fastboot reported `vol down pressed` as
+the entry reason. No backup was taken and the shader
+fixture was not booted. Stock A was reselected and
+completed boot with the exact D1 build, original VBMeta
+digest and enforcing SELinux. Direct pstore was absent;
+the latest `SYSTEM_LAST_KMSG` entry still contained the
+preceding Trusty-corrected Composer boot, so it does not
+explain this rescue failure. A new rescue boot needs
+separate approval before the shader trial can proceed.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
