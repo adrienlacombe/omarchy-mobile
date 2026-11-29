@@ -10490,9 +10490,9 @@ the first failure in the 2 MiB ramoops console. The normal Composer
 fixture retains its 90-second timer. This diagnostic does not add
 display MMIO reads, unmask frame-start, or read DSI0 host or PHY TX.
 
-This is an offline candidate only. The probe was verified in the D1
-kernel under QEMU and its parser passed replay and trace-loss checks;
-the v13 bundle has not booted on the Pixel. The final five-image bundle
+Before its hardware trial, the probe was verified in the D1 kernel
+under QEMU and its parser passed replay and trace-loss checks. The
+five-image bundle
 passed SHA-256, signed `init_boot` AVB, full saved slot-size and ramdisk
 roundtrip checks. Its `boot`, `vendor_boot`, `vendor_kernel_boot` and
 `dtbo` images are byte-identical to the tested v12 bundle; only
@@ -10500,6 +10500,47 @@ roundtrip checks. Its `boot`, `vendor_boot`, `vendor_kernel_boot` and
 `ec2400b844b238e776899de3471a34d641538f6cd48d24d478ebe87e42b15f14`.
 A hardware trial requires a fresh nine-partition NV backup, separate
 approval, live preflight, image readback and a return to stock A.
+
+###### Attended v13 init-exec trial and collector path correction
+
+On 2026-11-29 the owner approved one v13 boot. A fresh guarded rescue
+copied all nine NV partitions (3,392,151,552 bytes); a separate Mac pass
+verified each size and SHA-256 hash, the read-only and unmounted inventory,
+and private file permissions. All five v13 images passed staging and the
+full `vendor_boot_b` readback matched. The 127,569,766-byte Composer
+payload transferred and verified. The 50-second timer returned to
+Fastboot, stock A was selected, and exact D1 Android completed boot with
+enforcing SELinux and verity and its original VBMeta digest.
+
+The 50-second return retained the first failures in ramoops. The exec
+trace armed at 28.187 s; the NV guard passed at 31.307 s; stock init
+started its restricted handoff at 31.308 s and loaded SELinux policy.
+The kernel recorded `enforcing=1` at 31.448 s. Stock init completed
+`SetupMountNamespaces` at 31.527 s, then the first `vendor_init`
+subcontext's `execv` failed with `No such file or directory` at
+31.530 s. The collector entered the init context but reported
+`SELinux enforcing check failed` at 42.006 s, so it did not export the
+probe's path and return. No Composer modeset, ISR pending read or CRTC
+fence was verified.
+
+The collector still had the pre-`chroot` root, while the fixture mounted
+`selinuxfs` at `/grizzly-composer-root/sys/fs/selinux` before the stock
+handoff. Its check used `/sys/fs/selinux/enforce` in that old root. The
+v14 collector reads the already-mounted private path, rejects a
+symlink or non-`selinuxfs` file, and still requires `enforce=1` before
+exporting the trace. It does not change the power, storage, display or
+timed-return sequence. The bounded trace replay and loss checks pass in
+the Linux build environment, and the replacement static ARM64 collector
+builds with `-Wall -Wextra -Werror`. Its SHA-256 is
+`94162eb13d3b2ce52b5b03f96771fc8ffda7ed10ec9d56c7fdffcc8a52d98862`.
+The v14 package passes AVB verification, ramdisk roundtrip and saved
+slot-size checks. Its Composer payload and four other boot images are
+byte-identical to v13; only `init_boot` changed. The v14 `init_boot.img`
+SHA-256 is
+`a8bf857693d4db54f2bc1f10fa501933536a8903d6e991e78c5db8aad1858fdd`.
+This collector correction has not booted on the Pixel; another trial needs
+a fresh NV backup and separate approval. The v13 probe path and return
+remain unknown until the collector exports an intact trace.
 
 ###### Attended stock D1 BE trace
 
