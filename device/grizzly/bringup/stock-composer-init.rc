@@ -1,23 +1,16 @@
 # SPDX-License-Identifier: MIT
 # D1 RAM fixture. The ramdisk prepares the only device nodes and backing mounts.
-# D1 second-stage init overlays /apex and /linkerconfig before parsing this file.
+# D1 second-stage init overlays /apex and /linkerconfig with tmpfs before
+# parsing this file. Bind the pre-labeled, read-only RAM views back over them.
 
 on early-init
     setrlimit nice 40 40
     setrlimit nofile 32768 524288
-    restorecon_recursive /system /vendor /system_ext /product
     restorecon_recursive /dev
-    mkdir /apex/com.android.runtime 0755 root root
-    mkdir /apex/com.android.i18n 0755 root root
+    mount none /system/etc/grizzly-composer/apex-root /apex bind
     mount none /mnt/grizzly-composer/apex/com.android.runtime /apex/com.android.runtime bind
     mount none /mnt/grizzly-composer/apex/com.android.i18n /apex/com.android.i18n bind
-    symlink /apex/com.android.runtime /apex/com.android.runtime@1
-    symlink /apex/com.android.i18n /apex/com.android.i18n@1
-    copy /system/etc/grizzly-composer/apex-info-list.xml /apex/apex-info-list.xml
-    copy /system/etc/grizzly-composer/ld.config.txt /linkerconfig/ld.config.txt
-    chmod 0644 /apex/apex-info-list.xml
-    chmod 0644 /linkerconfig/ld.config.txt
-    restorecon /apex/apex-info-list.xml /linkerconfig/ld.config.txt
+    mount none /system/etc/grizzly-composer/linkerconfig-root /linkerconfig bind
 
 on late-init
     mkdir /data/misc 01771 system misc
