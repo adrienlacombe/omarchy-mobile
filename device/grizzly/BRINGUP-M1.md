@@ -9535,8 +9535,7 @@ Exact D1 ABL also has a BE interrupt helper at
 `0xed8f4` at `0xd6f8c`, checks bit 0 and acknowledges
 the snapshot via a separate store at `0xd6fc0`. This
 is a second implementation of the pending/acknowledge
-sequence. Its callers supply no saved isolation or
-supplier state for the read.
+sequence.
 
 The stock evidence separates interrupt clearing from
 isolation. It leaves both the effect on pending-bit
@@ -9544,6 +9543,44 @@ generation and the AP bus response while isolated
 unverified. Keep the frame-start IRQ masked, the
 pending-status sample disabled, and DSI0 host and PHY
 TX reads disabled.
+
+###### Offline D1 ABL pending read call path and votes
+
+The ABL DC context initializer at `0xdbc74`–`0xdbca8`
+sets the DPU MMIO mapping for AP `0x0f400000` and
+resource offset `0x200000`. The load helper at
+`0xed8f4` adds `0x80008` to that resource, confirming
+the access to `0x0f680008`.
+
+The vblank-count request at `0xee324` sends display
+command 14, subcommand 1. The jump table at `0x22a192`
+selects `0xea320`, which reaches `0xe662c`. That helper
+calls slot `+0x18` of the DC operations table at
+`0x33f930`. The decoded pointer resolves to `0xcd288`,
+which calls the BE pending helper at `0xd6f54`. This
+is software polling with pending acknowledgment.
+
+The D1 splash setup requests wrapper and BE ON at
+`0x7c090` and `0x7c0c8`, the selected DSI domain ON
+at `0x7c0ec`, and both FE domains ON at `0x7c11c` and
+`0x7c128`. The ABL descriptor lookup identifies FE0,
+FE1, DSI0 and DSI1 at indices 8 through 11, with BE
+at 12. The splash polling calls to `0xee324` include
+`0x7c470` and `0x7c4a8`. Teardown also polls, including
+`0x7c948` and `0x7c9cc`, before explicit FE releases
+at `0x7ca9c` and `0x7caa8` and the DSI release at
+`0x7cac8`. The PHY power-off call before the first
+teardown poll is separate from releasing its DSI domain
+vote. Thus the traced normal paths do not provide a
+wrapper-plus-BE-only read witness.
+
+The saved stock bootloader archive records CGYDA display
+setup and D-PHY power-off. It has no vote snapshots or
+`0x0f680248` isolation value at the pending read. No
+explicit isolation read or write was identified in the
+polled call chain. The live isolation state and actual
+physical supplier states remain unobserved. Keep the
+pending read disabled and the frame-start IRQ masked.
 
 ###### Offline D1 BE IRQ bank readiness readbacks
 
