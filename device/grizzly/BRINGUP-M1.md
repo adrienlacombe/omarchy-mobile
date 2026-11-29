@@ -160,8 +160,15 @@ whether it predated a stock boot.
 | [DSI0 selector 3 gate trial](#attended-dsi0-selector-3-gate-result) | After the DSI0 sibling MBFS vote trial on 2026-11-27. | The guarded rescue verified all nine partitions. |
 | [Stock D1 DC customer-ID trace](#attended-stock-d1-dc-customer-id-result) | After the DSI0 selector 3 gate trial on 2026-11-27. | The guarded rescue retry verified all nine partitions. |
 | [Stock D1 DP-off firmware vote trace](#attended-stock-d1-dp-off-firmware-vote-trace) | After the stock D1 DC customer-ID trace on 2026-11-27. | The guarded rescue verified all nine partitions. |
+| [DC9x00 masked binding](#attended-slot-b-dc9x00-binding-trial) | Left stock D1 A at 15:53:36 UTC on 2026-11-28. Booted the fixture at 16:01:16 UTC. | The guarded rescue verified all nine partitions at 16:00:07 UTC. |
+| [BE selector 4 gate](#attended-be-selector-4-gate-trial) | Left stock D1 A at 16:22:30 UTC on 2026-11-28. Booted the fixture at 16:30:48 UTC. | The guarded rescue verified all nine partitions at 16:29:32 UTC. |
+| [Stock D1 BE trace](#attended-stock-d1-be-trace) | Left stock D1 A at 16:39:40 UTC on 2026-11-28. Booted the fixture at 16:46:33 UTC. | The guarded rescue verified all nine partitions at 16:45:17 UTC. |
+| [Corrected stock D1 BE read trace](#attended-corrected-stock-d1-be-read-trace) | Left stock D1 A at 18:59:34 UTC on 2026-11-28. Booted the fixture at 19:07:50 UTC. | The guarded rescue verified all nine partitions at 19:06:36 UTC. |
+| [Stock D1 BE mux sample](#attended-stock-d1-wrapper-plus-be-mux-trial) | Left stock D1 A at 19:26:20 UTC on 2026-11-28. Booted the fixture at 19:36:40 UTC. | The guarded rescue retry verified all nine partitions at 19:35:18 UTC. |
+| [Mainline BE mux sample](#attended-mainline-wrapper-plus-be-mux-trial) | Left stock D1 A at 19:49:38 UTC on 2026-11-28. Booted the fixture at 19:56:53 UTC. | The guarded rescue verified all nine partitions at 19:55:43 UTC. |
+| [Mainline BE vote lifetime trial](#attended-mainline-be-vote-lifetime-trial) | Left stock D1 A at 06:04:44 UTC on 2026-11-29. Booted the fixture at 06:13:05 UTC. | The guarded rescue verified all nine partitions at 06:11:27 UTC. |
 
-For the 15 entries after the genpd worker trace, each verified copy
+For the entries after the genpd worker trace, each verified copy
 preceded the linked B trial and Android stayed off between rescue
 and trial. The table uses the recorded predecessor and date when
 exact UTC times are unavailable in the linked trial record.
@@ -9149,9 +9156,10 @@ No phone access, reboot or flash was performed.
 On 2026-11-28 the rescue saved and independently verified all
 nine NV partitions (3,392,151,552 bytes). The stock BE fixture
 booted once on B after all five images and the full 64 MiB
-vendor boot readback passed staging checks. The NV guard
-passed before the trace armed. Both DSI hosts and PHYs stayed
-disabled.
+vendor boot readback passed staging checks. Android stayed
+off between the verified backup and the fixture boot. The NV
+guard passed before the trace armed. Both DSI hosts and PHYs
+stayed disabled.
 
 | Cycle | Last supplier ON reply (s) | De-isolation write → return (s) | Isolation write → return (s) |
 | --- | ---: | --- | --- |
@@ -9193,8 +9201,9 @@ On 2026-11-28 the rescue took a fresh nine-partition NV backup.
 The Mac independently verified all SHA-256 hashes, byte counts
 and private permissions. The five corrected images passed
 staging and full 64 MiB vendor boot readback. The corrected
-fixture booted once on B. Its NV guard passed before tracing
-armed with both DSI hosts and both PHYs disabled.
+fixture booted once on B. Android stayed off between the
+verified backup and the fixture boot. Its NV guard passed
+before tracing armed with both DSI hosts and both PHYs disabled.
 
 | Stock DC cycle | Final supplier ON reply (s) | 30 reads of `0x0f6d4004` (s) | Write `0` to `0x0f680248` (s) | RPM_ACTIVE (s) |
 | --- | ---: | --- | ---: | ---: |
@@ -9415,6 +9424,8 @@ readiness remain unverified.
 
 Kernel [`9207e4d8a927`](https://github.com/adrienlacombe/linux-omarchy-mobile/commit/9207e4d8a9278e1d0d19f2baf1f04c625b907a61)
 builds as `7.3.0-rc6-omamobile-grizzly-dc9x00-be-csr-hold`.
+The two sampler commits are in a [stacked kernel draft](https://github.com/adrienlacombe/linux-omarchy-mobile/pull/1)
+against the published selector 4 prerequisite branch.
 The corrected sampler retains its runtime PM reference
 after the guarded mux read. The driver core can take and
 drop its temporary reference during unbind while BE stays
