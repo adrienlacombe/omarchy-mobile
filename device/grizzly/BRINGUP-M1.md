@@ -9539,6 +9539,64 @@ and expanded RAM footprint separately. Keep the physical NV
 guard, independent timed return and mainline frame-start
 mask in force. No bundle or phone operation was performed.
 
+###### Measured D1 RAM display payloads
+
+Downloaded the exact CP4A.261105.040.D1 factory members
+`system`, `vendor`, `system_ext`, `product`, `system_dlkm`
+and `vendor_dlkm`. All six passed their ZIP CRC and the
+corresponding AVB SHA-256 hashtree. The three retained vbmeta
+signatures and both chained keys verified. The extracted
+Composer matches the earlier binary's SHA-256. SurfaceFlinger,
+the Pixel allocator and the PowerVR Vulkan driver match the
+build IDs in the saved stock capture. The factory native
+mapper is `/vendor/lib64/hw/mapper.pixel.so`.
+
+Resolved the ARM64 ELF dependencies against the stock D1
+linker namespaces. The selected roots include the Pixel
+mapper, PowerVR Vulkan, and the display color, panel and
+ambience libraries named by Composer. The measurement includes
+Android init and Binder userspace, stock service definitions,
+SELinux and VINTF inputs, the signed Runtime APEX, the
+PowerVR firmware, and factory CGYDA display resources. The
+boot animation set also needs the signed i18n APEX. Both
+graphs resolved every static ELF dependency for the selected
+roots. Dynamic behavior and startup remain untested.
+
+| Measured userspace set | Entries | File bytes before compression | tar + zstd -3 bytes |
+| --- | ---: | ---: | ---: |
+| Display stack without boot animation | 325 | 186,284,924 | 70,223,207 |
+| Display stack with stock boot animation and assets | 509 | 307,924,643 | 119,733,141 |
+
+The first set is the smallest measured candidate. It has
+no demonstrated trigger for a real stock modeset. The second
+includes the stock boot animation client and assets. That
+gives SurfaceFlinger a source of frames, but does not prove
+a mode-bearing commit. The exact driver modules active in
+the stock capture, `rust_binder.ko` and `pvrsrvkm.ko`, add
+4,175,466 file bytes or 1,029,698 bytes as a separately
+compressed archive. The GPU module's eight declared module
+dependencies are present in the retained factory vendor
+kernel ramdisk. The driver archive is distinct from the
+userspace sizes above.
+
+At the earlier 10.67 MB/s effective receive-and-verify
+rate, the two sets including the module archive would take
+about 6.7 s and 11.3 s respectively. With USB ready at the
+earlier 9.45 s benchmark, verification would finish at about
+16.1 s or 20.8 s, leaving roughly 74 s or 69 s before the
+90-second return. Both fit the estimated transfer budget.
+These measurements did not run Android init, measure live
+RAM use or time an atomic modeset.
+
+The stock init scripts mount persistent storage and can
+write display mode state to `misc`. A fixture needs a
+restricted service startup, private RAM-backed writable
+paths, and the existing NV guard and independent return
+across handoff. The pass remains a stock mode-bearing
+commit with the matching fence in the BE IRQ containing the
+existing pending sample. Keep mainline frame-start masked.
+No boot bundle, new MMIO, reboot or flash was performed.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
