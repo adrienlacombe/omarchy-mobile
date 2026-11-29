@@ -9662,6 +9662,60 @@ Keep the pending and isolation MMIO reads disabled.
 The frame-start IRQ stays masked and DSI0 host and
 PHY TX reads stay disabled.
 
+###### Offline D1 LPCM sequencer program search
+
+The exact D1 FBPK has 34 entries. The directory and
+its six partition descriptors contain no separately
+named DPU or LPCM sequencer image. The GC firmware's
+embedded DPU FDT describes register permissions.
+Its `rgrp,seq,gen` stores address ranges and access
+rules. The saved Malibu source inventory identifies
+Linux-side sequence code. The local files supply no
+copy of the D1 hardware sequencer program.
+
+The exact D1 legacy `lpm_pm_domains.ko` corroborates
+the trigger interface. Its `dpu_turn_on_be` at
+`0x1af4` sets bit 2 at provider base plus `0x1000`,
+polls `+0x1010` for 3 and `+0x100c` for 5, and
+contains no BE isolation write. Grizzly's DT leaves
+that provider unbound, so the legacy polls supply
+no stock EL1 access witness.
+
+CPM's `patch_lpcm_tr` callback resolves to `0x393a8`.
+With compact DPU index 8, the dispatcher at `0x39370`
+tests bit 5 of `0x40100001`, which is clear, and can
+reach the callback. It resolves index 8 to LPCM `0x23`
+and calls the same initializer at `0x39188` as the
+separate path through `0x39208`. The packed-record
+writer at `0x19598` copies 4-, 8-, or 16-byte
+elements to LPCM-relative destinations. Decoding
+all 484 records in the 15 populated tables found no
+store overlapping `0x0f680248` or `0x6f680248`.
+
+The DPU table at CPM text `0x5c814` contains 19 data
+words across 17 records, each writing at most eight
+bytes. The writes cover `0x6f409008`, scattered words
+at `0x6f40da10`–`0x6f40fe3b`, and a group at
+`0x6f41b008`–`0x6f41b0eb`. The saved material gives
+no instruction format or state-to-entry mapping that
+identifies these words as the BE `4 → 3` program.
+The FBPK contains no literal of either isolation
+address or the aperture-relative offset `0x80248`
+in either byte order. That search cannot exclude an
+encoded operand or a signal-level isolation change.
+The timeout PC and return-pointer fields identify
+positions within the sequencer. The dump copies no
+instruction words, and the saved archive has no such
+sample. No D1 program source, instruction dump, or
+matching B0 hardware sequence table was located.
+
+The BE `4 → 3` steps and their effect on
+`0x0f680248` remain unverified. The CPM writes and
+status poll bound the software path. They leave open
+what the hardware sequencer does after the request.
+Keep BE pending and isolation reads, DSI0 host reads
+and PHY TX reads disabled, with frame-start masked.
+
 ###### Offline D1 BE IRQ bank readiness readbacks
 
 The exact D1 CPM selector 4 record at file offset
@@ -10786,10 +10840,12 @@ CPM's internal LPCM trigger-ready getter at `0x39334`
 reads a global bitmap at `0x5008e014`. The table at
 `0x627f8` gives DPU LPCM `0x23` compact wrapper index
 8, and `0x62b98` maps that index to bitmap bit 8.
-The wait routine at `0x392ac` uses mask `0x16803e4f`
-and skips index 8 before reading the bitmap. The
-matching interrupt handling at `0x39370` also excludes
-that index. This is wrapper trigger readiness, with no
+The wait routine at `0x392ac` can reach that getter
+with index 8. Its initial test of `0x16803e4f` uses
+constant bit 0. The patch dispatcher at `0x39370`
+has a separate indexed filter, which allows DPU as
+described in the sequencer program search above.
+This is wrapper trigger readiness, with no
 identified AP-facing readout or per-DSI indication.
 The saved stock display bugreport and 61 retained
 trace and pstore files contain no read witness for the
