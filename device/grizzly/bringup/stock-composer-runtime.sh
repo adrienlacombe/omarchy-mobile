@@ -98,6 +98,20 @@ stock_composer_payload() (
     stock_inventory_log 'Composer RAM archive length and SHA-256 verified'
 )
 
+stock_composer_loop_minor() (
+    sys=$1
+    loop=$2
+    block=$sys/class/block/loop$loop
+    IFS= read -r device < "$block/dev" || return 1
+    case $device in 7:*) ;; *) return 1 ;; esac
+    minor=${device#7:}
+    case $minor in ''|*[!0-9]*) return 1 ;; esac
+    [ -L "$sys/dev/block/$device" ] &&
+        target=$("$bb" readlink -f "$block") && [ -n "$target" ] &&
+        [ "$("$bb" readlink -f "$sys/dev/block/$device")" = "$target" ] || return 1
+    printf '%s\n' "$minor"
+)
+
 stock_composer_apex() (
     id=$1
     loop=$2
@@ -106,17 +120,27 @@ stock_composer_apex() (
     archive=$composer_root/system/apex/$id.apex
     target=$composer_root/mnt/grizzly-composer/apex/$id
     link=$composer_root/apex/$id
+    block=/sys/class/block/loop$loop
+    apex_fail() {
+        stock_inventory_log "Composer APEX refused id=$id loop=$loop step=$1"
+        return 1
+    }
     [ -f "$archive" ] && [ ! -L "$archive" ] && [ ! -e "$target" ] && [ ! -L "$target" ] &&
         [ ! -e "$loopnode" ] && [ ! -L "$loopnode" ] &&
-        [ ! -e "/sys/class/block/loop$loop/loop/backing_file" ] || return 1
-    "$bb" unzip -p "$archive" apex_payload.img > "$img" && [ -s "$img" ] &&
-        "$bb" chmod 0400 "$img" && "$bb" mkdir -p "$target" "$link" &&
-        "$bb" mknod -m 0600 "$loopnode" b 7 "$loop" &&
-        "$bb" losetup -r "$loopnode" "$img" &&
-        [ "$( "$bb" cat "/sys/class/block/loop$loop/ro" )" = 1 ] &&
-        [ "$( "$bb" cat "/sys/class/block/loop$loop/loop/backing_file" )" = "$img" ] &&
-        "$bb" mount -t erofs -o ro,nosuid,nodev "$loopnode" "$target" &&
-        "$bb" mount --bind "$target" "$link"
+        [ ! -e "$block/loop/backing_file" ] || { apex_fail preflight; return 1; }
+    minor=$(stock_composer_loop_minor /sys "$loop") || { apex_fail device-number; return 1; }
+    { "$bb" unzip -p "$archive" apex_payload.img > "$img" && [ -s "$img" ] &&
+        "$bb" chmod 0400 "$img" && "$bb" mkdir -p "$target" "$link"; } ||
+        { apex_fail extract; return 1; }
+    { "$bb" mknod -m 0600 "$loopnode" b 7 "$minor" &&
+        "$bb" losetup -r "$loopnode" "$img"; } || { apex_fail attach; return 1; }
+    [ "$( "$bb" cat "$block/ro" )" = 1 ] &&
+        [ "$( "$bb" cat "$block/loop/backing_file" )" = "$img" ] ||
+        { apex_fail readback; return 1; }
+    "$bb" mount -t erofs -o ro,nosuid,nodev "$loopnode" "$target" ||
+        { apex_fail mount; return 1; }
+    "$bb" mount --bind "$target" "$link" || { apex_fail bind; return 1; }
+    stock_inventory_log "Composer APEX ready id=$id loop=$loop minor=$minor ro=1"
 )
 
 # Read kernel registration data only. Do not open the existing devices.
