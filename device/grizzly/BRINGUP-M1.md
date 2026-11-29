@@ -9275,6 +9275,59 @@ original VBMeta digest. Mainline frame-start stays
 masked and BE pending, DSI0 host, and PHY TX reads
 remain disabled.
 
+###### Offline stock D1 frame-start source enable on modeset
+
+The exact factory `vs_drm.ko` links `vs_crtc_atomic_enable`
+into the DRM CRTC helper table. At `0x44d8` it calls the
+first slot of `dc_crtc_funcs`, installed by `be_bind` at
+`0x43968`. That slot resolves to `vs_dc_enable`. After
+the mode setup call at `0x3fd30`, `vs_dc_enable` calls
+`dc_hw_enable_frame_irqs` at `0x3fd4c` with `enable=1`.
+For output 0 in the primary BE bank, the helper performs
+a locked read-modify-write of `0x80004` relative to the
+DC resource. It places the enable argument in bit 0 and
+updates the associated frame interrupt bits for the
+selected output route. The AP word is `0x0f680004`.
+
+The matching `vs_dc_disable` call at `0x4024c` passes
+`enable=0`. The separate `dc_hw_enable_vblank_irqs`
+path updates bits 25 and 26 in the primary enable word,
+preserving bit 0. A full modeset that runs CRTC atomic
+enable therefore programs the frame-start source. A
+mode update that keeps the CRTC enabled can reuse the
+existing source state. The SGIA input-4 unmask is a
+separate operation.
+
+The saved stock A resolution switch provides an indirect
+witness for the existing pending read. The first new-mode
+fence signaled 23 microseconds into IRQ 439, which the
+same-boot IRQ snapshot identifies as inner SGIA input 4.
+Stock registers `dc_be_isr` as the BE action. Its call at
+`0x4349c` reaches `dc_hw_get_be_interrupt`, whose initial
+primary-bank read is at `0x32750`. The saved IRQ bracket
+and the exact driver path show why a normal modeset with
+frame IRQ delivery can supply a passive sample, without
+another DRM client or an added MMIO request.
+
+The saved atrace has no `disp_be_intr_enabled`,
+`disp_frame_irq_enable`, `disp_frame_start` or
+`disp_frame_irqs` events. It contains no raw pending
+value or first-read timestamp. With writable tracefs
+alongside the existing stock client, the existing
+`be_pending` probe could record the raw result. The
+native `disp_be_intr_enabled` reports the value computed
+for the source-enable write, and `disp_frame_irqs`
+reports decoded flags after the ISR reads status. The
+saved production Perfetto attempt did not expose the
+vendor frame IRQ event. Access to the raw probe alongside
+stock Composer remains unqualified.
+
+This offline comparison used the saved modeset and
+the retained stock images. It does not qualify a pending
+read with wrapper and BE alone. Mainline frame-start
+stays masked, and BE pending, DSI0 host and PHY TX
+reads stay disabled.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
