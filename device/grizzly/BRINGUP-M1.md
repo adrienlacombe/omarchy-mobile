@@ -9506,6 +9506,38 @@ qualify the access. Keep frame-start masked, the pending
 read disabled, and DSI0 host and PHY TX reads disabled.
 The audited fixture retains its NV guard and timed return.
 
+###### Offline D1 BE IRQ bank readiness readbacks
+
+The exact D1 CPM selector 4 record at file offset
+`0x6aa1a` selects gate cell `0x6f419660`. Clock status
+operation 2 with argument 1 reports bit 8 at
+`0x6f41967c`. The other flags report auto-gating and
+clock configuration fields. None returns reset
+acknowledgment or the downstream IRQ bank's readiness.
+The ABL `dpu_be_clk` descriptor at `0x1f50d0` uses
+the same clock cell and has reset selector `-1`. The
+CPM reset-status lookup excludes display LPCM `0x23`.
+
+The CID-selected `0x20000005` map names an AXI
+configuration-read gatekeeper at bit 12 of the BE
+Q-channel activity mask, AP `0x0f791090`. Reading the
+mask gives the configured exclusion bit. The separate
+debug status at `0x0f79108c` has an undocumented
+selector controlled at `0x0f791080`. The map gives no
+passive bit that qualifies IRQ bank isolation or reset.
+The stock BE idle transaction uses the other layout's
+offsets and cannot establish that readiness.
+
+The exact GC FDT assigns `0x30303` to the pending and
+isolation words at `0x0f680008` and `0x0f680248`,
+and separately to the BE Q-channel page. The CMU
+acknowledgment at `0x0f41967c` has rule `0x30300`.
+All four candidate addresses and their CPM aliases
+fall outside BL31's PMU register read range and its
+two allowlists. These checks leave the IRQ bank without
+a qualified read-only readiness indication. The
+status access remains disabled.
+
 ###### Mainline DSI0 readiness after stock connector registration
 
 The mainline prerequisite fixture at kernel
