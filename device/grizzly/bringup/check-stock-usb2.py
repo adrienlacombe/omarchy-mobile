@@ -20,6 +20,8 @@ import time
 
 USB_PRODUCT = "Grizzly USB2 Diagnostic"
 USB_SERIAL = "grizzly-usb2-test"
+USB_VENDOR_ID = 0x1D6B
+USB_PRODUCT_ID = 0x0104
 PORT_PATTERN = re.compile(r"/dev/cu\.usbmodem[A-Za-z0-9._-]+")
 REQUEST = b"GRIZZLY-USB2-PROBE\n"
 HEADER = b"GRIZZLY-USB2-OK\n"
@@ -59,6 +61,14 @@ def is_fixture(node):
     )
 
 
+def is_candidate(node):
+    return (
+        node.get("idVendor") == USB_VENDOR_ID and node.get("idProduct") == USB_PRODUCT_ID
+    ) or node.get("USB Product Name") == USB_PRODUCT or (
+        node.get("USB Serial Number") == USB_SERIAL
+    )
+
+
 def matching_ports(registry):
     identities = {}
 
@@ -90,18 +100,33 @@ def descriptor_fields(node, fields):
 
 def fixture_snapshot(registry, ports):
     fixtures = []
+    candidates = []
+    usb_devices = 0
+    usbmodem_callouts = set()
 
     def visit(node, fixture=None, interface=None):
+        nonlocal usb_devices
         if is_usb_device(node):
+            usb_devices += 1
             fixture = None
             interface = None
-            if is_fixture(node) and len(fixtures) < MAX_OBSERVED_FIXTURES:
+            exact = is_fixture(node)
+            capture = (exact and len(fixtures) < MAX_OBSERVED_FIXTURES) or (
+                not exact and is_candidate(node) and len(candidates) < MAX_OBSERVED_FIXTURES
+            )
+            if capture:
                 fixture = {
                     "device": descriptor_fields(node, DEVICE_FIELDS),
                     "interfaces": [], "endpoints": [], "services": [],
                     "callouts": 0, "usbmodem_callouts": 0,
                 }
-                fixtures.append(fixture)
+                if exact:
+                    fixtures.append(fixture)
+                else:
+                    # Record only match flags, never a partial serial or product string.
+                    fixture["product_matches"] = node.get("USB Product Name") == USB_PRODUCT
+                    fixture["serial_matches"] = node.get("USB Serial Number") == USB_SERIAL
+                    candidates.append(fixture)
 
         if fixture is not None:
             node_class = node.get("IOObjectClass")
@@ -122,12 +147,18 @@ def fixture_snapshot(registry, ports):
                 if PORT_PATTERN.fullmatch(callout):
                     fixture["usbmodem_callouts"] += 1
 
+        callout = node.get("IOCalloutDevice")
+        if isinstance(callout, str) and PORT_PATTERN.fullmatch(callout):
+            usbmodem_callouts.add(callout)
+
         for child in node.get("IORegistryEntryChildren", []):
             visit(child, fixture, interface)
 
     for root in registry if isinstance(registry, list) else [registry]:
         visit(root)
-    return {"fixtures": fixtures, "verified_callouts": len(ports)}
+    return {"fixtures": fixtures, "candidates": candidates,
+            "usb_devices": usb_devices, "usbmodem_callouts": len(usbmodem_callouts),
+            "verified_callouts": len(ports)}
 
 
 def open_observation(path):

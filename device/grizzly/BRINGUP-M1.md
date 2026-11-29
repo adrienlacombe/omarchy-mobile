@@ -10567,6 +10567,36 @@ The next capture should record whether macOS sees the fixture descriptor,
 an ACM service, and a callout; a cable reconnect while the gadget is bound
 may distinguish a missed host attach from a device-side enumeration fault.
 
+###### Attended v14 USB observation retry
+
+The owner approved one retry of the same v14 images on 2026-11-29. A new
+guarded rescue saved all nine NV partitions (3,392,151,552 bytes) privately
+on the Mac; the independent size, SHA-256, permission, read-only and
+unmounted checks passed. The five v14 images passed the live preflight and
+full `vendor_boot_b` readback. The rescue and v14 each booted once on B.
+The host sender and passive USB observer were running before v14 started,
+and the owner reconnected USB-C during the trial.
+
+The retained kernel console shows the USB role change, PHY power-on and
+gadget bind at 9.479951 s. The host's 35-second observation recorded no
+descriptor-verified fixture or verified ACM callout, and the sender could
+not open an endpoint. It sent no Composer payload. The 50-second timer requested
+the warm return at 50.006127 s; Fastboot came back, A was selected, and
+exact D1 stock Android completed boot with enforcing SELinux and the
+original VBMeta digest. This retry still does not exercise the v14
+collector or identify the failed `vendor_init` exec path.
+
+The first observer recorded only devices with both expected USB strings,
+so its empty result cannot distinguish no host enumeration from a partial
+descriptor or ACM driver failure. The host-only observer now also records
+bounded candidate devices by numeric VID/PID or either expected string,
+the number of USB devices and modem callouts, and match flags without
+recording arbitrary USB strings or serial numbers. The verified-port
+selection and phone images are unchanged. A further trial requires a
+fresh NV backup and separate approval. If the next host observation is
+still empty, inspect the phone's UDC state after binding before changing
+the Composer handoff.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
