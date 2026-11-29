@@ -9617,6 +9617,51 @@ so it cannot qualify the wrapper-plus-BE fixture.
 Keep the pending-status read disabled, frame-start
 masked, and DSI0 host and PHY TX reads disabled.
 
+###### Offline D1 BE PSM1 hardware completion
+
+The BE ON record at CPM text `0x62f04` selects DPU
+LPCM `0x23`, PSM1, target state 3. Its predicate
+accepts states 0 through 3 without issuing the
+transition. From state 4, the generic dispatcher at
+`0x8248` selects row 4 (`0x2000a788`) of the PSM1
+matrix and calls target 3 (`0x3a708`). The callback
+sets bit 2 at `0x6f40a000` through `0x3b7c0` and
+returns zero. DPU's alternate transition hook is
+null. This path proceeds to the hardware completion
+poll at `0x7ffc` without a post-poll callback.
+
+The poll reads the descriptor-derived LPCM status
+word through `0x7f90` and `0x1942c`. It handles
+sequencer error and busy flags before comparing the
+state nibble against 3. Its only hardware observation
+is the PSM status. The timeout helper at `0x85f8`
+also reads the next word through `0x19554` and logs
+the sequencer PC and return pointer as two 13-bit
+fields. Even without the PSM1 descriptor value,
+all possible DPU status and sequencer-debug words
+fall within CPM `0x6f409020`–`0x6f4187f0`. The
+timeout dump has no BE bank sample and no identified
+read-only AP request. The saved bootloader log has
+no matching sequencer diagnostic.
+
+The saved firmware exposes the request and completion
+interface. The register-level operations executed by
+the hardware sequencer remain unresolved. No traced
+CPM store targets `0x6f680248`, and no decoded PSM
+field reports whether the sequencer clears that word.
+The saved mainline BE-only trial has an MBFS ON reply,
+selector 4 gate acknowledgment and mux read. It has no
+physical PSM1 sample to establish that 4 → 3 ran.
+Stock Linux's later explicit write of zero likewise
+gives no value immediately after that transition.
+
+The GC rule gives static access permission. The
+saved paths supply no stock read of the isolation
+word, and BL31's read service excludes the address.
+Keep the pending and isolation MMIO reads disabled.
+The frame-start IRQ stays masked and DSI0 host and
+PHY TX reads stay disabled.
+
 ###### Offline D1 BE IRQ bank readiness readbacks
 
 The exact D1 CPM selector 4 record at file offset
