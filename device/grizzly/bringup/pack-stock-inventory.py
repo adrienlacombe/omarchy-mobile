@@ -323,6 +323,8 @@ def add_composer(root, cpio, manifest, count, preloads, inputs):
     add_usb2_test(root, cpio, manifest, count, preloads, None)
     ram = root / "grizzly-composer"
     inventory = root / "grizzly-inventory"
+    if (inventory / "nv-guard-only").exists():
+        raise ValueError("Composer USB receiver owns the NV guard dispatch marker")
     write_payload(inventory / "ram-composer", b"", 0o400)
     for name in ("stock-composer-runtime.sh", "stock-composer-trace.sh", "stock-dsi0-panel.sh"):
         write_payload(inventory / name, (HERE / name).read_bytes(), 0o400)
@@ -432,7 +434,7 @@ def pack(args):
                     write_payload(root / "grizzly-inventory/nv-guard.sh",
                                   (HERE / "stock-nv-guard.sh").read_bytes(), 0o644)
                 if (args.nv_guard_only or (display_trace and not args.ufs_uic_trace)
-                        or dc_be_sampler is not None or args.ram_composer):
+                        or dc_be_sampler is not None):
                     write_payload(root / "grizzly-inventory/nv-guard-only", b"", 0o644)
                 if dc_be_sampler is not None:
                     inventory = root / "grizzly-inventory"
