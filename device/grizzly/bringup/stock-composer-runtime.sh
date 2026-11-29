@@ -91,6 +91,9 @@ stock_composer_payload() (
     for tree in system vendor product system_ext apex dev proc sys data metadata linkerconfig mnt; do
         [ ! -L "$composer_root/$tree" ] && "$bb" mkdir -p "$composer_root/$tree" || return 1
     done
+    [ ! -e "$composer_root/etc" ] && [ ! -L "$composer_root/etc" ] &&
+        "$bb" ln -s /system/etc "$composer_root/etc" &&
+        [ "$("$bb" readlink "$composer_root/etc")" = /system/etc ] || return 1
     [ -x "$composer_root/system/bin/init" ] && [ -f "$composer_root/system/etc/init/hw/init.rc" ] &&
         [ -f "$composer_root/system/etc/grizzly-composer/ld.config.txt" ] &&
         "$bb" cp "$composer_root/system/etc/grizzly-composer/ld.config.txt" \
@@ -110,6 +113,21 @@ stock_composer_loop_minor() (
         target=$("$bb" readlink -f "$block") && [ -n "$target" ] &&
         [ "$("$bb" readlink -f "$sys/dev/block/$device")" = "$target" ] || return 1
     printf '%s\n' "$minor"
+)
+
+# Stock first-stage init mounts /mnt as tmpfs before second-stage namespace
+# setup. Keep the read-only APEX loop mounts beneath the same private tmpfs;
+# mounting it later would hide their source paths.
+stock_composer_mnt() (
+    target=$composer_root/mnt
+    [ -d "$target" ] && [ ! -L "$target" ] &&
+        [ -z "$("$bb" ls -A "$target")" ] &&
+        "$bb" mount -t tmpfs -o nosuid,nodev,noexec,mode=0755,uid=0,gid=1000,size=16m \
+            tmpfs "$target" &&
+        [ "$("$bb" stat -c %d "$target")" != "$("$bb" stat -c %d "$composer_root")" ] &&
+        [ "$("$bb" stat -c %g "$target")" = 1000 ] &&
+        "$bb" mkdir -m 0755 -p "$target/grizzly-composer/apex" || return 1
+    stock_inventory_log 'Composer private /mnt tmpfs ready before APEX mounts'
 )
 
 stock_composer_apex() (
@@ -294,7 +312,7 @@ stock_composer_run() {
         stock_composer_fail receive
         return 1
     fi
-    if ! { stock_composer_payload &&
+    if ! { stock_composer_payload && stock_composer_mnt &&
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
         stock_composer_bootstrap_linker && stock_composer_check_time 68; }; then
