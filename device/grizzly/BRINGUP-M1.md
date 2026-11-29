@@ -9943,6 +9943,13 @@ factory image before packaging another fixture. The
 latest backup predates the subsequent stock A boot, so
 another powered trial needs a new verified backup.
 
+A read-only check on restored stock A found the bound
+`pvrsrvkm` device under DRM, with `/dev/dri/renderD128`
+present and no `/dev/pvrsrvkm` character node. The
+fixture's private device setup incorrectly required the
+absent node. Its next version requires the registered
+render node instead; this remains untested on slot B.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
