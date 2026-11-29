@@ -9853,11 +9853,52 @@ independent timer requested the warm return at about
 the exact D1 build, completed boot, enforcing state, and
 the original VBMeta digest.
 
-Trace the stock D1 `gpu_secure` Trusty service and its
-module and startup order before another trial. The latest
+The `-2` is a transport failure before an app connection,
+as established by the offline trace below. The latest
 backup predates this stock A boot, so another powered trial
 needs a fresh verified backup. Mainline frame-start remains
 masked; DSI0 host and PHY TX reads remain disabled.
+
+###### Offline D1 Trusty IPC transport correction
+
+In the matching Trusty IPC source, `tipc_create_channel(NULL,
+...)` returns `-ENOENT` when `default_vdev` is absent.
+`default_vdev` is assigned only when the Trusty IPC virtio
+device receives `GO_ONLINE`; the same path creates
+`/sys/class/trusty_ipc/trusty-ipc-dev0`. Thus the observed
+`-2` precedes any attempt to contact the `gpu_secure`
+app. The later device-link warning and final PVR
+out-of-memory error follow probe cleanup; neither proves
+the app is missing or RAM is exhausted.
+
+The exact D1 `vendor_kernel_boot.img` contains
+`trusty-virtio.ko` (SHA-256
+`4461072b76a2312f5a569cc95652e840291cedd58d10c1cc73684953ca45835e5b099`).
+Stock `modules.load` orders `trusty-core.ko`,
+`trusty-ipc.ko`, then `trusty-virtio.ko`. The failed
+Composer fixture loaded the first two but omitted the
+third. Stock A shows `trusty_virtio` loaded, a bound
+`virtio0` under the Trusty device, and the online IPC
+class device.
+
+The next Composer inventory adds the factory
+`trusty-virtio.ko` after the base IPC module and waits a
+bounded five seconds for that online class device before
+loading `pvrsrvkm.ko`. It logs a distinct `trusty-ipc`
+failure if the transport does not come online. This
+change adds no host or PHY TX read, UFS write, or display
+commit. The packaged runtime matches the checked source;
+the manifest loads `trusty-virtio.ko` before the display
+modules, and the exact D1 module hash above was checked
+against `vendor_kernel_boot.img`. The five image hashes,
+AVB descriptors, slot fit and loader closure passed
+offline. The four images other than `init_boot.img` match
+the hardware-tested GPU-clock bundle byte for byte. The
+new `init_boot.img` SHA-256 is
+`794a250a1abd2b8939389e1b53903fb1d03304559ec2e01b279f262ddd603e3b`.
+It has not booted on the Pixel. Another attended trial
+needs a fresh verified NV backup after stock A boot and
+the usual timed return to stock A.
 
 ###### Attended stock D1 BE trace
 
