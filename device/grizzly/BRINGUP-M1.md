@@ -9716,6 +9716,65 @@ what the hardware sequencer does after the request.
 Keep BE pending and isolation reads, DSI0 host reads
 and PHY TX reads disabled, with frame-start masked.
 
+###### Offline D1 LPCM instruction-memory readback audit
+
+Exact D1 CPM selects the DPU LPCM operations table
+at text `0x62ecc`. Slots `+0x18` and `+0x1c` resolve
+to `0x1942c` and `0x19554`. Both start from the
+per-PSM control block computed from the hardware
+descriptor. They read a single word at `+0x8` for
+state and `+0xc` for sequencer debug. The debug
+word holds PC and return-pointer fields. No traced
+access converts either field into a CPU-readable
+instruction address.
+
+The `LpbToDumpPsm` fault path at `0x5dbe` calls
+`0x8124`, which loops over the controller's PSM count
+and reads those two words per PSM. The timeout dump
+at `0x85f8` does the same and additionally collects
+PFSM status and debug words. The loops index PSMs.
+They emit diagnostic values through the trace logger
+and do not walk instruction memory.
+
+The neighboring helper at `0x19470` is a state
+enable control. It bounds the target state using
+the PSM descriptor, writes the supplied enable value
+to a state-indexed word, and checks that value by
+reading back the same word. The assertion at
+`0x194d4` resolves to `reg_val == enable`. This
+helper does not fetch micro-operations or resolve
+the entry point for source state 4 and target 3.
+
+The stock LPCM mailbox handler at `0x3968c` supplies
+operating-level and power-state control, clock and
+reset operations, and a software operating-level
+getter. Its dispatch has no instruction-memory
+read or transition-program export. The stock
+power dashboard publishes software telemetry from
+a fixed CPM section. The GDMC register-dump
+selector exports CPM CPU exception context. The
+saved DPU crash monitor and scandump metadata give
+no qualified instruction-memory sample.
+
+ABL's ramdump file-staging handler at `0x90094`
+looks up a registered region by name through
+`0x912f8` and stages the region's existing address
+and length. The handler accepts no source MMIO
+address. The saved stock bugreport includes the
+bootloader text log and CPM mailbox trace. Its board
+archive has no DPU instruction image or scan binary.
+BL31's PMU register service checks its address range
+before its allowlists. The range excludes both aliases
+of the known DPU LPCM register window.
+
+The instruction aperture and the entry for BE PSM1
+`4 → 3` remain unmapped in the saved artifacts. No
+supported read-only stock path to dump the program
+was identified. Its effect on `0x0f680248` remains
+unknown. Keep the frame-start IRQ masked and leave
+BE pending and isolation, DSI0 host, and PHY TX
+reads disabled.
+
 ###### Offline D1 BE IRQ bank readiness readbacks
 
 The exact D1 CPM selector 4 record at file offset
