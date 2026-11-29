@@ -223,6 +223,51 @@ stock_composer_apex() (
     stock_inventory_log "Composer APEX ready id=$id loop=$loop minor=$minor ro=1"
 )
 
+# The stock dynamic linker runs before init's early-init actions. Give it the
+# same labeled, read-only APEX and linkerconfig views that early-init later
+# restores after stock init overmounts /apex and /linkerconfig with tmpfs.
+stock_composer_bind_view() (
+    source=$1
+    target=$2
+    [ -d "$source" ] && [ ! -L "$source" ] &&
+        [ -d "$target" ] && [ ! -L "$target" ] &&
+        [ -z "$("$bb" ls -A "$target")" ] &&
+        "$bb" mount --bind "$source" "$target" &&
+        [ "$("$bb" stat -c '%d:%i' "$source")" = \
+          "$("$bb" stat -c '%d:%i' "$target")" ] || return 1
+    # The binding must retain its EROFS read-only superblock and must be the
+    # only mount at this destination before stock init takes over.
+    # shellcheck disable=SC2016
+    "$bb" awk -v target="$target" '$5 == target {
+        count++; if ($6 !~ /^ro(,|$)/) bad++;
+        for (i=7; i<=NF; i++) if ($i == "-") {
+            if ($(i+1) == "erofs") erofs++;
+            break;
+        }
+    } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo
+)
+
+stock_composer_linker_views() {
+    stock_composer_bind_view \
+        "$composer_root/system/etc/grizzly-composer/apex-root" \
+        "$composer_root/apex" &&
+        stock_composer_bind_view \
+            "$composer_root/mnt/grizzly-composer/apex/com.android.runtime" \
+            "$composer_root/apex/com.android.runtime" &&
+        stock_composer_bind_view \
+            "$composer_root/mnt/grizzly-composer/apex/com.android.i18n" \
+            "$composer_root/apex/com.android.i18n" &&
+        stock_composer_bind_view \
+            "$composer_root/system/etc/grizzly-composer/linkerconfig-root" \
+            "$composer_root/linkerconfig" &&
+        [ -f "$composer_root/apex/com.android.runtime/lib64/bionic/libc.so" ] &&
+        [ -f "$composer_root/linkerconfig/ld.config.txt" ] &&
+        [ "$("$bb" sha256sum < "$composer_root/linkerconfig/ld.config.txt")" = \
+          "$("$bb" sha256sum < "$composer_root/system/etc/grizzly-composer/ld.config.txt")" ] ||
+        return 1
+    stock_inventory_log 'Composer read-only APEX and linkerconfig views ready before stock init'
+}
+
 # Stock init relabels its own ELF after loading policy, then re-executes it.
 # Its PT_INTERP is the bootstrap linker. The RAM copy has a rootfs label,
 # which kernel-domain init cannot execute once SELinux becomes enforcing.
@@ -377,7 +422,8 @@ stock_composer_run() {
     if ! { stock_composer_payload && stock_composer_partitions && stock_composer_mnt &&
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
-        stock_composer_bootstrap_linker && stock_composer_check_time 68; }; then
+        stock_composer_linker_views && stock_composer_bootstrap_linker &&
+        stock_composer_check_time 68; }; then
         stock_composer_fail ram-root
         return 1
     fi
