@@ -10468,6 +10468,39 @@ at 80 seconds. No modeset, ISR pending read or matching CRTC fence was
 verified. The subcontext executable path needs an offline fix before another
 trial; a new trial needs separate approval and a fresh NV backup.
 
+###### Offline v13 init-exec diagnostic
+
+The v12 tail does not identify the executable name passed to `execv` or
+the first failing return. Stock Android init resolves its own executable
+through `/proc/self/exe` when it starts the `vendor_init` subcontext.
+The init ELF also names `/system/bin/bootstrap/linker64` as its loader.
+An isolated mount-namespace and `chroot` reproduction did not reproduce
+the D1 failure, so changing either path without a live trace would be
+speculative.
+
+The exact D1 kernel lacks the syscall trace-event group. In an offline
+QEMU boot of that kernel, a dynamic `do_execveat_common` entry probe
+recorded `filename="/missing-init"`, and its signed return probe
+recorded `result=-2`. The opt-in v13 Composer fixture arms these two
+probes before stock init starts, retains the first failed init path and
+return, and rejects a trace with missing or overwritten records. It
+exports at 42 seconds. Its independent and fallback warm-return timers
+are 50 seconds to reduce the chance that rapid init retries overwrite
+the first failure in the 2 MiB ramoops console. The normal Composer
+fixture retains its 90-second timer. This diagnostic does not add
+display MMIO reads, unmask frame-start, or read DSI0 host or PHY TX.
+
+This is an offline candidate only. The probe was verified in the D1
+kernel under QEMU and its parser passed replay and trace-loss checks;
+the v13 bundle has not booted on the Pixel. The final five-image bundle
+passed SHA-256, signed `init_boot` AVB, full saved slot-size and ramdisk
+roundtrip checks. Its `boot`, `vendor_boot`, `vendor_kernel_boot` and
+`dtbo` images are byte-identical to the tested v12 bundle; only
+`init_boot` changed. The v13 `init_boot.img` SHA-256 is
+`ec2400b844b238e776899de3471a34d641538f6cd48d24d478ebe87e42b15f14`.
+A hardware trial requires a fresh nine-partition NV backup, separate
+approval, live preflight, image readback and a return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
