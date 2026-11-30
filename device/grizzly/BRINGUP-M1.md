@@ -10769,6 +10769,19 @@ candidate, not a hardware result. Any v16 boot needs fresh independent NV
 backup verification after the latest stock A boot, live preflight, full
 `vendor_boot_b` readback, owner approval and the stock A return.
 
+An attended v16 attempt on 2026-11-30 stopped at the backup gate. Stock A,
+VBMeta and the D1 Fastboot preflight passed, and the unchanged guarded
+rescue images passed full `vendor_boot_b` readback. After its one B boot,
+the rescue never exposed the USB reader, including after a cable reconnect
+and a second bounded host discovery window. The owner returned the phone
+manually to Fastboot; A was selected and exact stock D1 booted with
+enforcing SELinux and the same VBMeta digest. No new NV backup was taken,
+and the v16 image was neither staged nor booted. The stock pstore path had
+no `console-ramoops-0`, and `SYSTEM_LAST_KMSG` exposed no entry for this
+failed rescue, so the reason it missed USB remains unknown. Another attempt
+requires a fresh approval and another guarded rescue; the v15 backup is
+older than this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
