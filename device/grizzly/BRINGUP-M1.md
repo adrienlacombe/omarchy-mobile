@@ -11095,11 +11095,43 @@ other four images match v19 byte for byte. CPIO and LZ4 roundtrips, the
 and an offline size and slot preflight against the saved v19 Fastboot
 variables passed. The local `init_boot.img` SHA-256 is
 `110a92fdd2a01824f8b7f24ed2994c0faa7476e16ee818e6d0739704512120f1`.
-This fixture has **not** booted. A live trial still needs separate owner
-approval, a new independently verified nine-partition NV backup after the
-latest stock A boot, live slot and capacity checks, full vendor boot
-readback, the verified Composer sender armed with `--wait 50`, and the
-120-second return to stock A.
+The attended trial and its result are recorded below.
+
+###### Attended v20 PID 1 root path diagnostic
+
+On 2026-11-30 the owner approved one v20 trial. Exact D1 stock A booted
+before the trial. The rescue then saved all nine NV partitions privately and
+passed phone-side and independent Mac verification: 3,392,151,552 bytes,
+matching SHA-256 digests, and read-only, unmounted source partitions. Stock
+Android did not boot between that backup and v20. All five checked images
+were staged on B while A remained selected; the full 64 MiB `vendor_boot_b`
+readback matched. The verified USB ACM sender transferred all 127,569,766
+bytes of the Composer payload.
+
+The retained v20 console reports an intact trace with 36,130 records and
+64 init exec attempts. The complete PID 1 FD scan inspected 18 entries:
+two mount namespace FDs, both matching PID 1's current namespace, 16 other
+FDs, zero errors, and no alternate namespace. The guarded child joined that
+namespace and chrooted to PID 1's root. Its read-only checks found
+`/system/bin/init` and `/grizzly-composer-root/system/bin/init` at the same
+device/inode (`1808:78`); the bootstrap and runtime linker paths also
+resolved to the same device/inode (`1792:119424`).
+`/system/bin/recovery` returned `ENOENT`. The captured init subcontext
+still repeatedly logged `Could not execv subcontext init: No such file or
+directory`. Thus missing init or linker paths in PID 1's observed root do
+not explain the failure. The stat checks do not establish the child
+subcontext's root at exec time or prove that an ELF interpreter can be
+opened there. The trace's first retained failed exec was
+`/apex/com.android.runtime/bin/crash_dump64`, so it does not by itself
+identify the first subcontext failure.
+
+The fixture requested its warm return at 120 seconds. Fastboot confirmed A
+selected; stock D1 A then booted with `sys.boot_completed=1`, enforcing
+stock boot path, and the original VBMeta digest
+`291428847dd4ceb93428928f14712738b2994281f10c212501ca42ab2fbcbd8b`.
+The raw console, USB observation, and backup remain private on the Mac.
+Another powered trial needs separate approval and a fresh verified NV
+backup after this stock A boot.
 
 ###### Attended stock D1 BE trace
 
