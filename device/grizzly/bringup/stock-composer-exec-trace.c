@@ -29,15 +29,29 @@
 #define PID1_CURRENT_ONLY (-2)
 #define EXPORT_DEADLINE 42
 #define LATE_USB_EXPORT_DEADLINE 114
-#define MAX_LINES 65536
+#define MAX_LINES 131072
 #define MAX_ATTEMPTS 64
+#define MAX_TARGET_ATTEMPTS 64
 
 struct attempt {
     int tid;
     char path[192];
     long result;
     bool returned;
+    char interpreter[192];
+    long interpreter_result;
+    unsigned int interpreter_opens;
+    bool interpreter_pending;
+    bool interpreter_returned;
 };
+
+static bool stock_init_path(const char *path)
+{
+    const char suffix[] = "/system/bin/init";
+    size_t length = strlen(path), suffix_length = sizeof(suffix) - 1;
+    return length >= suffix_length &&
+           !strcmp(path + length - suffix_length, suffix);
+}
 
 static int log_fd = -1;
 
@@ -126,9 +140,10 @@ static bool parse_result(const char *data, long *result)
 static bool capture(FILE *trace)
 {
     struct attempt attempts[MAX_ATTEMPTS] = { 0 };
+    struct attempt target[MAX_TARGET_ATTEMPTS] = { 0 };
     char line[1024], report[320];
     unsigned int present = 0, written = 0, headers = 0, records = 0;
-    int count = 0, failed = -1;
+    int count = 0, failed = -1, target_count = 0, target_failed = -1;
     for (unsigned int i = 0; fgets(line, sizeof(line), trace); i++) {
         int tid;
         char event[40], *data;
@@ -146,23 +161,66 @@ static bool capture(FILE *trace)
         if (!parse_record(line, &tid, event, &data))
             continue;
         if (!strcmp(event, "enter")) {
+            char path[192];
+            if (!parse_path(data, path))
+                goto fail;
             if (count < MAX_ATTEMPTS) {
                 struct attempt *entry = &attempts[count];
-                if (!parse_path(data, entry->path))
-                    goto fail;
+                strcpy(entry->path, path);
                 entry->tid = tid;
                 count++;
             }
+            if (stock_init_path(path) && target_count < MAX_TARGET_ATTEMPTS) {
+                struct attempt *entry = &target[target_count++];
+                strcpy(entry->path, path);
+                entry->tid = tid;
+            }
         } else if (!strcmp(event, "exit")) {
+            long result;
+            if (!parse_result(data, &result))
+                goto fail;
             for (int j = count - 1; j >= 0; j--) {
                 struct attempt *entry = &attempts[j];
                 if (entry->tid != tid || entry->returned)
                     continue;
-                if (!parse_result(data, &entry->result))
-                    goto fail;
+                entry->result = result;
                 entry->returned = true;
                 if (entry->result < 0 && failed < 0)
                     failed = j;
+                break;
+            }
+            for (int j = target_count - 1; j >= 0; j--) {
+                struct attempt *entry = &target[j];
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                entry->result = result;
+                entry->returned = true;
+                if (result < 0 && target_failed < 0)
+                    target_failed = j;
+                break;
+            }
+        } else if (!strcmp(event, "interpreter_enter")) {
+            for (int j = target_count - 1; j >= 0; j--) {
+                struct attempt *entry = &target[j];
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                entry->interpreter_opens++;
+                if (entry->interpreter_opens == 1) {
+                    if (!parse_path(data, entry->interpreter))
+                        goto fail;
+                    entry->interpreter_pending = true;
+                }
+                break;
+            }
+        } else if (!strcmp(event, "interpreter_exit")) {
+            for (int j = target_count - 1; j >= 0; j--) {
+                struct attempt *entry = &target[j];
+                if (entry->tid != tid || entry->returned || !entry->interpreter_pending)
+                    continue;
+                if (!parse_result(data, &entry->interpreter_result))
+                    goto fail;
+                entry->interpreter_pending = false;
+                entry->interpreter_returned = true;
                 break;
             }
         } else {
@@ -175,11 +233,31 @@ static bool capture(FILE *trace)
     trace_log(report);
     if (failed < 0) {
         trace_log("no failed init exec in capture window");
-        return true;
+    } else {
+        snprintf(report, sizeof(report), "first failed init exec tid=%d path=%s ret=%ld",
+                 attempts[failed].tid, attempts[failed].path, attempts[failed].result);
+        trace_log(report);
     }
-    snprintf(report, sizeof(report), "first failed init exec tid=%d path=%s ret=%ld",
-             attempts[failed].tid, attempts[failed].path, attempts[failed].result);
-    trace_log(report);
+    if (target_failed >= 0) {
+        struct attempt *entry = &target[target_failed];
+        snprintf(report, sizeof(report), "first failed stock-init exec tid=%d path=%s ret=%ld",
+                 entry->tid, entry->path, entry->result);
+        trace_log(report);
+        if (entry->interpreter_opens == 1 && entry->interpreter_returned) {
+            if (entry->interpreter_result >= -4095 && entry->interpreter_result < 0)
+                snprintf(report, sizeof(report), "stock-init interpreter open path=%s errno=%ld",
+                         entry->interpreter, entry->interpreter_result);
+            else
+                snprintf(report, sizeof(report), "stock-init interpreter open path=%s result=%s",
+                         entry->interpreter, entry->interpreter_result ? "file" : "null");
+        } else {
+            snprintf(report, sizeof(report), "stock-init interpreter open count=%u complete=%d",
+                     entry->interpreter_opens, entry->interpreter_returned);
+        }
+        trace_log(report);
+    } else {
+        trace_log("no failed stock-init exec in capture window");
+    }
     return true;
 fail:
     return false;

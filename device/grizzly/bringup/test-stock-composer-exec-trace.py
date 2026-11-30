@@ -10,10 +10,12 @@ from tempfile import TemporaryDirectory
 SOURCE = Path(__file__).with_name("stock-composer-exec-trace.c")
 GOOD = """\
 # tracer: nop
-# entries-in-buffer/entries-written: 4/4
+# entries-in-buffer/entries-written: 6/6
 init-1 [000] d.... 30.100: enter: (do_execveat_common+0x0/0x2c4) filename="/system/bin/init"
 init-1 [000] d..1. 30.110: exit: (__arm64_sys_execve+0x40/0x58 <- do_execveat_common) result=0
 init-101 [000] d.... 31.100: enter: (do_execveat_common+0x0/0x2c4) filename="/system/bin/init"
+init-101 [000] d.... 31.101: interpreter_enter: (open_exec+0x0/0x40) filename="/system/bin/bootstrap/linker64"
+init-101 [000] d..1. 31.102: interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-2
 init-101 [000] d..1. 31.110: exit: (__arm64_sys_execve+0x40/0x58 <- do_execveat_common) result=-2
 """
 
@@ -33,12 +35,44 @@ def main():
         good = replay(binary, directory, "good", GOOD)
         assert good.returncode == 0, good.stderr
         assert "first failed init exec tid=101 path=/system/bin/init ret=-2" in good.stdout
+        assert "first failed stock-init exec tid=101 path=/system/bin/init ret=-2" in good.stdout
+        assert "stock-init interpreter open path=/system/bin/bootstrap/linker64 errno=-2" in good.stdout
         assert "argv" not in good.stdout and "envp" not in good.stdout
 
-        lost = replay(binary, directory, "lost", GOOD.replace("4/4", "3/4"))
+        opened = replay(binary, directory, "opened", GOOD.replace(
+            "interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-2",
+            "interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=0xffff800012340000"))
+        assert opened.returncode == 0, opened.stderr
+        assert "stock-init interpreter open path=/system/bin/bootstrap/linker64 result=file" in opened.stdout
+        assert "0xffff800012340000" not in opened.stdout
+
+        no_open = replay(binary, directory, "no-open", GOOD.replace(
+            "# entries-in-buffer/entries-written: 6/6", "# entries-in-buffer/entries-written: 4/4"
+        ).replace(
+            'init-101 [000] d.... 31.101: interpreter_enter: (open_exec+0x0/0x40) filename="/system/bin/bootstrap/linker64"\n', ""
+        ).replace(
+            'init-101 [000] d..1. 31.102: interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-2\n', ""))
+        assert no_open.returncode == 0 and "stock-init interpreter open count=0 complete=0" in no_open.stdout
+
+        # The old 64-attempt summary can fill with service launches before a
+        # later vendor_init failure. Keep the target diagnostic independent.
+        early = "".join(
+            f'init-{200 + i} [000] d.... 31.{i:03d}: enter: (do_execveat_common+0x0/0x2c4) filename="/apex/bin/service"\n'
+            for i in range(64)
+        )
+        late = GOOD.replace("# entries-in-buffer/entries-written: 6/6",
+                            "# entries-in-buffer/entries-written: 70/70").replace(
+                                "init-101 [000] d.... 31.100: enter:",
+                                early + "init-101 [000] d.... 31.100: enter:")
+        later = replay(binary, directory, "later", late)
+        assert later.returncode == 0, later.stderr
+        assert "first failed stock-init exec tid=101 path=/system/bin/init ret=-2" in later.stdout
+        assert "stock-init interpreter open path=/system/bin/bootstrap/linker64 errno=-2" in later.stdout
+
+        lost = replay(binary, directory, "lost", GOOD.replace("6/6", "5/6"))
         assert lost.returncode != 0 and not lost.stdout
         missing = replay(binary, directory, "missing", GOOD.replace(
-            "# entries-in-buffer/entries-written: 4/4\n", ""))
+            "# entries-in-buffer/entries-written: 6/6\n", ""))
         assert missing.returncode != 0 and not missing.stdout
         overflow = replay(binary, directory, "overflow", GOOD + "x" * 1024 + "\n")
         assert overflow.returncode != 0 and not overflow.stdout
