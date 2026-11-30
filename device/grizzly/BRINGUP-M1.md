@@ -10717,6 +10717,33 @@ Do not use `check-stock-usb2.py` for Composer mode. Take another fresh NV
 backup after the stock A boot, get separate trial approval, and keep the
 same 50-second return and stock A checks.
 
+The owner approved one corrected v15 retry the same day. A new rescue again
+copied all nine partitions, and an independent Mac pass matched every hash,
+size and private mode. Live image preflight and the full `vendor_boot_b`
+readback passed. This time `send-stock-composer.py` transferred and the phone
+verified the complete 127,569,766-byte payload. The host saw a verified ACM
+callout; the UDC was `configured` at high speed at the 1-, 3- and 7-second
+samples after bind. The receiver finished at 22.208989 seconds, before
+the later samples were due.
+
+The RAM root, four labeled EROFS partitions, Runtime APEX mounts, linker
+view, GPU clock and Trusty IPC preloads completed. The exec trace armed
+before stock init. Stock init entered enforcing SELinux, completed
+`SetupMountNamespaces` and attempted its first `vendor_init` subcontext.
+At 42.100083 seconds the intact trace reported the first failed exec:
+`/grizzly-composer-root/system/bin/init`, `ret=-2` (`ENOENT`). This path
+names the RAM root from outside the chroot; inside the chroot it does not
+exist. The first failed subcontext was at 31.140304 seconds. The retained
+console shows `logd` and `servicemanager` were the only stock services
+started; `servicemanager` then failed its own exec with permission denied.
+The 50-second timer returned to Fastboot; stock A was selected and exact D1
+Android booted with enforcing SELinux and the original VBMeta digest.
+
+The next offline change should make the traced subcontext path resolve to
+the same read-only `/system/bin/init` inside the RAM chroot, without opening
+UFS writes or additional display registers. Verify the path and labels in
+the packed image before another separately approved, fresh-backup trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
