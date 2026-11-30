@@ -236,52 +236,105 @@ static bool export_trace(void)
 static bool read_ns_name(const char *path, char *name, size_t length)
 {
     ssize_t size = readlink(path, name, length - 1);
-    if (size < 7 || size >= (ssize_t)length - 1)
+    if (size < 0)
         return false;
+    if (size < 7 || size >= (ssize_t)length - 1) {
+        errno = EINVAL;
+        return false;
+    }
     name[size] = '\0';
-    if (strncmp(name, "mnt:[", 5) || name[size - 1] != ']')
+    if (strncmp(name, "mnt:[", 5) || name[size - 1] != ']') {
+        errno = EINVAL;
         return false;
+    }
     for (ssize_t i = 5; i < size - 1; i++)
-        if (!isdigit((unsigned char)name[i]))
+        if (!isdigit((unsigned char)name[i])) {
+            errno = EINVAL;
             return false;
+        }
     return true;
 }
 
 static int find_default_ns(void)
 {
-    char bootstrap[64], candidate[64] = { 0 }, name[64], path[96];
+    char bootstrap[64], inner[64], candidate[64] = { 0 }, name[64], path[96];
+    char report[160];
     struct dirent *entry;
     int selected = -1;
+    unsigned int inspected = 0, namespace_fds = 0, other_fds = 0;
+    unsigned int read_errors = 0, alternates = 0;
     DIR *fds;
 
-    if (!read_ns_name("/proc/1/ns/mnt", bootstrap, sizeof(bootstrap)))
+    if (!read_ns_name("/proc/1/ns/mnt", bootstrap, sizeof(bootstrap))) {
+        snprintf(report, sizeof(report), "default-ns pid1 current unreadable errno=%d", errno);
+        trace_log(report);
         return -1;
+    }
+    if (!read_ns_name(RAM_ROOT "/proc/1/ns/mnt", inner, sizeof(inner))) {
+        snprintf(report, sizeof(report), "default-ns private proc unreadable errno=%d", errno);
+        trace_log(report);
+    } else if (strcmp(bootstrap, inner)) {
+        trace_log("default-ns pid1 current differs across proc views");
+        return -1;
+    }
     fds = opendir("/proc/1/fd");
-    if (!fds)
+    if (!fds) {
+        snprintf(report, sizeof(report), "default-ns pid1 fd directory unavailable errno=%d", errno);
+        trace_log(report);
         return -1;
+    }
     while ((entry = readdir(fds))) {
         const char *digit = entry->d_name;
         if (!*digit)
             continue;
         while (isdigit((unsigned char)*digit))
             digit++;
-        if (*digit || snprintf(path, sizeof(path), "/proc/1/fd/%s", entry->d_name) >=
-                          (int)sizeof(path) ||
-            !read_ns_name(path, name, sizeof(name)) || !strcmp(name, bootstrap))
+        if (*digit)
             continue;
+        if (++inspected > 4096) {
+            trace_log("default-ns pid1 fd scan exceeded bound");
+            if (selected >= 0) close(selected);
+            selected = -1;
+            break;
+        }
+        if (snprintf(path, sizeof(path), "/proc/1/fd/%s", entry->d_name) >=
+            (int)sizeof(path)) {
+            read_errors++;
+            continue;
+        }
+        errno = 0;
+        if (!read_ns_name(path, name, sizeof(name))) {
+            if (errno == EINVAL)
+                other_fds++;
+            else
+                read_errors++;
+            continue;
+        }
+        namespace_fds++;
+        if (!strcmp(name, bootstrap))
+            continue;
+        alternates++;
         if (candidate[0] && strcmp(candidate, name)) {
+            trace_log("default-ns multiple distinct alternate mount namespaces");
             if (selected >= 0) close(selected);
             selected = -1;
             break;
         }
         if (selected < 0) {
             selected = open(path, O_RDONLY | O_CLOEXEC);
-            if (selected < 0)
+            if (selected < 0) {
+                snprintf(report, sizeof(report), "default-ns alternate fd open failed errno=%d", errno);
+                trace_log(report);
                 break;
+            }
             strcpy(candidate, name);
         }
     }
     closedir(fds);
+    snprintf(report, sizeof(report),
+             "default-ns fd scan inspected=%u namespace=%u other=%u errors=%u alternate=%u selected=%d",
+             inspected, namespace_fds, other_fds, read_errors, alternates, selected >= 0);
+    trace_log(report);
     return selected;
 }
 
