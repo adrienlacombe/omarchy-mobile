@@ -10744,6 +10744,31 @@ the same read-only `/system/bin/init` inside the RAM chroot, without opening
 UFS writes or additional display registers. Verify the path and labels in
 the packed image before another separately approved, fresh-backup trial.
 
+###### Offline v16 Composer subcontext-path fixture
+
+Stock init obtains the absolute executable path from `/proc/self/exe` after
+the RAM chroot and uses it for `vendor_init`. The v15 trace proves that path
+still has the outer `/grizzly-composer-root` prefix. v16 creates an alias
+named `/grizzly-composer-root` inside the RAM root pointing to `/` there.
+A separate, bounded runtime invocation enters the same chroot and refuses
+handoff unless that alias and `/system/bin/init` resolve to the same regular
+inode. The helper is called after the four read-only EROFS partitions and
+NV guard are checked and before stock init starts. It does not change UFS
+mounts, display MMIO, the USB receiver or the 50-second return.
+
+The C runtime compiled as a static ARM64 executable with warnings treated
+as errors. An isolated Linux container reproduced the chroot lookup and
+passed the same-inode check. The v16 five-image bundle was repacked from
+the verified v15 bundle: only the Composer runtime shell and binary changed
+in the appended CPIO; the other four images are byte-identical to v15.
+The new `init_boot.img` SHA-256 is
+`5d8fc879f15c1387e109a27b3c653c8a45e7e3878d66d4102b7ef4033020a4e6`.
+The archive roundtrip, signed init_boot ramdisk roundtrip, AVB RSA-4096
+verification and saved D1 slot-size checks passed. This is an offline
+candidate, not a hardware result. Any v16 boot needs fresh independent NV
+backup verification after the latest stock A boot, live preflight, full
+`vendor_boot_b` readback, owner approval and the stock A return.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

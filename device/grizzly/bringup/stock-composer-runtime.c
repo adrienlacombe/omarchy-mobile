@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #define ROOT "/grizzly-composer-root"
+#define SUBCONTEXT_ALIAS ROOT "/grizzly-composer-root"
 #define TIMER "/grizzly-composer/.timer-armed"
 #define EXEC_MARKER "/grizzly-inventory/ram-composer-exec-trace"
 
@@ -126,6 +127,28 @@ static int boot_android(void)
 		pause();
 }
 
+/* /proc/self/exe reports the init ELF's pre-chroot absolute path. Stock init
+ * reuses that path for vendor_init, so give it an alias inside the RAM root.
+ * This process alone enters the chroot to verify both names are one inode. */
+static int prepare_subcontext_path(void)
+{
+	struct stat before, after;
+	char target[2];
+	int length;
+
+	if (lstat(SUBCONTEXT_ALIAS, &before) == 0 || errno != ENOENT ||
+	    symlink("/", SUBCONTEXT_ALIAS) < 0)
+		return 1;
+	length = readlink(SUBCONTEXT_ALIAS, target, sizeof(target));
+	if (length != 1 || target[0] != '/' ||
+	    chroot(ROOT) < 0 || chdir("/") < 0 ||
+	    stat("/system/bin/init", &before) < 0 ||
+	    stat("/grizzly-composer-root/system/bin/init", &after) < 0)
+		return 1;
+	return !S_ISREG(before.st_mode) || before.st_dev != after.st_dev ||
+	       before.st_ino != after.st_ino;
+}
+
 int main(int argc, char **argv)
 {
 	if (argc != 2)
@@ -136,5 +159,7 @@ int main(int argc, char **argv)
 		return add_binders();
 	if (!strcmp(argv[1], "android"))
 		return boot_android();
+	if (!strcmp(argv[1], "subcontext-path"))
+		return prepare_subcontext_path();
 	return 2;
 }
