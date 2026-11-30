@@ -9674,6 +9674,8 @@ The packer had included both `usb2-test` and
 combination before loading UFS or starting the guard.
 The Composer boot received no payload, armed no display
 trace and recorded no pending sample or modeset.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the fixture refused before stock init.
 
 Fastboot returned 103 seconds after the slot B boot
 request. The retained kernel log confirms the timer
@@ -9717,6 +9719,8 @@ fence from this trial. The independent timer requested the
 warm return at 90.004792 s; Fastboot returned with A
 selected. Stock D1 booted on A with enforcing verity and
 the original VBMeta digest.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; PID 1 refused the RAM root before stock init.
 
 The D1 kernel command line sets `loop.max_part=7`.
 The fixture had created loop device nodes with minor equal
@@ -9775,6 +9779,8 @@ independent timer requested a warm restart at
 90.002575 s. After Fastboot returned, the Mac selected
 stock A and verified the exact D1 build, completed boot,
 enforcing verity, and the original VBMeta digest.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the GPU clock failure preceded stock init.
 
 The provider and the revised handoff gates are described
 below.
@@ -9852,6 +9858,8 @@ independent timer requested the warm return at about
 90 s. The Mac then selected and booted stock A and verified
 the exact D1 build, completed boot, enforcing state, and
 the original VBMeta digest.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the private-device guard stopped before stock init.
 
 The `-2` is a transport failure before an app connection,
 as established by the offline trace below. The latest
@@ -9939,6 +9947,8 @@ retained. The 90-second timer requested a warm return.
 The Mac then booted stock A and verified the exact D1
 build, completed boot, enforcing state, and original
 VBMeta digest.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the shader failure stopped before stock init.
 
 The latest backup predates the subsequent stock A boot,
 so another powered trial needs a new verified backup.
@@ -10023,6 +10033,8 @@ heap. The independent timer requested the warm return at
 90.004874 s. Fastboot returned, stock A was reselected,
 and Android completed the exact D1 build with the original
 VBMeta digest and enforcing SELinux.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the missing DMA heap stopped before stock init.
 
 ###### Offline D1 DMA heap correction
 
@@ -10076,6 +10088,8 @@ timer requested a warm return at 90.004956 s. Fastboot
 returned, stock A was selected, and Android completed
 the exact D1 build with its original VBMeta digest and
 enforcing SELinux.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the BE IRQ guard stopped before stock init.
 
 ###### Offline output-0 frame-start IRQ guard correction
 
@@ -10130,6 +10144,8 @@ the corrected frame-start IRQ selector or resolve its behavior.
 An earlier stock PHY-reset fixture also stopped at UFS link
 startup before display tracing; this trial does not establish
 that the IRQ guard change caused the UFS timeout.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the incomplete UFS inventory stopped before stock init.
 
 The independent timer requested the warm return at 90.005123 s.
 Fastboot returned, stock A was selected, and Android completed the
@@ -10166,6 +10182,8 @@ factory file contexts label `/system/bin/init` as `init_exec`.
 `InitFatalReboot` selected the bootloader at 32.415073 s, before a
 Composer modeset, existing ISR pending read or matching CRTC fence.
 The independent 90-second timer was still armed but did not fire.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record: the linker execution denial preceded the restricted init actions.
 
 Fastboot returned 75 seconds after the boot request. Stock A was
 selected and Android completed the exact D1 build with its original
@@ -10248,6 +10266,13 @@ images contain the measured 508 regular files and five symlinks under those
 partitions; the remaining root-level linker configuration and ODM link need
 to be recreated by the RAM setup.
 
+The repacker also has `--offline-tools`: Docker may neither pull an image
+nor use a network, and the run fails unless `/usr/bin/mkfs.erofs` and
+`/usr/bin/fsck.erofs` are already installed. It checks the pinned mkfs
+SHA-256 before creating an image. The current local build image lacks
+those tools, and the offline mode refused it as expected. The existing
+install-on-demand mode remains available pending the maintainer's choice.
+
 The exact D1 kernel in QEMU mounted all four zstd-compressed EROFS images
 read-only from loop devices and loaded D1's enforcing policy. Stock init
 reached second stage, completed `SetupMountNamespaces` and `SetupCgroups`,
@@ -10321,6 +10346,8 @@ failure. The 90-second timed return did not fire. Fastboot appeared about
 80 seconds after the boot request, A was selected, and the exact stock D1
 Android build completed boot. The display collector did not export an ISR
 pending read, CRTC fence or modeset.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; PID 1 exited before stock init could run an action.
 
 The next diagnostic sends the stock dynamic linker's standard error to
 `/dev/kmsg` before PID 1 execs stock init. The observed exit is consistent
@@ -10360,6 +10387,8 @@ pre-main linker hypothesis. The failure is in the restricted root's
 runtime-library lookup, before stock init can open SELinux policy. It does
 not show that Composer or frame-start capture failed. The display collector
 did not export an ISR pending read, CRTC fence or modeset on this boot.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; the linker failed before stock init's first action.
 The next image must correct the stock linker namespace or its runtime APEX
 library path and pass an offline check before another attended boot. That
 boot needs a new fresh NV backup after the stock A boot and separate approval.
@@ -10418,6 +10447,8 @@ boot request, stock A was selected, and the exact D1 Android build
 completed boot. The root remount failure was traced offline below. Another
 hardware trial needs a fresh backup after this stock A boot and separate
 approval.
+The complete ramoops has no `init: starting service` or `storageproxyd`
+record; namespace setup failed before `late-init`.
 
 The remount flag `0x104000` is `MS_SHARED | MS_REC`. Android 16 init applies
 it to `/` at the start of `SetupMountNamespaces`. The Malibu kernel's
@@ -10467,6 +10498,9 @@ collector reported `capture failed enforcing-context, trace or loss check`
 at 80 seconds. No modeset, ISR pending read or matching CRTC fence was
 verified. The subcontext executable path needs an offline fix before another
 trial; a new trial needs separate approval and a fresh NV backup.
+The retained ramoops tail has no service-start or `storageproxyd` record,
+but the console wrapped, so this boot alone does not prove the full
+service-start history.
 
 ###### Offline v13 init-exec diagnostic
 
@@ -10522,6 +10556,10 @@ subcontext's `execv` failed with `No such file or directory` at
 `SELinux enforcing check failed` at 42.006 s, so it did not export the
 probe's path and return. No Composer modeset, ISR pending read or CRTC
 fence was verified.
+The complete ramoops records only `init: starting service 'logd'...` at
+31.612693 s and `init: starting service 'servicemanager'...` at
+31.624284 s. Both are in the fixture's six-service `init.rc`; it has
+no other service-start or `storageproxyd` record.
 
 The collector still had the pre-`chroot` root, while the fixture mounted
 `selinuxfs` at `/grizzly-composer-root/sys/fs/selinux` before the stock
@@ -10558,6 +10596,8 @@ selected and exact D1 stock Android completed boot with enforcing SELinux
 and its original VBMeta digest. The trial did not reach the RAM root,
 stock init, or the corrected trace collector. It therefore says nothing
 new about the `vendor_init` exec path or the collector correction.
+The complete ramoops has no stock init service-start or `storageproxyd`
+record; the Composer payload never reached the phone.
 
 The host sender now accepts `--observe PRIVATE.jsonl` to record read-only
 USB fixture enumeration changes while waiting for the verified ACM port.
@@ -10585,6 +10625,8 @@ the warm return at 50.006127 s; Fastboot came back, A was selected, and
 exact D1 stock Android completed boot with enforcing SELinux and the
 original VBMeta digest. This retry still does not exercise the v14
 collector or identify the failed `vendor_init` exec path.
+The complete ramoops has no stock init service-start or `storageproxyd`
+record; no Composer payload was transferred.
 
 The saved macOS unified USB messages for this boot record the stock Pixel
 being removed when v14 started, with no subsequent fixture attach message
