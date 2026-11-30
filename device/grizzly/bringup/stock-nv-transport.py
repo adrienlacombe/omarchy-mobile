@@ -350,15 +350,23 @@ def drain_serial(fd):
             raise TransportError("unexpected data while recovering serial framing")
 
 
-def serve(name, requested, wait):
+def serve(name, requested, wait, observe=None):
     checker = runpy.run_path(str(Path(__file__).resolve().with_name("check-stock-usb2.py")))
     if requested and not checker["PORT_PATTERN"].fullmatch(requested):
         raise TransportError("--port must be a descriptor-verified usbmodem path")
-    with socket_directory(name) as endpoint, ExitStack() as serial:
+    if observe is not None:
+        observe = Path(observe)
+        if not observe.is_absolute() or observe.parent.resolve(strict=True) != observe.parent:
+            raise TransportError("observation path must be absolute with a canonical parent")
+        parent = observe.parent.stat()
+        if parent.st_uid != os.geteuid() or stat.S_IMODE(parent.st_mode) != 0o700:
+            raise TransportError("observation parent must be owned by this user with mode 0700")
+    with socket_directory(name) as endpoint, ExitStack() as files, ExitStack() as serial:
         if os.path.lexists(endpoint):
             raise TransportError("local endpoint already exists")
+        observation = files.enter_context(checker["open_observation"](observe)) if observe else None
         def connect(timeout):
-            port = checker["wait_for_port"](requested, timeout)
+            port = checker["wait_for_port"](requested, timeout, observation)
             fd = serial.enter_context(open_serial(port, checker["configure_tty"]))
             drain_serial(fd)
             request = parse_request(b"NV1 PROBE\n")
@@ -484,6 +492,7 @@ def main():
     boot.add_argument("socket")
     boot.add_argument("--port")
     boot.add_argument("--wait", type=discovery_timeout, default=100)
+    boot.add_argument("--observe", metavar="PRIVATE_JSONL", help="record bounded macOS USB discovery changes in a new private file")
     commands.add_parser("probe")
     chunk = commands.add_parser("read")
     chunk.add_argument("label")
@@ -498,7 +507,7 @@ def main():
         parser.error("this transport requires macOS")
     try:
         if args.command == "serve":
-            serve(args.socket, args.port, args.wait)
+            serve(args.socket, args.port, args.wait, args.observe)
             return
         path = os.environ.get("GRIZZLY_NV_SOCKET")
         if not path:

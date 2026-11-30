@@ -10889,7 +10889,9 @@ no `console-ramoops-0`, and `SYSTEM_LAST_KMSG` retained the same 145 prior
 entries without a new rescue record, so the reason the reader missed USB is
 unknown. A further attempt needs another approval and a fresh verified
 backup after this stock A boot; the backup from the first v17 attempt is
-older than it.
+older than it. Start the host bridge with `--observe` on the next rescue
+attempt to distinguish partial macOS enumeration from no matching USB
+candidate; the host record alone cannot identify an early phone failure.
 
 ###### Attended stock D1 BE trace
 
@@ -14695,13 +14697,22 @@ connection fails.
 
 Start the macOS bridge before booting slot B. The generated
 `host-tools/` directory contains the Grizzly bridge and USB checker.
-Set `bundle` to that directory.
+Set `bundle` to that directory and `private_trial_dir` to an existing
+mode-0700 directory outside the checkout. Use a new observation filename
+for each boot.
 
 ```sh
 bridge_dir=$(mktemp -d /private/tmp/grizzly-nv.XXXXXXXX)
 export GRIZZLY_NV_SOCKET="$bridge_dir/bridge.sock"
-"$bundle/tools/stock-nv-transport.py" serve "$GRIZZLY_NV_SOCKET" --wait 100
+"$bundle/tools/stock-nv-transport.py" serve "$GRIZZLY_NV_SOCKET" --wait 100 \
+    --observe "$private_trial_dir/rescue-usb.jsonl"
 ```
+
+The observation file is created mode 0600 before USB discovery and records
+bounded macOS USB candidate counts, descriptor fields and ACM services,
+without raw product or serial strings. It remains available if discovery
+times out. A missing matching candidate limits the failure to what macOS
+exposed during that window; it does not identify a phone-side cause.
 
 In a separate shell with the same socket path, wait for
 `Grizzly NV reader ready` before starting the copy. Use an
