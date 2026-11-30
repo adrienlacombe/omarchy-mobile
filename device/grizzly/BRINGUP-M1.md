@@ -10876,6 +10876,21 @@ private on the Mac. A retry of the same checked v17 bundle needs separate
 owner approval and a new independently verified backup after this stock A
 boot. Do not change the alias or mount layout based on this UFS failure.
 
+The owner approved one retry of the unchanged v17 bundle the same day, with
+a new backup rescue first. Stock A and both D1 bootloader slots passed
+preflight. The five rescue images passed staging and full `vendor_boot_b`
+readback while A stayed selected. After the single rescue boot, the guarded
+NV USB reader never appeared within its discovery window, including after
+one USB-C reconnect. The screen was black. The owner used Power and Volume
+Down to reach Fastboot, A was selected, and exact stock D1 booted with
+enforcing SELinux and unchanged VBMeta digest. No new backup was created;
+the v17 image was neither staged nor booted in this retry. Stock A exposed
+no `console-ramoops-0`, and `SYSTEM_LAST_KMSG` retained the same 145 prior
+entries without a new rescue record, so the reason the reader missed USB is
+unknown. A further attempt needs another approval and a fresh verified
+backup after this stock A boot; the backup from the first v17 attempt is
+older than it.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
