@@ -157,12 +157,16 @@ def stage_labeled_parents(root):
     target.chmod(0o644)
 
 
-def build_images(work, image):
-    commands = [
+def build_images(work, image, offline_tools=False):
+    commands = ([
+        "test -x /usr/bin/mkfs.erofs",
+        "test -x /usr/bin/fsck.erofs",
+    ] if offline_tools else [
         "if ! command -v mkfs.erofs >/dev/null; then",
         "  apt-get update -qq",
         "  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq erofs-utils >/dev/null",
         "fi",
+    ]) + [
         f'test "$(sha256sum /usr/bin/mkfs.erofs | cut -d " " -f1)" = "{MKFS_SHA256}"',
     ]
     for part in PARTS:
@@ -175,7 +179,10 @@ def build_images(work, image):
             f">/work/images/{part}.mkfs.log 2>&1",
             f"fsck.erofs --extract /work/images/{part}.erofs",
         ))
-    subprocess.run(["docker", "run", "--rm", "-v", f"{work}:/work", image,
+    docker = ["docker", "run", "--rm"]
+    if offline_tools:
+        docker.extend(("--pull=never", "--network=none"))
+    subprocess.run([*docker, "-v", f"{work}:/work", image,
                     "sh", "-ec", "\n".join(commands)], check=True)
     for part, expected in IMAGE_HASHES.items():
         path = work / "images" / f"{part}.erofs"
@@ -219,6 +226,8 @@ def main():
     cli.add_argument("output", type=Path, help="private four-image EROFS tar.zst")
     cli.add_argument("--docker-image", default="grizzly-d1-kbuild:local",
                      help="Debian arm64 image providing exact erofs-utils 1.8.6")
+    cli.add_argument("--offline-tools", action="store_true",
+                     help="require local Docker image and pinned preinstalled EROFS tools; disable network and pulls")
     args = cli.parse_args()
     try:
         archive = args.composer_tar_zst.resolve(strict=True)
@@ -237,7 +246,7 @@ def main():
             extract_pinned_input(archive, root)
             stage_labeled_parents(root)
             make_contexts(root, work / "combined_file_contexts")
-            build_images(work, args.docker_image)
+            build_images(work, args.docker_image, args.offline_tools)
             pack_images(work / "images", output)
         print(f"{output}: {OUTPUT_SIZE} bytes sha256={OUTPUT_SHA256}")
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
