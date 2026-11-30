@@ -11159,10 +11159,57 @@ switches to its default mount namespace before calling `GetExecutablePath()`
 and `execv()`. The latter obtains the path from `/proc/self/exe` in
 [`libbase`](https://android.googlesource.com/platform/system/libbase/+/refs/heads/android16-qpr1-release/file.cpp).
 The exact string and executable/interpreter open results in the failing
-child remain unmeasured. An offline follow-up should first read the stock
-init ELF interpreter and compare it with the RAM image and the candidate
-paths. A guarded live probe, if still needed, should measure the child at
-`execv` without executing a second init or changing mount or device state.
+child remain unmeasured. The exact D1 init ELF interpreter was already
+identified in the v16 analysis above as
+`/system/bin/bootstrap/linker64`; repeating that extraction is unnecessary.
+A guarded probe must measure the child at `execv` without executing a second
+init or changing mount or device state.
+
+###### Offline v21 stock init interpreter-open fixture
+
+Read-only ADB on stock D1 A reconfirmed `grizzly`,
+`CP4A.261105.040.D1`, slot A and `sys.boot_completed=1` after v20.
+The stock ADB shell could not read PID 1's root, executable or mount
+namespace, so it cannot establish the child's root at the failed `execv`.
+The pinned 123,929,245-byte `composer-egl.tar.zst` has SHA-256
+`2a1ee3e0ed9d76192ad84d59457c53c55513eaa50beaa1c4619bd739c569d090`.
+Its exact `system/bin/init` has SHA-256
+`454d8301d12cba4252860facfdd1d44d230bbc2daad2f6107c5a1c27c440beb4`
+and names `/system/bin/bootstrap/linker64` in `PT_INTERP`. The pinned
+bootstrap linker has SHA-256
+`18b5e2a6b6eb0cdb63cf95e446529469efc726266054b1e0fb77961906e79930`;
+the runtime deliberately binds the exact D1 Runtime APEX linker over it
+before stock init takes over. These offline checks confirm the executable's
+interpreter name but cannot prove the failed child's interpreter open.
+
+The D1 stock kernel Image identifies itself as
+`6.12.81-android16-6-gf5369e7496cb-ab16467452-4k` and contains the
+`open_exec`, `load_elf_binary` and `do_execveat_common` symbol names. Android
+common 6.12's
+[`binfmt_elf.c`](https://android.googlesource.com/kernel/common/+/refs/tags/android16-6.12-2025-06_r38/fs/binfmt_elf.c)
+opens the `PT_INTERP` path through
+[`open_exec`](https://android.googlesource.com/kernel/common/+/refs/tags/android16-6.12-2025-06_r17/fs/exec.c).
+This suggests a narrower way to distinguish a missing interpreter from a
+main executable open failure; symbol strings alone do not guarantee that
+the stock kernel will allow the probe.
+
+The v21 fixture adds `open_exec` entry and return probes to the already
+guarded init exec trace. It correlates the first failed stock init exec with
+the interpreter path and classifies the return as an errno or opened file,
+without logging a kernel pointer or process arguments. It checks both
+symbols uniquely in `/proc/kallsyms` and refuses stock init handoff if
+probe registration fails. The existing NV guard, bounded trace export,
+120-second timed return, read-only UFS policy and stock A recovery remain
+in place. Trace replay covered interpreter `ENOENT`, a successful file
+return, absence of an interpreter open, a target exec after the first 64
+other exec attempts, and capture loss. Shellcheck and ARM64 static
+compilation passed. The private repack changed only the trace shell and
+collector in the inventory CPIO; `boot`, `vendor_boot`,
+`vendor_kernel_boot` and `dtbo` remain byte identical to v20. The new
+8 MiB `init_boot` passed SHA256_RSA4096 AVB verification and has SHA-256
+`c3431476d4080c41e5be6199cf8774d4d5058a815250aa7118df1eac5d1afdfd`.
+No v21 hardware boot has run. A new trial requires separate owner approval
+and a fresh nine-partition backup after the latest stock A boot.
 
 ###### Attended stock D1 BE trace
 
