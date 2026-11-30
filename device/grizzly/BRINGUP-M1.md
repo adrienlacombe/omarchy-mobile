@@ -10996,6 +10996,39 @@ identify PID 1's default mount namespace fd, then build a narrowly scoped
 passive path check. Another trial requires separate owner approval and a
 fresh verified NV backup after this stock A boot.
 
+###### Offline v19 default-namespace FD diagnostic
+
+The v18 collector found no unique default mount namespace FD, so it did not
+enter a namespace or check the `vendor_init` alias. In Android 16 init,
+[`SetupMountNamespaces`](https://android.googlesource.com/platform/system/core/+/android16-release/init/mount_namespace.cpp)
+retains FDs for both bootstrap and default namespaces and returns PID 1 to
+bootstrap; the [subcontext child](https://android.googlesource.com/platform/system/core/+/android16-release/init/subcontext.cpp)
+switches to default before resolving and executing its binary. That makes
+PID 1's FD table the right place to inspect, but does not establish why the
+v18 search failed.
+
+The v19 collector keeps the same bounded search and fail-closed behavior. It
+now reports whether PID 1's current namespace or private proc view is
+unreadable, whether those views differ, whether PID 1's FD directory is
+available, the counts of namespace, other, and unreadable FDs, whether more
+than one distinct alternate namespace appeared, and whether opening the
+sole alternate FD failed. It does not enter any namespace when discovery is
+ambiguous. The existing trace and 120-second independent return remain.
+There are no new hardware reads, UFS writes, or display operations.
+
+The static ARM64 collector compiled with `-Wall -Wextra -Werror`; the exec
+trace replay and loss checks passed. The v19 archive changes only
+`grizzly-composer/trace-collector` from the verified v18 bundle. The other
+four boot images match v18 byte for byte; the new 8 MiB `init_boot.img`
+passed CPIO and LZ4 roundtrips and RSA-4096 AVB verification. The five image
+hashes matched the private manifest. The local `init_boot.img` SHA-256 is
+`b3de1dfd54e63bacdea7d90048e5125711834457bf3af7e11a2e9ce23bbbb46a`.
+This is an offline candidate; it has not booted on D1. A trial needs fresh
+owner approval, a new independently verified nine-partition NV backup after
+the latest stock A boot, live slot and capacity checks, full
+`vendor_boot_b` readback, the verified 127,569,766-byte Composer sender
+armed with `--wait 50`, and the timed return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
