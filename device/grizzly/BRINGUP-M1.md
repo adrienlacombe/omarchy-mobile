@@ -10893,6 +10893,32 @@ older than it. Start the host bridge with `--observe` on the next rescue
 attempt to distinguish partial macOS enumeration from no matching USB
 candidate; the host record alone cannot identify an early phone failure.
 
+The owner approved one more unchanged v17 attempt on 2026-11-30. The
+host-observed rescue exposed its verified ACM reader; macOS recorded the
+matching device at 36.560 seconds and a callout at 36.889 seconds after
+observation began. The guarded reader copied all nine NV partitions,
+3,392,151,552 bytes, to a new private backup. A separate Mac pass checked
+every size and SHA-256, the phone's read-only and unmounted inventory,
+and private file modes. No stock Android boot intervened. The five v17
+images then passed staging and full `vendor_boot_b` readback.
+
+In the single v17 boot, stock UFS reached its disk and nine-label inventory,
+and the NV guard verified five read-only parents and nine read-only targets.
+The USB2 gadget bound at 10.247762 seconds and reported high-speed
+`configured` at 11.252023 through its final 37.269889-second sample.
+The macOS Composer observer saw its USB device count fall from eight to
+seven, but no matching Grizzly candidate or ACM callout during its
+35-second discovery window.
+The sender transferred no payload, so stock init and the default-namespace
+collector did not run. The independent timer requested the warm return at
+50.005728 seconds. Fastboot returned, stock A was selected, and exact D1
+Android completed boot with enforcing SELinux and unchanged VBMeta digest.
+The prior rescue's matching callout appeared after 36.889 seconds of host
+observation, so a 35-second sender window can miss a delayed attachment;
+this does not prove the v17 device would have appeared after its cutoff.
+The cause of the host/UDC mismatch remains open. Another powered trial
+needs a new verified backup after this stock A boot and separate approval.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
