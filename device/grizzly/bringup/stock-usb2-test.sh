@@ -166,6 +166,15 @@ stock_usb2_test() (
                 [ ! -e "$usb_home/usb2-ep0" ] || usb_fail 'Composer receiver precondition failed' ;;
         *) usb_fail 'unknown USB2 exchange mode' ;;
     esac
+    if [ "$usb_mode" = composer-receiver ] &&
+       { [ -e "$usb_home/ram-composer-late-usb" ] || [ -L "$usb_home/ram-composer-late-usb" ]; }; then
+        [ -f "$usb_home/ram-composer-late-usb" ] &&
+            [ ! -L "$usb_home/ram-composer-late-usb" ] &&
+            [ -f "$usb_home/ram-composer-exec-trace" ] &&
+            [ ! -L "$usb_home/ram-composer-exec-trace" ] ||
+            usb_fail 'late USB receiver marker invalid'
+        usb_exchange_timeout=90
+    fi
 
     usb_remount() {
         "$usb_bb" mount -t sysfs -o "remount,$1,nosuid,nodev,noexec" sysfs /sys

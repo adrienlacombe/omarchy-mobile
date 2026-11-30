@@ -58,9 +58,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("payload", type=Path)
     parser.add_argument("--port", help="specify the verified fixture callout")
+    parser.add_argument("--wait", type=int, default=35,
+                        help="verified USB callout discovery window in seconds (default 35; max 60)")
     parser.add_argument("--observe", type=Path,
                         help="save USB fixture enumeration changes to a new private JSONL file")
     args = parser.parse_args()
+    if not 1 <= args.wait <= 60:
+        parser.error("--wait must be between 1 and 60 seconds")
     scripts = Path(__file__).resolve().parent
     usb = runpy.run_path(str(scripts / "check-stock-usb2.py"))
     transport = runpy.run_path(str(scripts / "stock-nv-transport.py"))
@@ -73,7 +77,7 @@ def main():
             source.seek(0)
             observation = usb["open_observation"](args.observe) if args.observe else nullcontext()
             with observation as stream:
-                port = usb["wait_for_port"](args.port, 35, stream)
+                port = usb["wait_for_port"](args.port, args.wait, stream)
             with transport["open_serial"](port, usb["configure_tty"]) as fd:
                 exchange(fd, source, size, digest, time.monotonic() + 42)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:

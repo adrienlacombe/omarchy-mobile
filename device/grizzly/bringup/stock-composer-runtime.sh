@@ -24,7 +24,12 @@ stock_composer_timer_arm() {
         if stock_composer_timer_alive; then
             if [ -f /grizzly-inventory/ram-composer-exec-trace ] &&
                [ ! -L /grizzly-inventory/ram-composer-exec-trace ]; then
-                stock_inventory_log 'Composer independent warm return armed deadline_s=50'
+                if [ -f /grizzly-inventory/ram-composer-late-usb ] &&
+                   [ ! -L /grizzly-inventory/ram-composer-late-usb ]; then
+                    stock_inventory_log 'Composer independent warm return armed deadline_s=120'
+                else
+                    stock_inventory_log 'Composer independent warm return armed deadline_s=50'
+                fi
             else
                 stock_inventory_log 'Composer independent warm return armed deadline_s=90'
             fi
@@ -449,6 +454,19 @@ stock_composer_run() {
         composer_receive_deadline=38
         composer_ram_deadline=40
         composer_handoff_deadline=41
+    fi
+    if [ -e /grizzly-inventory/ram-composer-late-usb ] ||
+       [ -L /grizzly-inventory/ram-composer-late-usb ]; then
+        if [ ! -f /grizzly-inventory/ram-composer-late-usb ] ||
+           [ -L /grizzly-inventory/ram-composer-late-usb ] ||
+           [ ! -f /grizzly-inventory/ram-composer-exec-trace ] ||
+           [ -L /grizzly-inventory/ram-composer-exec-trace ]; then
+            stock_composer_fail late-usb-marker
+            return 1
+        fi
+        composer_receive_deadline=100
+        composer_ram_deadline=108
+        composer_handoff_deadline=112
     fi
     if ! { [ "$$" -eq 1 ] && stock_composer_timer_alive && stock_composer_guard_recheck &&
         [ -r /proc/bootconfig ] && [ -r /proc/cmdline ] &&

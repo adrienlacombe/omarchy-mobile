@@ -23,7 +23,9 @@
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define RAM_ROOT "/grizzly-composer-root"
+#define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
 #define EXPORT_DEADLINE 42
+#define LATE_USB_EXPORT_DEADLINE 114
 #define MAX_LINES 65536
 #define MAX_ATTEMPTS 64
 
@@ -341,6 +343,14 @@ static void inspect_default_ns(void)
         trace_log("default-ns check incomplete");
 }
 
+static int export_deadline(void)
+{
+    struct stat st;
+    if (lstat(LATE_USB_MARKER, &st) == 0)
+        return S_ISREG(st.st_mode) && st.st_uid == 0 ? LATE_USB_EXPORT_DEADLINE : -1;
+    return errno == ENOENT ? EXPORT_DEADLINE : -1;
+}
+
 int main(int argc, char **argv)
 {
     struct stat st;
@@ -371,8 +381,10 @@ int main(int argc, char **argv)
         lstat(COLLECTOR, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
         (st.st_mode & (S_IWGRP | S_IWOTH)))
         return EXIT_FAILURE;
-    struct timespec now, deadline = { .tv_sec = EXPORT_DEADLINE };
-    if (clock_gettime(CLOCK_BOOTTIME, &now) < 0 || now.tv_sec >= EXPORT_DEADLINE - 2)
+    int selected_deadline = export_deadline();
+    struct timespec now, deadline = { .tv_sec = selected_deadline };
+    if (selected_deadline < 0 || clock_gettime(CLOCK_BOOTTIME, &now) < 0 ||
+        now.tv_sec >= selected_deadline - 2)
         return EXIT_FAILURE;
     log_fd = open("/dev/kmsg", O_WRONLY | O_NOFOLLOW);
     if (log_fd < 3)
