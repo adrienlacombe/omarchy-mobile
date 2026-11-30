@@ -328,6 +328,32 @@ stock_composer_bootstrap_linker() (
     stock_inventory_log 'Composer stock Runtime APEX linker bound over RAM bootstrap linker'
 )
 
+# Diagnostic only: a failed subcontext exec opens the init ELF but returns
+# ENOENT on its absolute interpreter path. If its root is unexpectedly still
+# the outer RAM initramfs, provide just that interpreter there. A successful
+# open would support that root hypothesis; it would not prove Android started.
+stock_composer_outer_linker() (
+    marker=/grizzly-inventory/ram-composer-outer-linker
+    if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
+        return 0
+    fi
+    source=$composer_root/system/bin/bootstrap/linker64
+    outer=/system/bin/bootstrap/linker64
+    [ -f "$marker" ] && [ ! -L "$marker" ] &&
+        [ -d /system ] && [ ! -L /system ] &&
+        [ -d /system/bin ] && [ ! -L /system/bin ] &&
+        [ "$("$bb" stat -c %d /)" = "$("$bb" stat -c %d /system)" ] &&
+        [ "$("$bb" stat -c %d /)" = "$("$bb" stat -c %d /system/bin)" ] &&
+        [ ! -e /system/bin/bootstrap ] && [ ! -L /system/bin/bootstrap ] &&
+        [ -f "$source" ] && [ ! -L "$source" ] &&
+        "$bb" mkdir -m 0755 /system/bin/bootstrap &&
+        "$bb" ln -s "$source" "$outer" &&
+        [ "$("$bb" readlink "$outer")" = "$source" ] &&
+        [ "$("$bb" stat -L -c '%d:%i' "$outer")" = \
+          "$("$bb" stat -c '%d:%i' "$source")" ] || return 1
+    stock_inventory_log 'Composer diagnostic outer interpreter alias ready'
+)
+
 # Read kernel registration data only. Do not open the existing devices.
 stock_composer_node() (
     name=$1
@@ -487,6 +513,7 @@ stock_composer_run() {
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
         stock_composer_linker_views && stock_composer_bootstrap_linker &&
+        stock_composer_outer_linker &&
         stock_composer_check_time "$composer_ram_deadline"; }; then
         stock_composer_fail ram-root
         return 1
