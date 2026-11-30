@@ -11029,6 +11029,50 @@ the latest stock A boot, live slot and capacity checks, full
 `vendor_boot_b` readback, the verified 127,569,766-byte Composer sender
 armed with `--wait 50`, and the timed return to stock A.
 
+###### Attended v19 namespace-FD diagnostic
+
+On 2026-11-30 the owner approved one v19 trial. Exact stock D1 A, its
+successful boot, enforcing SELinux, original VBMeta, battery, running D1
+bootloader, and independently recorded B version passed preflight. The
+guarded rescue's five B images
+and full 64 MiB `vendor_boot_b` readback matched. Its USB reader copied all
+nine NV partitions into a new private Mac backup; phone-side independent
+reads and a separate Mac pass checked all 3,392,151,552 bytes, nine hashes,
+sizes, read-only and unmounted inventory, backup age, and private modes.
+Stock Android did not boot between the backup and v19. The five v19 images,
+live capacity and slot checks, and full vendor boot readback passed.
+
+The macOS sender saw a verified ACM callout and transferred and verified
+the entire 127,569,766-byte Composer payload. At 114.286570 seconds, the
+collector exported an intact exec trace with 36,692 records and 64 init
+execs. Its first failed init exec was
+`/grizzly-composer-root/system/bin/init`, `ret=-2`. Its PID 1 FD scan then
+reported **18 inspected, two mount namespace FDs, 16 other FDs, zero read
+errors, and zero FDs for an alternate namespace**. Both readable mount
+namespace FDs matched PID 1's current namespace. The collector correctly
+made no default-namespace path check. The retained console still shows the
+repeated `vendor_init` `execv` failure with `ENOENT`; its early records had
+wrapped, so this trial does not establish any earlier service completion.
+
+The independent timer requested the warm return at 120.006160 seconds.
+Fastboot was visible on the phone; after one USB-C reconnect the Mac
+confirmed it, selected A, and started Android. Exact stock D1 A completed
+boot with enforcing SELinux and unchanged VBMeta. The raw logs and backup
+remain private on the Mac.
+
+The missing alternate does **not** identify the cause of `ENOENT`. AOSP's
+[`NeedsTwoMountNamespaces`](https://android.googlesource.com/platform/system/core/+/android16-release/init/mount_namespace.cpp)
+uses one namespace in recovery or Microdroid; its
+[`IsRecoveryMode`](https://android.googlesource.com/platform/system/core/+/android16-release/init/util.cpp)
+checks `/system/bin/recovery`. The v19 RAM `system.erofs` has `/bin/init`
+but no `/bin/recovery`, and stock A reports `ro.hardware=grizzly`; neither
+proves which branch the restricted v19 init took. The next passive check
+should record those conditions and inspect the alias and bootstrap linker
+in a short-lived child when all PID 1 mount namespace FDs match its current
+namespace. It must make no mount changes or hardware reads and retain the
+NV guard and independent timed return. Another powered trial needs fresh
+approval and a new verified NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
