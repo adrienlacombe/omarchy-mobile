@@ -10810,7 +10810,10 @@ Sources: [subcontext.cpp](https://android.googlesource.com/platform/system/core/
 [mount_namespace.cpp](https://android.googlesource.com/platform/system/core/+/android16-release/init/mount_namespace.cpp).
 This is a specific explanation for why the v16 pre-handoff check is
 insufficient, not proof that the D1 alias disappears there. `ENOENT` can also
-come from the ELF interpreter. Before changing the mount layout, inspect the
+come from the ELF interpreter. The exact D1 `system.img` ELF has SHA-256
+`454d8301d12cba4252860facfdd1d44d230bbc2daad2f6107c5a1c27c440beb4`
+and names `/system/bin/bootstrap/linker64` in `PT_INTERP`. Before changing
+the mount layout, inspect the
 same alias, `/system/bin/init`, and its bootstrap linker from the default
 namespace after `SetupMountNamespaces`. Keep the 50-second timer, NV guard,
 read-only UFS and stock A return; another powered trial requires fresh owner
