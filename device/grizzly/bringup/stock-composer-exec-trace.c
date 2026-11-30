@@ -24,6 +24,9 @@
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define RAM_ROOT "/grizzly-composer-root"
 #define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
+/* Only the v19-observed complete scan of two current-namespace FDs permits
+ * this read-only fallback. It never guesses that a missing FD is default. */
+#define PID1_CURRENT_ONLY (-2)
 #define EXPORT_DEADLINE 42
 #define LATE_USB_EXPORT_DEADLINE 114
 #define MAX_LINES 65536
@@ -335,6 +338,9 @@ static int find_default_ns(void)
              "default-ns fd scan inspected=%u namespace=%u other=%u errors=%u alternate=%u selected=%d",
              inspected, namespace_fds, other_fds, read_errors, alternates, selected >= 0);
     trace_log(report);
+    if (selected < 0 && inspected <= 4096 && namespace_fds == 2 &&
+        alternates == 0 && read_errors == 0 && inspected == namespace_fds + other_fds)
+        return PID1_CURRENT_ONLY;
     return selected;
 }
 
@@ -355,7 +361,7 @@ static void inspect_default_ns(void)
     pid_t child;
     int status;
 
-    if (namespace_fd < 0) {
+    if (namespace_fd < 0 && namespace_fd != PID1_CURRENT_ONLY) {
         trace_log("default-ns fd unavailable or ambiguous");
         return;
     }
@@ -363,6 +369,31 @@ static void inspect_default_ns(void)
     if (child == 0) {
         char name[64];
         alarm(2);
+        if (namespace_fd == PID1_CURRENT_ONLY) {
+            /* Join PID 1's current view and use its root so the absolute
+             * subcontext alias resolves as it does for init. Child only;
+             * no mounts, paths, or device state are changed. */
+            int fd = open("/proc/1/ns/mnt", O_RDONLY | O_CLOEXEC);
+            char report[96];
+            if (fd < 0 || setns(fd, CLONE_NEWNS) < 0) {
+                snprintf(report, sizeof(report), "default-ns pid1 current join failed errno=%d", errno);
+                trace_log(report);
+                _exit(1);
+            }
+            close(fd);
+            if (chroot("/proc/1/root") < 0 || chdir("/") < 0) {
+                snprintf(report, sizeof(report), "default-ns pid1 root chroot failed errno=%d", errno);
+                trace_log(report);
+                _exit(1);
+            }
+            trace_log("default-ns two PID1 fds match current; checking PID1 root");
+            report_path("pid1-current-init", "/system/bin/init");
+            report_path("pid1-current-alias", "/grizzly-composer-root/system/bin/init");
+            report_path("pid1-current-bootstrap-linker", "/system/bin/bootstrap/linker64");
+            report_path("pid1-current-runtime-linker", "/apex/com.android.runtime/bin/linker64");
+            report_path("pid1-current-recovery", "/system/bin/recovery");
+            _exit(0);
+        }
         if (chroot(RAM_ROOT) < 0 || chdir("/") < 0) {
             trace_log("default-ns child chroot failed");
             _exit(1);
@@ -387,7 +418,8 @@ static void inspect_default_ns(void)
         report_path("runtime-linker", "/apex/com.android.runtime/bin/linker64");
         _exit(0);
     }
-    close(namespace_fd);
+    if (namespace_fd >= 0)
+        close(namespace_fd);
     if (child < 0) {
         trace_log("default-ns child fork failed");
         return;
