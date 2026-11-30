@@ -11420,6 +11420,38 @@ ambiguous, or the timed return fails. Select and boot stock A before
 retrieving the bounded record. A failed UFS scan means no Composer
 receiver, stock init, or `storageproxyd` result from that boot.
 
+###### Attended Composer plus lane-UIC trial
+
+On 2026-11-30 the owner approved one v22 combined trial. Exact D1 stock A
+passed preflight. The guarded rescue backed up all nine NV partitions
+(3,392,151,552 bytes) privately; phone-side and independent Mac SHA-256,
+size, read-only, unmounted and permission checks passed. Stock Android did
+not boot between the backup and v22. Both five-image B stages and their
+full 64 MiB `vendor_boot_b` readbacks passed; A was selected for the
+recovery path. The v22 B boot received and verified all 127,569,766 bytes
+of its pinned Composer payload over USB. Reaching that receiver is
+indirect evidence that UFS and the NV guard completed, but the early
+kernel record was not retained to check their logged results directly.
+
+The 120-second independent timer requested the warm return and Fastboot
+returned. After selecting A, exact D1 stock Android completed boot with
+enforcing SELinux and verity and the original VBMeta digest. The current
+`console-ramoops-0` retained 2,097,140 bytes, starting only at kernel
+uptime 70.099758 seconds. The matching `SYSTEM_LAST_KMSG` entry is
+explicitly truncated. Neither contains the early UIC rows, probe
+profile or NV-guard log. Thus this boot did **not** capture the intended
+lane-command evidence; payload transfer alone cannot classify dispatch,
+interrupt delivery or waiter completion. The raw records and fresh NV
+backup remain private. Redundant vendor boot readbacks were discarded
+after matching hashes were recorded.
+
+The next fixture should keep the same pre-UFS Composer setup but end
+after exporting the bounded UIC trace, before the later Android init
+log traffic overwrites the retained console. Its return deadline must
+still cover the 20-second failed-disk scan. Another powered trial
+requires a separate owner approval and a fresh verified NV backup after
+this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
