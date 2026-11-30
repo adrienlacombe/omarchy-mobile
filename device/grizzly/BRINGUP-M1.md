@@ -11469,9 +11469,34 @@ Only `init` and the two capture-mode markers changed in its CPIO; the other
 four boot images are byte-identical to v22. The RSA-4096 AVB footer and
 unpacked ramdisk were verified offline. `init_boot.img` SHA-256 is
 `2be46065baebb384818f75e2765381f068f5bd67aec040253e6b333c7cbb4d5a`.
-This is an unbooted diagnostic; it has no hardware result. A new attended
-trial requires a fresh verified nine-partition NV backup and separate
-approval under `AGENTS.md`.
+Those offline checks preceded the attended result below.
+
+###### Attended Composer UIC capture-only trial
+
+On 2026-11-30 the owner approved the v23 trial. Exact D1 stock A passed
+preflight. The guarded B rescue copied all nine NV partitions
+(3,392,151,552 bytes) privately; phone-side and independent Mac SHA-256,
+size, read-only, unmounted and permission checks passed. Stock Android did
+not boot between the backup and v23. Both five-image B stages and their
+full 64 MiB `vendor_boot_b` readbacks passed. The v23 fixture then booted
+once on B. Its 93,989-byte `console-ramoops-0` retained PID 1 startup,
+the complete UIC export, the NV guard, and the 50-second warm return.
+
+The seven probes armed before factory `ufs.ko` loaded. The exporter reported
+`entries=25/25 matches=25 omitted=0 malformed=0 lost=0 lane_dispatch=2`
+and `probes=7 missed=0`. Both `DME_SET 0x1560=2` calls have an ordered
+dispatch, send, `IS=0x400` IRQ, zero-error reply and waiter return 0.
+The read-only NV guard completed for five parents and nine targets; the
+fixture reported `capture_ok=yes nv_guard=passed`. The independent timer
+requested the warm return at 50 seconds. Fastboot returned, A was selected,
+and exact D1 stock Android completed boot with enforcing SELinux and verity
+and the original VBMeta digest. The backup and raw trace remain private.
+
+The intermittent lane-command timeout did **not** reproduce. This trial
+shows that the capture-only return retains the evidence when UFS succeeds;
+it does not establish whether a failed command loses its IRQ, receives an
+error reply, or times out after completion. Any further powered trial needs
+a fresh verified NV backup after this stock A boot and separate approval.
 
 ###### Attended stock D1 BE trace
 
