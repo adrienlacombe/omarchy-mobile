@@ -319,7 +319,7 @@ def composer_modules(cpio, base_manifest):
 
 
 def add_composer(root, cpio, manifest, count, preloads, inputs, exec_trace=False,
-                 late_usb=False):
+                 late_usb=False, uic_capture_only=False):
     stream, runtime, decoder, collector, factory = inputs
     if not 0 < stream.stat().st_size <= 150_000_000:
         raise ValueError("Composer stream does not fit the bounded receiver")
@@ -336,6 +336,8 @@ def add_composer(root, cpio, manifest, count, preloads, inputs, exec_trace=False
         write_payload(inventory / "ram-composer-exec-trace", b"", 0o400)
     if late_usb:
         write_payload(inventory / "ram-composer-late-usb", b"", 0o400)
+    if uic_capture_only:
+        write_payload(inventory / "ram-composer-uic-capture-only", b"", 0o400)
     for name in ("stock-composer-runtime.sh", "stock-composer-trace.sh", "stock-dsi0-panel.sh"):
         source = "stock-composer-exec-trace.sh" if exec_trace and name == "stock-composer-trace.sh" else name
         write_payload(inventory / name, (HERE / source).read_bytes(), 0o400)
@@ -543,7 +545,8 @@ def pack(args):
                 if args.ram_composer:
                     add_composer(root, vendor_kernel_cpio, manifest, count, preloads,
                                  args.ram_composer, args.ram_composer_exec_trace,
-                                 args.ram_composer_late_usb)
+                                 args.ram_composer_late_usb,
+                                 args.ram_composer_uic_capture_only)
                     archive_members.append("grizzly-composer")
                     dc_module = capture("bsdtar", "-xOf", vendor_kernel_cpio, "lib/modules/vs_drm.ko")
                     if hashlib.sha256(dc_module).hexdigest() != STOCK_DC_SHA256:
@@ -702,6 +705,8 @@ def pack(args):
             print("UFS power trace prototype records stock UFS MMIO reads and power votes.")
         if args.ufs_uic_trace:
             print("Stock UIC trace records capability requests, wait results and interrupt status.")
+        if args.ram_composer_uic_capture_only:
+            print("Composer UIC capture-only mode returns at 50 seconds before payload receive.")
         if args.ufs_pre_on_trace:
             print("UFS PRE_ON trace prototype adds a register-only probe to the stock power trace.")
         if sampler is not None:
@@ -800,6 +805,8 @@ def main():
                         help="use bounded 120-second Composer return for delayed USB discovery")
     parser.add_argument("--ram-composer-uic-trace", action="store_true",
                         help="arm the bounded stock UIC lane trace before Composer's UFS load")
+    parser.add_argument("--ram-composer-uic-capture-only", action="store_true",
+                        help="capture UIC and NV guard, then return in 50 seconds before Composer payload")
     args = parser.parse_args()
     if args.dsi0_dp0_vote_trace:
         args.dsi0_panel_discovery = True
@@ -814,6 +821,11 @@ def main():
         if not args.ram_composer:
             parser.error("--ram-composer-uic-trace requires --ram-composer")
         args.ufs_uic_trace = True
+    if args.ram_composer_uic_capture_only and (
+            not args.ram_composer_uic_trace or not args.ram_composer_exec_trace or
+            args.ram_composer_late_usb):
+        parser.error("--ram-composer-uic-capture-only requires --ram-composer-uic-trace "
+                     "and --ram-composer-exec-trace without --ram-composer-late-usb")
     if args.dsi0_phy_reset_uic_trace:
         args.dsi0_phy_reset_trace = True
         args.ufs_uic_trace = True

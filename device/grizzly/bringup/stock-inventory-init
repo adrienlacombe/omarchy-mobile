@@ -948,6 +948,18 @@ if [ -e "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ]; then
     . "$ufs_uic_helper"
     ufs_uic_requested=yes
 fi
+composer_uic_capture_only=no
+composer_uic_capture_marker=/grizzly-inventory/ram-composer-uic-capture-only
+if [ -e "$composer_uic_capture_marker" ] || [ -L "$composer_uic_capture_marker" ]; then
+    if [ "$fixture" != composer ] || [ "$ufs_uic_requested" != yes ] ||
+       [ "$nv_guard_requested" != yes ] ||
+       [ ! -f "$composer_uic_capture_marker" ] || [ -L "$composer_uic_capture_marker" ] ||
+       [ -e /grizzly-inventory/ram-composer-late-usb ] ||
+       [ -L /grizzly-inventory/ram-composer-late-usb ]; then
+        end_inventory "Composer UIC capture-only fixture is ambiguous or incomplete"
+    fi
+    composer_uic_capture_only=yes
+fi
 dsi0_manifest=/grizzly-inventory/dsi0.modules
 dsi0_pll_requested=no
 dsi0_genpd_requested=no
@@ -1126,6 +1138,9 @@ if stock_inventory_scan /sys/class/block yes; then
         stock_nv_guard "$bb" /sys/class/block /proc/self/mountinfo /grizzly-inventory/nv-ro "$nv_snapshot_output" ||
             end_inventory "NV guard failed"
         if [ "$fixture" = composer ]; then
+            if [ "$composer_uic_capture_only" = yes ]; then
+                end_inventory "Composer UIC capture-only finished capture_ok=$ap_trace_ok nv_guard=passed"
+            fi
             # shellcheck source=stock-usb2-test.sh
             . /grizzly-inventory/usb2-test.sh
             stock_composer_run || end_inventory "Composer trial stopped"
