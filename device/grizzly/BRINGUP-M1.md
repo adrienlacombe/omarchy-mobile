@@ -11208,8 +11208,41 @@ collector in the inventory CPIO; `boot`, `vendor_boot`,
 `vendor_kernel_boot` and `dtbo` remain byte identical to v20. The new
 8 MiB `init_boot` passed SHA256_RSA4096 AVB verification and has SHA-256
 `c3431476d4080c41e5be6199cf8774d4d5058a815250aa7118df1eac5d1afdfd`.
-No v21 hardware boot has run. A new trial requires separate owner approval
-and a fresh nine-partition backup after the latest stock A boot.
+At packaging time no v21 hardware boot had run. The first trial is recorded
+below; another powered trial needs separate approval and a fresh
+nine-partition backup after the latest stock A boot.
+
+###### Attended v21 stock init interpreter-open trial
+
+On 2026-11-30 the owner approved one v21 boot. Exact D1 stock A was
+healthy before it. The rescue saved all nine NV partitions privately,
+with matching phone-side and independent Mac SHA-256 checks,
+3,392,151,552 total bytes, mode-0600 files, and read-only, unmounted
+source partitions. Stock Android did not boot between the backup and v21.
+All five v21 images passed the B stage check; the full 64 MiB
+`vendor_boot_b` readback matched the supplied image. Slot A remained
+selected until the single v21 boot request.
+
+The Mac saw no verified Composer ACM endpoint, so it sent no RAM payload.
+The matching retained `SYSTEM_LAST_KMSG` shows why: stock `ufs.ko` reached
+its lane setup but the `0x1560` DME SET timed out at 3.200756 seconds;
+`link startup failed -110` and `ufshcd_async_scan failed: -110`
+followed. At 22.701050 seconds the guarded inventory reported all nine
+NV labels missing and stopped. The Composer receiver and new `open_exec`
+probes were never armed, and there is no interpreter-open result from
+this boot. No stock init service start or `storageproxyd` appears in the
+matching bounded boot record. This is the intermittent stock UFS lane
+setup failure already seen in an earlier Composer trial, not evidence
+about the v21 trace design.
+
+The independent warm return fired at 120.004996 seconds. Fastboot
+confirmed stock A selected. Exact D1 Android then booted on A with
+`sys.boot_completed=1`, enforcing SELinux and verity, and its original
+VBMeta digest
+`291428847dd4ceb93428928f14712738b2994281f10c212501ca42ab2fbcbd8b`.
+The raw USB observation and kernel records remain private on the Mac.
+Another v21 attempt requires a new owner approval and a fresh verified
+backup after this stock A boot.
 
 ###### Attended stock D1 BE trace
 
