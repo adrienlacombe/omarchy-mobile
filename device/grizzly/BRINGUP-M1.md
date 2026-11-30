@@ -14699,7 +14699,10 @@ Start the macOS bridge before booting slot B. The generated
 `host-tools/` directory contains the Grizzly bridge and USB checker.
 Set `bundle` to that directory and `private_trial_dir` to an existing
 mode-0700 directory outside the checkout. Use a new observation filename
-for each boot.
+for each boot. An older verified rescue bundle may contain a host bridge
+from before `--observe`; refresh both host scripts from this tree in a
+private host-tools directory while leaving its five checked phone images
+unchanged.
 
 ```sh
 bridge_dir=$(mktemp -d /private/tmp/grizzly-nv.XXXXXXXX)
