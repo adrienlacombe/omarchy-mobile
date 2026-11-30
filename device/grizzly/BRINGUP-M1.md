@@ -10847,6 +10847,35 @@ boot still needs a fresh, independently verified nine-partition backup after
 the latest stock A boot, live slot preflight, full `vendor_boot_b` readback,
 owner approval, and the timed return to stock A.
 
+###### Attended v17 default-namespace fixture attempt
+
+The owner approved one v17 attempt on 2026-11-30. The unchanged rescue
+copied all nine NV partitions, 3,392,151,552 bytes, after the latest stock
+A boot. Phone-side checks and an independent Mac pass matched every size
+and SHA-256, confirmed `ro=1` and unmounted state, and verified private file
+modes. The five v17 images passed live preflight and the full 64 MiB
+`vendor_boot_b` readback. Android stayed off between the verified backup
+and fixture boot.
+
+The v17 USB endpoint never appeared, so the Composer sender transferred no
+RAM payload. Retained `console-ramoops-0` and `SYSTEM_LAST_KMSG` identify an
+earlier, storage-side stop: exact stock D1 `ufs.ko` loaded at 2.388109
+seconds and completed PHY calibration at 2.625934 seconds, but UIC command
+`0x2` timed out while setting lane attribute `0x1560` to `2` at 3.136727
+seconds. Link startup and the asynchronous scan returned `-110`; all nine
+NV labels were missing, and PID 1 logged `inventory incomplete` at
+22.666572 seconds. This is the same early UIC command and attribute that
+stopped an earlier frame-start fixture before its diagnostic ran. The v17
+namespace collector therefore **did not run**, and this attempt says
+nothing about default-namespace path or interpreter visibility.
+
+The independent timer requested a warm return at 50.006106 seconds.
+Fastboot returned, stock A was selected, and exact D1 Android booted with
+enforcing SELinux and unchanged VBMeta digest. The fresh backup remains
+private on the Mac. A retry of the same checked v17 bundle needs separate
+owner approval and a new independently verified backup after this stock A
+boot. Do not change the alias or mount layout based on this UFS failure.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
