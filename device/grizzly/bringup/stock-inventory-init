@@ -839,12 +839,26 @@ if [ -e "$refclk_marker" ] || [ -L "$refclk_marker" ]; then
 fi
 ufs_trace_marker=/grizzly-inventory/ufs-power-trace
 if [ -e "$ufs_trace_marker" ] || [ -L "$ufs_trace_marker" ]; then
-    if [ "$usb2_requested" = yes ] || [ "$refclk_requested" = yes ] ||
-       [ -e "$nv_guard_marker" ] || [ -L "$nv_guard_marker" ] ||
+    if [ "$refclk_requested" = yes ] ||
        [ ! -f /grizzly-inventory/ufs-power-trace.sh ] || [ -L /grizzly-inventory/ufs-power-trace.sh ]; then
         end_inventory "UFS power trace fixture is ambiguous or incomplete"
     fi
-    nv_guard_marker=$ufs_trace_marker
+    if [ "$usb2_requested" = yes ]; then
+        # The Composer receiver needs USB2, but its stock UFS failure
+        # happens before the receiver starts. Allow only the bounded UIC
+        # probe alongside that transport and keep its existing NV guard.
+        if [ "$fixture" != composer ] ||
+           [ "$nv_guard_marker" != /grizzly-inventory/usb2-test ] ||
+           [ ! -f /grizzly-inventory/ufs-uic-trace ] ||
+           [ -L /grizzly-inventory/ufs-uic-trace ]; then
+            end_inventory "Composer UFS UIC trace fixture is ambiguous or incomplete"
+        fi
+    else
+        if [ -e "$nv_guard_marker" ] || [ -L "$nv_guard_marker" ]; then
+            end_inventory "UFS power trace fixture is ambiguous or incomplete"
+        fi
+        nv_guard_marker=$ufs_trace_marker
+    fi
     ufs_trace_requested=yes
 fi
 ufs_cpm_marker=/grizzly-inventory/ufs-cpm-trace
