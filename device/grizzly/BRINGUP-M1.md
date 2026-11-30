@@ -11302,6 +11302,47 @@ preflight. This fixture has not been booted.
 It needs a new owner approval and a fresh, independently verified NV backup
 after the latest stock A boot before any B staging.
 
+###### Attended stock D1 lane UIC trace
+
+On 2026-11-30 the owner approved one attended lane-trace trial. Exact D1
+stock A passed the preflight. The guarded rescue copied all nine NV
+partitions (3,392,151,552 bytes) to a private Mac directory; phone-side
+digests and an independent Mac pass matched, with read-only, unmounted
+sources and mode-0700/0600 destination permissions. Stock Android did not
+boot between the backup and trace trial. Both sets of five B images passed
+the live stage check and full 64 MiB `vendor_boot_b` readback. A remained
+the recovery slot until each single B boot request.
+
+The seven probes armed at kernel uptime 1.072548 seconds, before factory
+`ufs.ko` loaded at 1.425528 seconds. This trial reached a successful UFS
+startup. The selected trace-clock rows were:
+
+| Trace time | Existing stock operation | Result |
+| ---: | --- | --- |
+| 2.012213–2.012898 s | First `DME_SET 0x1560=2` | Dispatch and send, `IS=0x400` with `IE=0x470`, reply ARG2/ARG3 zero, wait return 0. |
+| 2.012934–2.013890 s | `PA_PWRMODE=0x44` | Asynchronous pending `0x10`, return 0. |
+| 2.536110–2.589355 s | `DME_GET 0x1587` | `IS=0x400` with `IE=0x71ef5`, reply ARG3 `0x5`, wait return 0. |
+| 2.595256–2.595400 s | Second `DME_SET 0x1560=2` | `IS=0x400` with `IE=0x171ef5`, reply ARG2/ARG3 zero, wait return 0. |
+| 2.595849–2.597875 s | `PA_PWRMODE=0x11` | Asynchronous pending `0x10`, return 0. |
+
+The trace retained 25/25 events with no omission, malformed row or loss;
+both lane dispatches were counted and all seven probes reported zero
+misses. The 29 selected UIC trace rows match byte for byte in retained
+ramoops and the matching `SYSTEM_LAST_KMSG` entry. The NV guard completed
+for all nine targets and logged `capture_ok=yes`. The 90-second timer
+requested the warm return at kernel uptime 90.942309 seconds. Fastboot
+returned, stock A was selected, and exact D1 Android completed boot with
+enforcing SELinux and verity and the original VBMeta digest. The raw
+captures and backup remain private on the Mac; redundant full-partition
+readbacks were discarded after matching hashes were recorded.
+
+This establishes a successful `0x1560` baseline. It does not explain the
+intermittent v21 timeout because that failure did not occur on this boot.
+A failure capture with the same bounded tracer would distinguish a missing
+send, a missing or masked completion, and a waiter that misses a delivered
+reply. Another B boot requires a fresh owner approval and NV backup after
+this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
