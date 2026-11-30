@@ -7156,7 +7156,13 @@ pinned stock Image.
 
 The command filters keep local `DME_GET` for
 `0x1587` and its `0x1586` fallback, plus
-`DME_SET PA_PWRMODE` (`0x1571`). Inspect the
+`DME_SET PA_PWRMODE` (`0x1571`). Following the two v21
+lane-setup timeouts, the source also includes `DME_SET`
+for lane attribute `0x1560` in dispatch, send, ordinary
+wait, IRQ and reply probes. The earlier packed image and
+attended trace below predate that filter change; the
+expanded package described after the v21 trials still
+needs a hardware trial. Inspect the
 `UFS UIC trace` rows by monotonic timestamp. Match
 the command dispatch and wait result with the IRQ
 rows scoped to that command. For a late generic IRQ,
@@ -11266,6 +11272,35 @@ and fresh backup are retained on the Mac. Two consecutive v21 boots have
 now stopped at the same stock UFS lane setup step before reaching the
 diagnostic; neither measures the interpreter-open cause. Do not treat
 another unchanged retry as a trace result.
+
+The saved failing boots from the earlier D1 fixture, the frame-start
+fixture and both v21 attempts all reached the same `0x1560` timeout
+about 0.53 seconds after calibration. Their `ufs.ko` load times overlap
+successful boots, so module-load timing alone does not explain the
+failure. The v21 retry's host dump reports `last intr status=0x400`
+near the calibration interval, but that retrospective status cannot
+identify whether the lane command was dispatched, completed in hardware,
+masked, or acknowledged before its waiter timed out. The expanded UIC
+trace above is the next bounded diagnostic: compare dispatch, send,
+`IS`/`IE`, reply and signed wait result for `0x1560` on both successful
+and failed UFS startups. An absent event is meaningful only if its
+trace buffer and missed-probe checks pass.
+
+The lane-filter fixture was repacked offline from the verified stock D1
+UIC bundle. Its appended inventory archive differs in exactly one member,
+`grizzly-inventory/stock-ufs-uic-trace.sh`; the other four boot images are
+byte-identical to the previously attended UIC fixture. The new 8 MiB
+`init_boot.img` has SHA-256
+`a465a4725fd78c695070cf15b870cf5e1f5e4b1076b9ad74e3bf21048a9c7288`.
+Archive re-extraction, exact ramdisk readback, AVB SHA256_RSA4096 verification,
+all five image hashes, shell syntax, the seven-probe filter mock and a
+trace-export mock requiring a lane dispatch passed. The archive adds 320
+compressed bytes. The slot checker passed against an
+earlier saved Fastboot snapshot with healthy A and both D1 bootloader
+versions measured. Current hardware state still requires the ordinary live
+preflight. This fixture has not been booted.
+It needs a new owner approval and a fresh, independently verified NV backup
+after the latest stock A boot before any B staging.
 
 ###### Attended stock D1 BE trace
 

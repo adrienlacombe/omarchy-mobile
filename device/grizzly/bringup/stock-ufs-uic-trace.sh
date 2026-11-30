@@ -19,13 +19,17 @@ stock_ufs_uic_trace_enable() {
 
     read_filter='cmd == 1 && (arg1 == 0x15870000 || arg1 == 0x15860000)'
     power_filter='cmd == 2 && arg1 == 0x15710000'
-    command_filter="($read_filter) || ($power_filter)"
+    # Lane setup is the intermittent pre-inventory timeout. Keep its DME SET
+    # in the same bounded register/RAM-only trace as the capability reads.
+    lane_filter='cmd == 2 && arg1 == 0x15600000'
+    wait_filter="($read_filter) || ($lane_filter)"
+    command_filter="($wait_filter) || ($power_filter)"
     command='cmd=+0(%x19):u32 arg1=+4(%x19):x32 arg2=+8(%x19):x32 arg3=+12(%x19):x32'
     # Both stock dispatch branches go through these two points. The first
     # is after the command becomes active, before the argument writes.
     stock_ufs_uic_add uic_dispatch "__ufshcd_send_uic_cmd+0x88 $command" "$command_filter" &&
     stock_ufs_uic_add uic_sent "__ufshcd_send_uic_cmd+0x10c $command" "$command_filter" &&
-    stock_ufs_uic_add uic_read_result "ufshcd_wait_for_uic_cmd+0x68 $command ret=%x21:s32" "$read_filter" ||
+    stock_ufs_uic_add uic_read_result "ufshcd_wait_for_uic_cmd+0x68 $command ret=%x21:s32" "$wait_filter" ||
         return 1
     # This wrapper only issues PA_PWRMODE. x0 holds the just-returned status.
     stock_ufs_uic_add uic_power_result 'ufshcd_uic_change_pwr_mode+0x90 ret=%x0:s32' ||
@@ -68,13 +72,16 @@ stock_ufs_uic_trace_dump() {
                 invalid++
                 next
             }
+            if (event[2] == "uic_dispatch" &&
+                body ~ /(^| )arg1=0x15600000( |$)/)
+                lane_dispatch++
             if (++matched <= 128)
                 print event[1], event[2], body
         }
         END {
             if (counts[1] == "") exit 1
-            printf "summary entries=%s/%s matches=%d omitted=%d malformed=%d lost=%d\n",
-                counts[1], counts[2], matched, (matched > 128 ? matched - 128 : 0), invalid, lost
+            printf "summary entries=%s/%s matches=%d omitted=%d malformed=%d lost=%d lane_dispatch=%d\n",
+                counts[1], counts[2], matched, (matched > 128 ? matched - 128 : 0), invalid, lost, lane_dispatch
         }
     ' "$ufs_trace_instance/trace") || return 1
     ufs_uic_summary=
@@ -95,8 +102,10 @@ EOF
     printf '%s\n' "$ufs_uic_summary" | "$ufs_trace_bb" awk '
         $1 == "summary" {
             split($2, fields, "[=/]")
+            split($7, lane, "=")
             if (fields[2] == fields[3] && $3 != "matches=0" &&
-                $4 == "omitted=0" && $5 == "malformed=0" && $6 == "lost=0") ok=1
+                $4 == "omitted=0" && $5 == "malformed=0" && $6 == "lost=0" &&
+                lane[1] == "lane_dispatch" && lane[2] > 0) ok=1
         }
         END { exit !ok }
     '
