@@ -11378,6 +11378,48 @@ identifies where the failing command loses completion. A further trial
 requires fresh owner approval and a fresh verified NV backup after the
 latest stock A boot.
 
+###### Offline Composer plus lane-UIC fixture
+
+Both attended lane-UIC boots succeeded, whereas the two v21 Composer
+boots timed out setting `0x1560=2`. The smaller inventory boot and the
+Composer boot load UFS at different points in initialization; the
+successful captures therefore do not resolve the Composer failure.
+The next diagnostic pairs the same passive, bounded seven-probe UIC
+trace with the verified v21 Composer receiver. It arms before factory
+`ufs.ko`, closes after the guarded disk scan, and then follows the
+existing NV guard and Composer path only if UFS succeeds. A failing
+boot should still export the dispatch, send, interrupt, reply and wait
+rows through ramoops and `SYSTEM_LAST_KMSG`; a missing event is useful
+only when the trace summary reports no loss and all probes report no
+misses. This changes neither the UFS driver nor its vote sequence.
+
+The init selector now permits `ufs-power-trace` and `ufs-uic-trace`
+alongside USB2 only for the RAM Composer fixture, retaining the USB2
+NV guard. `pack-stock-inventory.py --ram-composer-uic-trace` exposes
+that pairing for reproducible packaging and rejects the option without
+`--ram-composer`. A private repack of the verified v21 image changed
+only `init` and four UIC marker/helper members in its inventory CPIO.
+The Composer, USB, NV guard and 120-second return markers remain present;
+`boot`, `vendor_boot`, `vendor_kernel_boot` and `dtbo` are byte identical
+to v21. The new 8 MiB `init_boot.img` has SHA-256
+`9fb9bd6465079ffa4820ed9f4edbfc64f17099776067b45e676cb5758aea0e7c`.
+Archive extraction and compression roundtrips, ramdisk readback,
+SHA256_RSA4096 AVB verification, all five image hashes, shell syntax,
+ShellCheck excluding existing cross-file variable and unused-loop
+warnings, and the slot checker against a saved healthy-A Fastboot
+snapshot passed. This image has **not** booted. The private payload,
+signing key, traces and NV backups are not in the repository.
+
+The next attended trial requires a new owner approval and a fresh,
+independently verified nine-partition NV backup after the latest stock
+A boot. Recheck live A, stage only the five B images, verify full
+`vendor_boot_b` readback, boot B once and catch the timed Fastboot
+return with Volume Down. Stop if the probe does not arm before UFS,
+the NV guard fails, capture loss or a missed probe makes the result
+ambiguous, or the timed return fails. Select and boot stock A before
+retrieving the bounded record. A failed UFS scan means no Composer
+receiver, stock init, or `storageproxyd` result from that boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

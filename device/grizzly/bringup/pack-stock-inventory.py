@@ -798,6 +798,8 @@ def main():
                         help="replace only the RAM Composer frame trace with a bounded init exec diagnostic")
     parser.add_argument("--ram-composer-late-usb", action="store_true",
                         help="use bounded 120-second Composer return for delayed USB discovery")
+    parser.add_argument("--ram-composer-uic-trace", action="store_true",
+                        help="arm the bounded stock UIC lane trace before Composer's UFS load")
     args = parser.parse_args()
     if args.dsi0_dp0_vote_trace:
         args.dsi0_panel_discovery = True
@@ -808,6 +810,10 @@ def main():
         parser.error("--ram-composer-exec-trace requires --ram-composer")
     if args.ram_composer_late_usb and not args.ram_composer_exec_trace:
         parser.error("--ram-composer-late-usb requires --ram-composer-exec-trace")
+    if args.ram_composer_uic_trace:
+        if not args.ram_composer:
+            parser.error("--ram-composer-uic-trace requires --ram-composer")
+        args.ufs_uic_trace = True
     if args.dsi0_phy_reset_uic_trace:
         args.dsi0_phy_reset_trace = True
         args.ufs_uic_trace = True
