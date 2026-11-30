@@ -10959,6 +10959,43 @@ slot and capacity preflight, full `vendor_boot_b` readback, and a timed
 return to stock A. Record both the phone UDC state and the longer Mac USB
 observation to distinguish delayed attachment from a host routing failure.
 
+###### Attended v18 delayed-USB Composer fixture
+
+On 2026-11-30 the owner approved one v18 trial. Stock A passed live exact-D1
+fingerprint, boot completion, enforcing SELinux, original VBMeta and battery
+checks. The unchanged rescue's five B images and full 64 MiB
+`vendor_boot_b` readback passed. Its descriptor-verified ACM reader copied
+all nine NV partitions to a new private Mac backup. The phone checked each
+partition against a separate full read; an independent Mac pass checked
+all 3,392,151,552 bytes against the nine SHA-256 entries, sizes, the
+read-only and unmounted inventory, and private file modes. No stock Android
+boot intervened between this backup and v18. The v18 five-image stage,
+capacities, stock A recovery state and full 64 MiB readback then passed.
+
+The longer host observer found a verified ACM callout at 38.671 seconds
+after observation began, beyond v17's 35-second cutoff. The sender
+transferred and verified the complete 127,569,766-byte Composer payload.
+This confirms a delayed host attachment for **this** v18 boot; it does not
+establish that the prior v17 device would have attached. The retained
+console has wrapped away the early phone-side USB status samples, so this
+run cannot independently compare its UDC state with the host observation.
+
+The bounded collector exported an intact exec trace at 114.327679 seconds
+with 36,720 records and 64 init execs. It reported the first failed init
+exec as `/apex/com.android.runtime/bin/crash_dump64` with `ret=-2`, then
+`default-ns fd unavailable or ambiguous`. It made **no** default-namespace
+path measurements. The retained console also shows repeated `vendor_init`
+subcontext `execv` failures with `ENOENT`; the alias and ELF interpreter
+question therefore remains open. The independent timer requested the warm
+return at 120.005389 seconds. Fastboot returned, A was selected, and exact
+D1 Android completed boot with enforcing SELinux and unchanged VBMeta.
+The nine-partition backup and raw captures remain private on the Mac.
+
+Before another powered trial, distinguish why the collector could not
+identify PID 1's default mount namespace fd, then build a narrowly scoped
+passive path check. Another trial requires separate owner approval and a
+fresh verified NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
