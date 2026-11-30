@@ -22,6 +22,17 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
+- **Intermittent fixture startup.** Stock D1 UFS link startup timed out
+  before the intended diagnostic in three B boots: the
+  [PHY-reset trace](#attended-stock-d1-phy-reset-trace), the
+  [frame-start IRQ guard trial](#attended-output-0-frame-start-irq-guard-trial),
+  and the [first v17 attempt](#attended-v17-default-namespace-fixture-attempt).
+  The guarded rescue's USB reader also failed to appear in three attempts
+  ([shader backup](#attended-shader-corrected-ram-composer-trial),
+  [first v16 attempt](#offline-v16-composer-subcontext-path-fixture), and
+  [v17 retry](#attended-v17-default-namespace-fixture-attempt)), with no
+  new pstore record explaining those failures. Each stopped before its
+  intended diagnostic and returned to stock A; the causes remain open.
 
 See the [D1 recovery and trial record](NOTES.md#november-d1-recovery-and-first-light-checks)
 and the [kernel provenance and fixtures](bringup/README.md). Coordinate with
@@ -10979,6 +10990,15 @@ This confirms a delayed host attachment for **this** v18 boot; it does not
 establish that the prior v17 device would have attached. The retained
 console has wrapped away the early phone-side USB status samples, so this
 run cannot independently compare its UDC state with the host observation.
+
+The first complete timestamp in retained `console-ramoops-0` is
+70.473413 seconds. It contains
+**zero** `init: starting service` lines and **zero** `storageproxyd` lines;
+the saved `SYSTEM_LAST_KMSG` dump contains neither line type. The console
+wrapped before the earlier service-start window, so these captures cannot
+identify which services started or prove that `storageproxyd` never started
+earlier in this boot. The fixture's six-service allowlist is a packaging
+check, not a substitute for that missing runtime evidence.
 
 The bounded collector exported an intact exec trace at 114.327679 seconds
 with 36,720 records and 64 init execs. It reported the first failed init
