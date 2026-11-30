@@ -10782,6 +10782,40 @@ failed rescue, so the reason it missed USB remains unknown. Another attempt
 requires a fresh approval and another guarded rescue; the v15 backup is
 older than this stock A boot.
 
+The owner approved one v16 retry on 2026-11-30. This rescue copied all nine
+NV partitions (3,392,151,552 bytes); phone-side checks and an independent Mac
+pass matched every size and SHA-256 and confirmed private modes. The five v16
+images passed live preflight, including full `vendor_boot_b` readback. The
+correct Composer sender transferred and verified all 127,569,766 payload
+bytes through a configured high-speed USB gadget. The NV guard passed, and
+the RAM root, four read-only EROFS partitions, Runtime APEX, bootstrap linker,
+GPU clock provider and Trusty IPC reached their pre-handoff checks. The v16
+alias preflight found the same init inode at both names at 29.135940 seconds.
+
+Stock init entered enforcing SELinux, completed `SetupMountNamespaces` at
+32.854477 seconds, and forked `vendor_init` at 32.857332 seconds. Its first
+subcontext `execv` still failed with `ENOENT` at 32.859401 seconds. The intact
+42-second trace had 6,838 records and identified the first failed exec as
+`/grizzly-composer-root/system/bin/init`, `ret=-2`. Only `logd` and
+`servicemanager` reached service start; the latter failed its own exec with
+permission denied. Thus the earlier chroot inode check does **not** establish
+that the subcontext can execute after namespace setup. The 50-second return
+reached Fastboot, stock A was selected, and exact D1 Android booted with
+enforcing SELinux and unchanged VBMeta digest.
+
+In AOSP Android 16 init, the subcontext child switches to the *default* mount
+namespace before deriving its executable path and calling `execv`; namespace
+setup clones that namespace, then switches init back to *bootstrap*.
+Sources: [subcontext.cpp](https://android.googlesource.com/platform/system/core/+/android16-release/init/subcontext.cpp),
+[mount_namespace.cpp](https://android.googlesource.com/platform/system/core/+/android16-release/init/mount_namespace.cpp).
+This is a specific explanation for why the v16 pre-handoff check is
+insufficient, not proof that the D1 alias disappears there. `ENOENT` can also
+come from the ELF interpreter. Before changing the mount layout, inspect the
+same alias, `/system/bin/init`, and its bootstrap linker from the default
+namespace after `SetupMountNamespaces`. Keep the 50-second timer, NV guard,
+read-only UFS and stock A return; another powered trial requires fresh owner
+approval and a new verified backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
