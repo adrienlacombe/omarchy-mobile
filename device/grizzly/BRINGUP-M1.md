@@ -11445,6 +11445,40 @@ interrupt delivery or waiter completion. The raw records and fresh NV
 backup remain private. Redundant vendor boot readbacks were discarded
 after matching hashes were recorded.
 
+A later review of the retained 70–120-second window found a separate
+Composer result. At 114.425 seconds, the already-armed exec collector
+reported an intact trace (`records=56158`, `init_execs=64`). Its first
+captured failed stock-init exec was
+`/grizzly-composer-root/system/bin/init`, `ret=-2`; the correlated
+`open_exec` for that same thread attempted its ELF interpreter path
+`/system/bin/bootstrap/linker64` and returned `-2` (`ENOENT`). The
+retained console also repeats the subcontext `execv` failure. The
+collector then inspected PID 1's FDs: both mount-namespace FDs matched
+PID 1's current namespace, and its short-lived child found the init
+alias and bootstrap linker in PID 1's root. Those path checks happened
+**after** the failed exec and in the collector's child. They do not
+measure the failing thread's root or mount view at the interpreter open.
+The recorded `ENOENT` therefore narrows the Composer failure to the
+interpreter lookup but does not yet identify why that lookup failed.
+This finding does not change the v22 UIC result: the early UIC rows were
+still lost. The next Composer diagnostic should capture the failing
+thread's root and namespace at `open_exec` without executing another
+stock init or reading unpowered hardware.
+
+AOSP Android 16's
+[`Subcontext::Fork`](https://android.googlesource.com/platform/system/core/+/android16-release/init/subcontext.cpp)
+switches the child to the default mount namespace before `execv`, and
+[`SetupMountNamespaces`](https://android.googlesource.com/platform/system/core/+/android16-release/init/mount_namespace.cpp)
+uses one namespace in recovery or Microdroid. The two matching PID 1
+FDs are consistent with that one-namespace branch, but the collector
+did not capture the branch decision when D1 init made it. Nor does
+this AOSP source prove the exact D1 binary's behavior. A read-only
+stock-A ADB check confirmed the expected D1 kernel release and A slot,
+but the shell was denied access to `/sys/kernel/btf/vmlinux`. Do not
+derive a kernel `task_struct` offset from another build to probe the
+child's root; a future same-thread probe needs a verified D1 layout or
+a kernel API that avoids such offsets.
+
 The next fixture should keep the same pre-UFS Composer setup but end
 after exporting the bounded UIC trace, before the later Android init
 log traffic overwrites the retained console. Its return deadline must
