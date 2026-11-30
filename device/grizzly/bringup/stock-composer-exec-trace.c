@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: MIT
 #define _GNU_SOURCE
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <linux/magic.h>
+#include <sched.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
+#include <sys/wait.h>
 #include <sys/vfs.h>
 #include <sys/xattr.h>
 #include <time.h>
@@ -19,6 +22,7 @@
 #define COLLECTOR "/grizzly-composer/trace-collector"
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
+#define RAM_ROOT "/grizzly-composer-root"
 #define EXPORT_DEADLINE 42
 #define MAX_LINES 65536
 #define MAX_ATTEMPTS 64
@@ -223,6 +227,120 @@ static bool export_trace(void)
     return true;
 }
 
+/* AOSP init opens both mount namespace fds before starting vendor_init. The
+ * collector remains outside the chroot, so it can find the one held by PID 1
+ * that differs from PID 1's bootstrap namespace. A child performs all later
+ * checks and dies before the independent return timer. No mount is changed. */
+static bool read_ns_name(const char *path, char *name, size_t length)
+{
+    ssize_t size = readlink(path, name, length - 1);
+    if (size < 7 || size >= (ssize_t)length - 1)
+        return false;
+    name[size] = '\0';
+    if (strncmp(name, "mnt:[", 5) || name[size - 1] != ']')
+        return false;
+    for (ssize_t i = 5; i < size - 1; i++)
+        if (!isdigit((unsigned char)name[i]))
+            return false;
+    return true;
+}
+
+static int find_default_ns(void)
+{
+    char bootstrap[64], candidate[64] = { 0 }, name[64], path[96];
+    struct dirent *entry;
+    int selected = -1;
+    DIR *fds;
+
+    if (!read_ns_name("/proc/1/ns/mnt", bootstrap, sizeof(bootstrap)))
+        return -1;
+    fds = opendir("/proc/1/fd");
+    if (!fds)
+        return -1;
+    while ((entry = readdir(fds))) {
+        const char *digit = entry->d_name;
+        if (!*digit)
+            continue;
+        while (isdigit((unsigned char)*digit))
+            digit++;
+        if (*digit || snprintf(path, sizeof(path), "/proc/1/fd/%s", entry->d_name) >=
+                          (int)sizeof(path) ||
+            !read_ns_name(path, name, sizeof(name)) || !strcmp(name, bootstrap))
+            continue;
+        if (candidate[0] && strcmp(candidate, name)) {
+            if (selected >= 0) close(selected);
+            selected = -1;
+            break;
+        }
+        if (selected < 0) {
+            selected = open(path, O_RDONLY | O_CLOEXEC);
+            if (selected < 0)
+                break;
+            strcpy(candidate, name);
+        }
+    }
+    closedir(fds);
+    return selected;
+}
+
+static void report_path(const char *label, const char *path)
+{
+    char report[320];
+    struct stat st;
+    int result = stat(path, &st), failure = result < 0 ? errno : 0;
+    snprintf(report, sizeof(report), "default-ns %s stat=%d errno=%d dev=%llu ino=%llu",
+             label, result, failure, result < 0 ? 0ULL : (unsigned long long)st.st_dev,
+             result < 0 ? 0ULL : (unsigned long long)st.st_ino);
+    trace_log(report);
+}
+
+static void inspect_default_ns(void)
+{
+    int namespace_fd = find_default_ns();
+    pid_t child;
+    int status;
+
+    if (namespace_fd < 0) {
+        trace_log("default-ns fd unavailable or ambiguous");
+        return;
+    }
+    child = fork();
+    if (child == 0) {
+        char name[64];
+        alarm(2);
+        if (chroot(RAM_ROOT) < 0 || chdir("/") < 0) {
+            trace_log("default-ns child chroot failed");
+            _exit(1);
+        }
+        report_path("bootstrap-init", "/system/bin/init");
+        report_path("bootstrap-alias", RAM_ROOT "/system/bin/init");
+        report_path("bootstrap-linker", "/system/bin/bootstrap/linker64");
+        if (setns(namespace_fd, CLONE_NEWNS) < 0) {
+            char report[96];
+            snprintf(report, sizeof(report), "default-ns setns failed errno=%d", errno);
+            trace_log(report);
+            _exit(1);
+        }
+        if (read_ns_name("/proc/self/ns/mnt", name, sizeof(name))) {
+            char report[96];
+            snprintf(report, sizeof(report), "default-ns entered %s", name);
+            trace_log(report);
+        }
+        report_path("init", "/system/bin/init");
+        report_path("alias", RAM_ROOT "/system/bin/init");
+        report_path("bootstrap-linker", "/system/bin/bootstrap/linker64");
+        report_path("runtime-linker", "/apex/com.android.runtime/bin/linker64");
+        _exit(0);
+    }
+    close(namespace_fd);
+    if (child < 0) {
+        trace_log("default-ns child fork failed");
+        return;
+    }
+    if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status))
+        trace_log("default-ns check incomplete");
+}
+
 int main(int argc, char **argv)
 {
     struct stat st;
@@ -245,7 +363,9 @@ int main(int argc, char **argv)
             major(st.st_rdev) != 1 || minor(st.st_rdev) != 11)
             return EXIT_FAILURE;
         log_fd = (int)fd;
-        return export_trace() ? EXIT_SUCCESS : EXIT_FAILURE;
+        bool intact = export_trace();
+        inspect_default_ns();
+        return intact ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (argc != 2 || strcmp(argv[1], "start") ||
         lstat(COLLECTOR, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||

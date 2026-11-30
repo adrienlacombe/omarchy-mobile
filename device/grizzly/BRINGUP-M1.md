@@ -10816,6 +10816,34 @@ namespace after `SetupMountNamespaces`. Keep the 50-second timer, NV guard,
 read-only UFS and stock A return; another powered trial requires fresh owner
 approval and a new verified backup after this stock A boot.
 
+###### Offline v17 default-namespace path fixture
+
+The next collector keeps the v16 exec trace and adds a bounded diagnostic
+after its 42-second export. From outside the chroot, it finds PID 1's held
+default mount namespace fd only when it differs unambiguously from PID 1's
+current bootstrap namespace. A short-lived child enters the same RAM chroot,
+reports the init alias and bootstrap linker before the namespace switch,
+joins the default namespace, then reports `/system/bin/init`, the alias,
+`/system/bin/bootstrap/linker64`, and the Runtime APEX linker again. Each
+report includes the `stat` result and errno; the child has a two-second
+deadline. If namespace discovery or `setns` fails, the collector logs that
+limit and still exports the original exec trace. The diagnostic reads only
+RAM and read-only EROFS paths, does not execute a second stock init, and does
+not change the independent 50-second return.
+
+The static ARM64 collector compiled with `-Wall -Wextra -Werror`; its
+offline exec-trace replay and loss checks passed. The v17 five-image bundle
+was repacked from v16. Only `grizzly-composer/trace-collector` changed in
+the appended CPIO; the other four boot images and the 127,569,766-byte
+Composer payload are unchanged. Archive and signed-ramdisk roundtrips,
+AVB RSA-4096 verification, and five image hashes passed. The new
+`init_boot.img` SHA-256 is
+`a55ae1f108191e80f82961330c51a2803813f87c96773329de2dce933ef071b9`.
+This is an offline candidate, not a D1 namespace result. The next attended
+boot still needs a fresh, independently verified nine-partition backup after
+the latest stock A boot, live slot preflight, full `vendor_boot_b` readback,
+owner approval, and the timed return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
