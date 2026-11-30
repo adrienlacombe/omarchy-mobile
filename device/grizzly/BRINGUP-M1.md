@@ -11244,6 +11244,29 @@ The raw USB observation and kernel records remain private on the Mac.
 Another v21 attempt requires a new owner approval and a fresh verified
 backup after this stock A boot.
 
+The owner approved one unchanged v21 retry on 2026-11-30. Exact D1 stock A
+passed the preflight. A new private rescue backup again passed phone-side
+and independent Mac verification for all nine read-only, unmounted NV
+partitions (3,392,151,552 bytes). Android did not boot between that backup
+and the retry. The same five v21 images passed the live B stage check and
+full 64 MiB `vendor_boot_b` readback while A remained selected.
+
+The Composer endpoint again did not enumerate on the Mac, and no payload
+was transferred. The matching retained boot record shows `ufs.ko` loaded
+at 2.436940 seconds, calibration completed at 2.665935 seconds, and the
+same DME SET of lane attribute `0x1560` to `2` timed out at 3.200752
+seconds. Link startup and the asynchronous scan returned `-110`; all nine
+NV labels were missing and the inventory stopped at 22.705491 seconds.
+The new interpreter-open probes were never armed. No stock init service
+or `storageproxyd` started in this bounded record. The independent warm
+return fired at 120.006791 seconds, Fastboot confirmed A selected, and
+exact D1 stock Android booted with `sys.boot_completed=1`, enforcing
+SELinux and verity, and the original VBMeta digest. The private raw logs
+and fresh backup are retained on the Mac. Two consecutive v21 boots have
+now stopped at the same stock UFS lane setup step before reaching the
+diagnostic; neither measures the interpreter-open cause. Do not treat
+another unchanged retry as a trace result.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
