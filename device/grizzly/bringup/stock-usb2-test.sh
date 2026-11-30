@@ -39,6 +39,39 @@ stock_usb2_receive_composer() {
     printf 'GRIZZLY-COMPOSER-OK\n' >&3 && "$receive_bb" sleep 1
 }
 
+# UDC core serves both attributes from the gadget state; neither reads MMIO.
+# Restrict the values before writing them to the retained kernel console.
+stock_usb2_udc_snapshot() {
+    snapshot_udc=$1
+    IFS= read -r snapshot_state < "$snapshot_udc/state" || return 1
+    IFS= read -r snapshot_speed < "$snapshot_udc/current_speed" || return 1
+    case $snapshot_state in
+        'not attached') snapshot_state=not-attached ;;
+        attached|powered|reconnecting|unauthenticated|default|addressed|configured|suspended|UNKNOWN) ;;
+        *) return 1 ;;
+    esac
+    case $snapshot_speed in
+        UNKNOWN|low-speed|full-speed|high-speed|wireless|super-speed|super-speed-plus) ;;
+        *) return 1 ;;
+    esac
+    printf 'state=%s speed=%s\n' "$snapshot_state" "$snapshot_speed"
+}
+
+# Bound sampling to 27 seconds after binding; the return timer stays independent.
+stock_usb2_udc_watch() {
+    watch_bb=$1
+    watch_udc=$2
+    watch_index=1
+    for watch_delay in 1 2 4 8 12; do
+        "$watch_bb" sleep "$watch_delay" || return 1
+        watch_status=$(stock_usb2_udc_snapshot "$watch_udc") ||
+            watch_status='state=unavailable speed=unavailable'
+        printf '<6>grizzly-stock-inventory: USB2 UDC sample=%s %s\n' \
+            "$watch_index" "$watch_status" > /dev/kmsg || return 1
+        watch_index=$((watch_index + 1))
+    done
+}
+
 # The worker runs with a deadline and opens the verified tty before binding the UDC.
 stock_usb2_exchange() {
     exchange_bb=$1
@@ -53,6 +86,17 @@ stock_usb2_exchange() {
         IFS= read -r exchange_bound < "$exchange_gadget/UDC" &&
         [ "$exchange_bound" = a210000.dwc3 ] || exit 11
     printf '<6>grizzly-stock-inventory: USB2 diagnostic ready udc=a210000.dwc3\n' > /dev/kmsg
+    if [ "$exchange_mode" = composer-receiver ]; then
+        exchange_udc=/sys/class/udc/a210000.dwc3
+        exchange_status=$(stock_usb2_udc_snapshot "$exchange_udc") ||
+            exchange_status='state=unavailable speed=unavailable'
+        printf '<6>grizzly-stock-inventory: USB2 UDC sample=0 %s\n' \
+            "$exchange_status" > /dev/kmsg || :
+        stock_usb2_udc_watch "$exchange_bb" "$exchange_udc" 3>&- &
+        exchange_watch_pid=$!
+        trap 'kill "$exchange_watch_pid" 2>/dev/null || :; wait "$exchange_watch_pid" 2>/dev/null || :' 0
+        trap 'exit 1' HUP INT TERM
+    fi
     if [ "$exchange_mode" = nv-reader ]; then
         /grizzly-inventory/nv-reader <&3 >&3 3>&- || exit 15
         "$exchange_bb" sleep 2 && exec 3>&- || exit 14

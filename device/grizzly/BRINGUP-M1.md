@@ -10646,6 +10646,35 @@ fresh NV backup and separate approval. If the next host observation is
 still empty, inspect the phone's UDC state after binding before changing
 the Composer handoff.
 
+###### Offline Composer UDC status follow-up
+
+The v14 worker checked the `a210000.dwc3` UDC path and its readable
+`state` and `current_speed` attributes before binding, but sampled their
+values only after the blocking exchange. The 50-second independent return
+can preempt that final sample. In the Linux UDC core, the two read-only
+attributes return the gadget's cached state and speed; their show functions
+do not access controller registers. This is source evidence for the access
+path, not a live D1 result.
+
+The next Composer receiver records a bounded UDC status line immediately
+after binding and again approximately 1, 3, 7, 15 and 27 seconds later.
+Only the kernel's documented state and speed names enter the retained
+console; an unavailable or unfamiliar value is reported as unavailable.
+The observer closes its copy of the ACM tty, is stopped when the receiver
+exits, and adds no USB role, gadget, block, MMIO or timer writes. The host's
+bounded candidate observer and strict verified-port check remain unchanged.
+
+For one attended follow-up, take a fresh, independently verified nine-partition
+NV backup after the latest stock A boot, stage and read back the five checked
+slot B images, start the host observer before boot, and capture the UDC lines
+and host candidate snapshots. A persistent `not-attached`/`UNKNOWN` pair
+would direct the next investigation to the cable, Type-C data path and PHY;
+`default` or `addressed` would show partial enumeration; `configured`
+without an ACM callout would direct it to descriptors or the macOS driver.
+These states alone do not prove a root cause. Stop if the NV guard, return
+timer or stock A recovery check fails. Send no payload without a verified
+ACM endpoint; return to stock A and retain ramoops before another change.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
