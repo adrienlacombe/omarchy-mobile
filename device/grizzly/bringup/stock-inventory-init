@@ -960,6 +960,15 @@ if [ -e "$composer_uic_capture_marker" ] || [ -L "$composer_uic_capture_marker" 
     fi
     composer_uic_capture_only=yes
 fi
+composer_outer_linker_marker=/grizzly-inventory/ram-composer-outer-linker
+if [ -e "$composer_outer_linker_marker" ] || [ -L "$composer_outer_linker_marker" ]; then
+    if [ "$fixture" != composer ] || [ "$nv_guard_requested" != yes ] ||
+       [ "$composer_uic_capture_only" = yes ] ||
+       [ ! -f "$composer_outer_linker_marker" ] ||
+       [ -L "$composer_outer_linker_marker" ]; then
+        end_inventory "Composer outer linker diagnostic is ambiguous or incomplete"
+    fi
+fi
 dsi0_manifest=/grizzly-inventory/dsi0.modules
 dsi0_pll_requested=no
 dsi0_genpd_requested=no

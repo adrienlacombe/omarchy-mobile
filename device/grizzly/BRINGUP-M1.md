@@ -11532,6 +11532,45 @@ it does not establish whether a failed command loses its IRQ, receives an
 error reply, or times out after completion. Any further powered trial needs
 a fresh verified NV backup after this stock A boot and separate approval.
 
+###### Offline v24 Composer outer-linker diagnostic
+
+The v22 trace proves that an `open_exec` of
+`/system/bin/bootstrap/linker64` failed for a stock-init subcontext, while
+the later PID 1 root check found that path. An outer-root lookup is one
+possible explanation, not a finding: AOSP's subcontext normally inherits
+PID 1's root, and the exact D1 child's root at the failed open has not
+been observed. The verified v22 factory initramfs prefix contains
+`/system/bin` but no `/system/bin/bootstrap`; the appended inventory
+CPIO likewise adds no outer `/system` path. Thus the interpreter would be
+missing if that child used the outer initramfs root.
+
+The v24 diagnostic adds a regular, fail-closed marker. Only with that
+marker and the Composer NV guard, it verifies that outer `/system` and
+`/system/bin` are directories on the same filesystem as `/`, that
+`/system/bin/bootstrap` is
+absent, and that the exact bound Runtime APEX linker exists under the
+private RAM root. It creates only the outer rootfs
+`/system/bin/bootstrap/linker64` symlink to that already verified inode
+and checks its device/inode. The normal stock-init chroot's interpreter
+path and the v22 exec trace, UFS probes, NV guard and 120-second return
+remain in place. If the correlated interpreter open becomes a file
+return, that supports an outer-root lookup; if it remains `ENOENT`, this
+single alias did not address the failure. Neither outcome by itself
+proves that Composer started or that the child root is identified.
+
+The private v24 bundle was repacked from the hash-verified v22 images.
+Only `init`, `stock-composer-runtime.sh`, and the added marker differ in
+its appended CPIO; the other four images are byte-identical to v22.
+Archive extraction and LZ4 roundtrips, exact ramdisk readback,
+SHA256_RSA4096 AVB verification, all five hashes, shell syntax and
+ShellCheck excluding pre-existing cross-file diagnostics passed. The
+8 MiB `init_boot.img` SHA-256 is
+`701edc24999462af8bff9db1c15fe68307af790433d1877eb25e1aa3b591fc0d`.
+The slot checker passed against a saved healthy-A Fastboot snapshot with
+both D1 bootloader versions measured. This fixture has **not** booted;
+live preflight, a fresh nine-partition NV backup after the latest stock A
+boot and separate approval are required before staging it on B.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
