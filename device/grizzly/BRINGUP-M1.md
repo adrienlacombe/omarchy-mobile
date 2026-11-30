@@ -10688,6 +10688,35 @@ These states alone do not prove a root cause. Stop if the NV guard, return
 timer or stock A recovery check fails. Send no payload without a verified
 ACM endpoint; return to stock A and retain ramoops before another change.
 
+###### Attended v15 UDC-status trial
+
+On 2026-11-30 a fresh rescue copied and independently verified all nine NV
+partitions (3,392,151,552 bytes) after the latest stock A boot. The five
+v15 images passed live preflight and full `vendor_boot_b` readback. The
+host observed the fixture USB device and a descriptor-verified ACM callout.
+The retained console shows gadget bind at 8.135272 seconds, UDC sample 0
+`state=not-attached speed=UNKNOWN` immediately afterward, then an exchange
+failure at 8.730477 seconds with `state=configured speed=high-speed`.
+The receiver stopped before the one-second follow-up sample. The host
+reported `Device not configured` as the gadget was torn down.
+
+This trial used `check-stock-usb2.py`, the dummy-data client, by mistake.
+It sends `GRIZZLY-USB2-PROBE`, while the Composer receiver requires
+`GRIZZLY-COMPOSER-1` before accepting the RAM payload. The protocol mismatch
+explains the immediate receiver failure; it does not identify a USB
+enumeration fault. The UDC reached `configured`, and the host saw a verified
+ACM callout. The 50-second timer returned to Fastboot, stock A was selected,
+and exact D1 Android booted with enforcing SELinux and the original VBMeta
+digest. No Composer payload transferred and no stock init service started.
+
+For the next attended Composer trial, start
+`send-stock-composer.py --observe NEW_PRIVATE_JSONL_PATH` with the verified
+`composer-final.erofs.tar.zst` before booting B. Its request and the packed
+`grizzly-composer/payload.sha256` both match the 127,569,766-byte RAM payload.
+Do not use `check-stock-usb2.py` for Composer mode. Take another fresh NV
+backup after the stock A boot, get separate trial approval, and keep the
+same 50-second return and stock A checks.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
