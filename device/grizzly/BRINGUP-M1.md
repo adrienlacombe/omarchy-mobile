@@ -11073,6 +11073,34 @@ namespace. It must make no mount changes or hardware reads and retain the
 NV guard and independent timed return. Another powered trial needs fresh
 approval and a new verified NV backup after this stock A boot.
 
+###### Offline v20 PID 1 root path fixture
+
+The v19 FD result permits one narrow fallback: when the complete PID 1 FD
+scan finds exactly two mount namespace FDs, both equal to PID 1's current
+namespace, zero alternates, and zero read errors, the collector starts a
+short-lived child with a two-second alarm. That child joins PID 1's current
+mount namespace and chroots to `/proc/1/root`. It only `stat`s
+`/system/bin/init`, the `/grizzly-composer-root/system/bin/init` alias,
+the bootstrap and runtime linkers, and `/system/bin/recovery`. An inability
+to join or chroot is logged with `errno`; no path result is inferred. If
+an alternate FD exists, the prior guarded default-namespace check runs.
+All other ambiguous scans still stop without path checks. This does not
+execute stock init or change any mount, UFS, or hardware state.
+
+The v20 static ARM64 collector compiled with `-Wall -Wextra -Werror` and
+passed the exec trace replay and loss checks. Its repacked archive changes
+only `grizzly-composer/trace-collector` from the verified v19 bundle; the
+other four images match v19 byte for byte. CPIO and LZ4 roundtrips, the
+8 MiB `init_boot` SHA256_RSA4096 AVB verification, all five image hashes,
+and an offline size and slot preflight against the saved v19 Fastboot
+variables passed. The local `init_boot.img` SHA-256 is
+`110a92fdd2a01824f8b7f24ed2994c0faa7476e16ee818e6d0739704512120f1`.
+This fixture has **not** booted. A live trial still needs separate owner
+approval, a new independently verified nine-partition NV backup after the
+latest stock A boot, live slot and capacity checks, full vendor boot
+readback, the verified Composer sender armed with `--wait 50`, and the
+120-second return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
