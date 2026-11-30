@@ -53,7 +53,12 @@ start_return_timer() {
             composer)
                 if [ -f /grizzly-inventory/ram-composer-exec-trace ] &&
                    [ ! -L /grizzly-inventory/ram-composer-exec-trace ]; then
-                    delay=50
+                    if [ -f /grizzly-inventory/ram-composer-late-usb ] &&
+                       [ ! -L /grizzly-inventory/ram-composer-late-usb ]; then
+                        delay=120
+                    else
+                        delay=50
+                    fi
                 else
                     delay=90
                 fi ;;

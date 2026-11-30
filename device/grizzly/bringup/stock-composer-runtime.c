@@ -15,6 +15,7 @@
 #define SUBCONTEXT_ALIAS ROOT "/grizzly-composer-root"
 #define TIMER "/grizzly-composer/.timer-armed"
 #define EXEC_MARKER "/grizzly-inventory/ram-composer-exec-trace"
+#define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
 
 /* The arm64 userspace ABI for the stock binderfs control device. */
 struct binderfs_device {
@@ -37,6 +38,14 @@ static int timed_return(void)
 		if (!S_ISREG(marker_state.st_mode) || marker_state.st_uid != 0)
 			return 1;
 		deadline.tv_sec = 50;
+	} else if (errno != ENOENT) {
+		return 1;
+	}
+	if (lstat(LATE_USB_MARKER, &marker_state) == 0) {
+		if (deadline.tv_sec != 50 || !S_ISREG(marker_state.st_mode) ||
+		    marker_state.st_uid != 0)
+			return 1;
+		deadline.tv_sec = 120;
 	} else if (errno != ENOENT) {
 		return 1;
 	}

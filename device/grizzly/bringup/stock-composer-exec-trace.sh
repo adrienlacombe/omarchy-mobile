@@ -44,7 +44,14 @@ stock_composer_trace_arm() {
 }
 
 stock_composer_trace_start() {
-    stock_composer_check_time 41 &&
+    composer_trace_arm_deadline=41
+    composer_trace_export_deadline=42
+    if [ -f /grizzly-inventory/ram-composer-late-usb ] &&
+       [ ! -L /grizzly-inventory/ram-composer-late-usb ]; then
+        composer_trace_arm_deadline=113
+        composer_trace_export_deadline=114
+    fi
+    stock_composer_check_time "$composer_trace_arm_deadline" &&
         /grizzly-composer/trace-collector start || return 1
-    stock_inventory_log 'Composer init exec trace collector armed for 42-second export'
+    stock_inventory_log "Composer init exec trace collector armed for ${composer_trace_export_deadline}-second export"
 }

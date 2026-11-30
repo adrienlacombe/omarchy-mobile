@@ -10919,6 +10919,46 @@ this does not prove the v17 device would have appeared after its cutoff.
 The cause of the host/UDC mismatch remains open. Another powered trial
 needs a new verified backup after this stock A boot and separate approval.
 
+###### Offline v18 delayed-USB Composer fixture
+
+The host-observed rescue's ACM callout appeared 36.889 seconds after its
+observer started, beyond v17's 35-second Composer discovery window. This
+motivates a timing-only diagnostic; the two boots do not prove that v17's
+endpoint would eventually have appeared. The v18 sender accepts a bounded
+`--wait` option (default 35 seconds, maximum 60). For this fixture use
+`--wait 50` with a new private `--observe` file. It still requires a
+matching, verified Grizzly ACM callout before opening the port and does
+not send a payload when none appears.
+
+An empty, root-owned `ram-composer-late-usb` marker selects a 120-second
+independent warm return. It extends only the Composer USB exchange timeout
+to 90 seconds, the receive/RAM/handoff checks to 100/108/112 seconds, and
+the exec trace arm/export to 113/114 seconds. The NV guard, read-only and
+unmounted UFS checks, one-shot receiver, existing namespace collector,
+and stock A recovery remain required. The default timing without the
+marker remains the v17 timing. The source packer accepts
+`--ram-composer-late-usb` only with `--ram-composer-exec-trace`.
+
+The local v18 bundle was repacked offline from the verified v17 five-image
+bundle. Its appended CPIO changes only `init`, the USB2, Composer runtime,
+and exec trace scripts, plus the two rebuilt static ARM64 helpers; it adds
+only the empty late-USB marker. All other archive members and the other
+four boot images are byte-identical to v17. Both helpers compiled with
+`-Wall -Wextra -Werror`, the exec trace replay and loss checks passed,
+shell and Python syntax checks passed, CPIO and LZ4 roundtrips matched,
+and the 8 MiB `init_boot` passed RSA-4096 AVB verification. All five image
+hashes matched the private manifest. The new `init_boot.img` SHA-256 is
+`4defb3b4510f37656b37a17967703b1c2ac098957a7cf692dcaf8ff596398dce`.
+The saved pre-rescue Fastboot variables lack the explicit slot B bootloader
+version, so the offline `check-slot-b.py` preflight remains on hold for that
+one live read; image sizes and AVB envelopes passed. No v18 image has booted.
+
+An attended v18 trial requires new owner approval, a fresh independently
+verified nine-partition NV backup after the latest stock A boot, live D1
+slot and capacity preflight, full `vendor_boot_b` readback, and a timed
+return to stock A. Record both the phone UDC state and the longer Mac USB
+observation to distinguish delayed attachment from a host routing failure.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
