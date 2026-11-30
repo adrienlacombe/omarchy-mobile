@@ -205,6 +205,13 @@ stock_composer_partitions() {
           "$("$bb" sha256sum < "$composer_root/system/etc/grizzly-composer/ld.config.txt")" ]
 }
 
+stock_composer_subcontext_path() {
+    stock_composer_guard_recheck &&
+        [ -x "$composer_root/system/bin/init" ] &&
+        "$composer_runtime" subcontext-path || return 1
+    stock_inventory_log 'Composer RAM chroot resolves the stock init subcontext path to the same read-only ELF'
+}
+
 # Stock first-stage init mounts /mnt as tmpfs before second-stage namespace
 # setup. Keep the read-only APEX loop mounts beneath the same private tmpfs;
 # mounting it later would hide their source paths.
@@ -457,7 +464,8 @@ stock_composer_run() {
         stock_composer_fail receive
         return 1
     fi
-    if ! { stock_composer_payload && stock_composer_partitions && stock_composer_mnt &&
+    if ! { stock_composer_payload && stock_composer_partitions &&
+        stock_composer_subcontext_path && stock_composer_mnt &&
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
         stock_composer_linker_views && stock_composer_bootstrap_linker &&
