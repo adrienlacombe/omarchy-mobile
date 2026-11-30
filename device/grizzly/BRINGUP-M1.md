@@ -11133,6 +11133,17 @@ The raw console, USB observation, and backup remain private on the Mac.
 Another powered trial needs separate approval and a fresh verified NV
 backup after this stock A boot.
 
+For the next diagnostic, AOSP's
+[`Subcontext::Fork`](https://android.googlesource.com/platform/system/core/+/android16-release/init/subcontext.cpp)
+switches to its default mount namespace before calling `GetExecutablePath()`
+and `execv()`. The latter obtains the path from `/proc/self/exe` in
+[`libbase`](https://android.googlesource.com/platform/system/libbase/+/refs/heads/android16-qpr1-release/file.cpp).
+The exact string and executable/interpreter open results in the failing
+child remain unmeasured. An offline follow-up should first read the stock
+init ELF interpreter and compare it with the RAM image and the candidate
+paths. A guarded live probe, if still needed, should measure the child at
+`execv` without executing a second init or changing mount or device state.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
