@@ -11343,6 +11343,41 @@ send, a missing or masked completion, and a waiter that misses a delivered
 reply. Another B boot requires a fresh owner approval and NV backup after
 this stock A boot.
 
+###### Attended stock D1 lane UIC trace retry
+
+On 2026-11-30 the owner approved one retry of the unchanged, verified
+lane-UIC fixture. Exact D1 stock A passed preflight. The guarded rescue
+again copied and independently verified all nine NV partitions
+(3,392,151,552 bytes) to a private Mac directory from read-only,
+unmounted sources. Stock Android did not boot between that backup and the
+single slot B UIC boot. Both five-image B stages and their full 64 MiB
+`vendor_boot_b` readbacks passed. A was selected for each return.
+
+The seven probes armed at kernel uptime 0.984755 seconds, before the
+factory `ufs.ko` load at 1.335316 seconds. This run also reached a
+successful UFS startup. The trace clock recorded the first
+`DME_SET 0x1560=2` dispatch through successful wait at
+1.531872–1.531909 seconds: `IS=0x400`, `IE=0x470`, reply ARG2/ARG3 zero,
+return 0. The second completed at 1.553355–1.553384 seconds with
+`IS=0x400`, `IE=0x171ef5`, reply ARG2/ARG3 zero and return 0. The
+intervening `PA_PWRMODE=0x44` and `DME_GET 0x1587` completed, as did
+the following `PA_PWRMODE=0x11`. The trace retained 25/25 events,
+counted both lane dispatches, reported zero omitted, malformed or lost
+rows, and all seven probes reported zero misses. The 29 selected UIC
+rows and the entire 61-line filtered report match byte for byte between
+ramoops and the matching `SYSTEM_LAST_KMSG` entry.
+
+The NV read-only guard completed for all nine targets with
+`capture_ok=yes`. The 90-second timer requested a warm return at kernel
+uptime 90.854761 seconds. Fastboot returned with stock A selected;
+exact D1 Android completed boot with SELinux and verity enforcing and
+the original VBMeta digest. Raw traces and the backup remain private.
+This is a second successful `0x1560` baseline. Neither attended lane-UIC
+trace boot reproduced the earlier intermittent v21 timeout, so neither
+identifies where the failing command loses completion. A further trial
+requires fresh owner approval and a fresh verified NV backup after the
+latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
