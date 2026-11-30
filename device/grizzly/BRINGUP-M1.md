@@ -10664,6 +10664,19 @@ The observer closes its copy of the ACM tty, is stopped when the receiver
 exits, and adds no USB role, gadget, block, MMIO or timer writes. The host's
 bounded candidate observer and strict verified-port check remain unchanged.
 
+The v15 five-image bundle was packaged and checked offline from the verified
+v14 bundle. Only `grizzly-inventory/usb2-test.sh` changed in the appended
+init_boot CPIO; the other four images are byte-identical to v14. The new
+`init_boot.img` is 8 MiB, has SHA-256
+`2a6e10a4697e29d4226ad91743205e61b72e997fb71fe4eb8945905721438468`,
+and passes AVB SHA256_RSA4096 verification. Re-extraction confirmed header
+version 4, Android 17 / 2026-11 patch level, and the exact new ramdisk.
+All five bundle hashes pass the manifest check. The saved Fastboot snapshot
+confirms healthy stock A and image sizes, but the slot-B bootloader version
+was unmeasured there; the live preflight must resolve that hold before any
+staging. This bundle has not been booted, and no live UDC status has been
+observed from it.
+
 For one attended follow-up, take a fresh, independently verified nine-partition
 NV backup after the latest stock A boot, stage and read back the five checked
 slot B images, start the host observer before boot, and capture the UDC lines
