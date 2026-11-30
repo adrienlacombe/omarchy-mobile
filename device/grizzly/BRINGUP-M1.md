@@ -11452,6 +11452,27 @@ still cover the 20-second failed-disk scan. Another powered trial
 requires a separate owner approval and a fresh verified NV backup after
 this stock A boot.
 
+###### Offline Composer UIC capture-only fixture
+
+The v23 fixture implements that shorter capture. It retains v22's stock
+module order, seven passive UIC probes, UFS trace export, and read-only
+NV guard. A regular `ram-composer-uic-capture-only` marker, accepted only
+with the Composer, UIC and NV guard markers and without `ram-composer-late-usb`,
+stops PID 1 after the UIC trace and NV guard. It does not start the Composer
+USB receiver or accept a payload. Both the independent Composer timer and
+the fallback timer use the existing 50-second exec-trace deadline, which
+covers the bounded 20-second disk scan even on a UFS failure. The seven
+probe result rows are emitted before the quiet wait for that timer.
+
+The private five-image bundle was repacked from the hash-verified v22 image.
+Only `init` and the two capture-mode markers changed in its CPIO; the other
+four boot images are byte-identical to v22. The RSA-4096 AVB footer and
+unpacked ramdisk were verified offline. `init_boot.img` SHA-256 is
+`2be46065baebb384818f75e2765381f068f5bd67aec040253e6b333c7cbb4d5a`.
+This is an unbooted diagnostic; it has no hardware result. A new attended
+trial requires a fresh verified nine-partition NV backup and separate
+approval under `AGENTS.md`.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
