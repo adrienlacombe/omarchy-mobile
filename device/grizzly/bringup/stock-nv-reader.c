@@ -22,6 +22,7 @@
 
 #define SNAPSHOT "/grizzly-inventory/nv-verified"
 #define RUNTIME "/grizzly-inventory/usb2-runtime"
+#define HOST_PROBED "/grizzly-inventory/nv-host-probed"
 #define BLOCK_CLASS "/sys/class/block"
 #define MOUNTINFO "/proc/self/mountinfo"
 #define BUSYBOX "/grizzly-inventory/busybox"
@@ -232,6 +233,22 @@ static bool trusted_ram_file(int fd, mode_t mode, bool directory)
            (filesystem.f_type == TMPFS_MAGIC || filesystem.f_type == RAMFS_MAGIC) &&
            (directory ? S_ISDIR(status.st_mode) : S_ISREG(status.st_mode)) &&
            status.st_uid == 0 && (status.st_mode & 07777) == mode;
+}
+
+static bool mark_host_probed(void)
+{
+    int fd = open(HOST_PROBED, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                  0600);
+
+    if (fd < 0 && errno == EEXIST)
+        fd = open(HOST_PROBED, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    bool valid = trusted_ram_file(fd, 0600, false);
+
+    if (close(fd))
+        valid = false;
+    return valid;
 }
 
 static bool load_snapshot(void)
@@ -679,7 +696,7 @@ static bool serial_loop(int runtime)
                 send_error("GUARD");
                 break;
             }
-            if (!probe_reply())
+            if (!probe_reply() || !mark_host_probed())
                 break;
             continue;
         }
