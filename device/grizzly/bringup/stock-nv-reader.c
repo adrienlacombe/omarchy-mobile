@@ -553,11 +553,12 @@ static int read_request(char request[REQUEST_SIZE], bool initial)
 
         if (count < 0 && errno == EINTR)
             continue;
-        /* Gadget ACM can return EOF after USB configuration but before the
-         * host opens its callout. Only the first, empty request may wait.
+        /* Gadget ACM can return EOF or EIO after USB configuration but before
+         * the host opens its callout. Only the first, empty request may wait.
          * The independent no-host return remains the outer safety bound.
          */
-        if (count == 0 && initial && used == 0) {
+        if (initial && used == 0 &&
+            (count == 0 || (count < 0 && (errno == EIO || errno == EAGAIN)))) {
             struct timespec now;
             struct timespec pause = {.tv_nsec = 100000000};
 

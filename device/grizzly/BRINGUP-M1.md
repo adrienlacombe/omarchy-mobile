@@ -12165,12 +12165,13 @@ booted.** The private raw pre-rescue Fastboot capture is retained.
 
 UDC `configured` does not prove that the Mac has opened its ACM callout.
 The immediate reader exit is consistent with an initial zero-byte tty read
-before the host open; the saved trace does not prove that this was its exact
-exit condition. The reader now tolerates only an empty initial EOF, with a
-120-second monotonic deadline. A partial request or any EOF after the first
-request still fails. The independent 180-second no-host return remains
-armed. An offline AArch64 build and scripted zero-read, delayed-`PROBE`,
-later-EOF and partial-request checks passed. The private rescue image
+or transient `EIO` before the host open; the saved trace does not prove its
+exact exit condition. The reader now tolerates an empty initial EOF, `EIO`
+or `EAGAIN`, with a 120-second monotonic deadline. A partial request or any
+EOF after the first request still fails. The independent 180-second no-host
+return remains armed. An offline AArch64 build and scripted initial `EIO`,
+`EAGAIN`, EOF, delayed-`PROBE`, later-EOF and partial-request checks passed.
+The private rescue image
 replaces only `grizzly-inventory/nv-reader`, re-signs `init_boot`, and keeps
 the other four checked images byte-identical. It has not been booted. A new
 trial requires fresh approval and a fresh independently verified NV backup
