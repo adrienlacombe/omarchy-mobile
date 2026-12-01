@@ -12039,6 +12039,31 @@ chunk retry after six recoverable local errors. This is offline protocol
 evidence only; the recovery has not run on the Pixel. A further rescue
 needs new owner approval and a fresh backup after the latest stock A boot.
 
+###### Attended resynchronizing-host rescue stopped before v29
+
+On 2026-12-01, a separately approved trial started from exact boot-complete
+D1 stock A with the original VBMeta digest and enforcing SELinux. The
+unchanged rescue's five slot B images passed preflight, and the full 64 MiB
+`vendor_boot_b` readback matched. The updated host bridge was armed before
+the rescue boot, but no descriptor-verified ACM reader or local bridge socket
+appeared within the 100-second discovery window. The macOS observer recorded
+the USB device count changing 7 → 6 → 7, with zero Grizzly fixture
+descriptors or callouts. Consequently **no NV backup started, the new ACM
+resynchronization path was not exercised, and v29 was neither staged nor
+booted**.
+
+The handset screen remained black after one USB-C reconnect. The owner used
+Power and Volume Down to reach Fastboot; the Mac confirmed B was selected.
+A was selected and exact D1 stock Android again completed boot with the
+original VBMeta digest and enforcing SELinux. Locked stock A denied direct
+`/sys/fs/pstore` access. Its DropBox index had historical
+`SYSTEM_LAST_KMSG` records, but the latest printed record ended with the
+previous rescue's acknowledged `DONE` and warm return at about 144 seconds;
+it supplies no console from this failed startup. The USB observation alone
+does not identify whether the rescue stopped at UFS, init or USB gadget
+setup. Another trial requires fresh approval and a fresh verified backup;
+the host recovery remains live-unverified.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
