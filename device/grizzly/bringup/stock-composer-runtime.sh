@@ -404,7 +404,8 @@ stock_composer_outer_labels() (
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt:850e6c29e68eec2ca97850084052fe8b379f23406b96dec8187edef7dd595421" \
-        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so:8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1"; do
+        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so:8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1" \
+        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so:d7e4b6753e20aa3d345324678dfda4f8523197aeaec18ffb1f7652ecf6688acd"; do
         source=${pair%%:*}
         remainder=${pair#*:}
         destination=${remainder%%:*}
@@ -419,7 +420,8 @@ stock_composer_outer_labels() (
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt" \
-        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so"; do
+        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so" \
+        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so"; do
         source=${pair%%:*}
         destination=${pair#*:}
         "$bb" mount --bind "$source" "$destination" &&
@@ -435,7 +437,7 @@ stock_composer_outer_labels() (
         } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || return 1
     done
     "$composer_runtime" outer-label-binds || return 1
-    stock_inventory_log 'Composer exact outer linker and libbase sources bound with verified labels'
+    stock_inventory_log 'Composer exact outer linker, libbase and libcutils sources bound with verified labels'
 )
 
 # Read kernel registration data only. Do not open the existing devices.

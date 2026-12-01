@@ -11949,6 +11949,34 @@ reconnected USB-C once. A was selected and exact stock D1 booted to
 completion with enforcing SELinux. A new slot B trial requires fresh
 approval and a fresh nine-partition backup after this stock A boot.
 
+###### Offline v29 exact libcutils label repair
+
+The v28 vendor-boot first ramdisk fragment contains one outer-root
+`libcutils.so`, at `/system/lib64/libcutils.so`: 118,464 bytes, SHA-256
+`d7e4b6753e20aa3d345324678dfda4f8523197aeaec18ffb1f7652ecf6688acd`.
+That length and hash match the pinned exact D1 Composer input's system
+library; the vendor library differs in size and hash. The existing
+compressed system EROFS also contains a regular 118,464-byte file at
+`/lib64/libcutils.so`. The local EROFS reader could inspect its inode but
+could not extract its Zstd-compressed bytes, and the local Linux container
+could not mount that image. Its byte identity and SELinux label therefore
+remain runtime checks, not offline assumptions.
+
+The v29 first-stage helper now requires the existing system EROFS source
+and outer-root target to have the exact D1 hash above. It checks the source
+is `system_lib_file`, then binds only that file over the byte-identical
+outer file and checks the read-only EROFS mount, device/inode and resulting
+label. The earlier linker-config and `libbase.so` checks and the NV guard
+remain. Any mismatch stops before stock init. The private v29 image keeps
+the 127,570,193-byte v28 USB payload and the other four B images unchanged;
+only the guarded shell and static runtime helper change in `init_boot.img`
+(SHA-256 `c0fcd154adbbbcef45709ef748665a0191bf213531eed4895e8b1f47ea289055`).
+The private build verified the CPIO/LZ4 roundtrip, SHA256_RSA4096 AVB
+signature, five-image manifest and unchanged marker. No v29 boot has
+occurred. A trial requires fresh approval, a fresh independently verified
+nine-partition backup after the latest stock A boot, full B readback, and
+the attended return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
