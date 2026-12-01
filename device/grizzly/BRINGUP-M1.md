@@ -12233,6 +12233,29 @@ The slot B bootloader measurement and image preflight must also be repeated
 against live Fastboot observations; the saved v29 capture alone holds because
 it does not measure slot B's bootloader version.
 
+###### Attended v30 Composer library-label trial
+
+On 2026-12-01, the owner approved one v30 slot B boot. Exact healthy D1
+stock A and the previously measured matching slot B bootloader version passed
+preflight. The revised rescue copied all nine read-only, unmounted NV
+partitions to private Mac storage; its own checks and a separate Mac pass
+verified all 3,392,151,552 bytes, SHA-256 digests, sizes and permissions.
+Android remained off between the backup and the fixture. Both five-image B
+stages passed, including full 64 MiB `vendor_boot_b` readbacks. The v30 USB
+sender transferred and verified the pinned 127,570,193-byte Composer payload.
+
+The latest `SYSTEM_LAST_KMSG` record is truncated to 119.317 seconds onward.
+Its 120-second return line contains `outer_binds_verified=1`, which the
+runtime emits only after checking all five exact source sizes, labels and
+bound inodes. The retained tail has 119 `vendor_init` `{ read }` denials for
+outer-root `libfs_mgr.so` (`tcontext=u:object_r:rootfs:s0`) and none for
+`libext4_utils.so`. This establishes that v30 cleared the previous visible
+label guard and exposes the next denial; the wrapped first-stage log cannot
+establish every intermediate service event or a modeset. The owner caught
+Fastboot after the timer, selected A, and exact D1 stock Android booted with
+the original VBMeta digest and enforcing SELinux. The new backup is now stale
+for any subsequent powered trial because stock A booted afterward.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
