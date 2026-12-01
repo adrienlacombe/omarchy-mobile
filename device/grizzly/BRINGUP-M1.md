@@ -11920,9 +11920,34 @@ identical. The five-image payload is 127,570,193 bytes, SHA-256
 the signed `init_boot.img` is SHA-256
 `03c5e2c613bd23058eb9f54fa5d7f58e3f16bc000a59724e8d080fb8accfc529`.
 The private build verified the CPIO/LZ4 roundtrip, AVB signature and all
-five boot-image hashes. No v28 boot has occurred. A new attended trial
-requires fresh approval and a fresh nine-partition backup after this
-stock A boot, with the same full B readback and timed-return gates.
+five boot-image hashes.
+
+###### Attended v28 outer-label trial
+
+On 2026-12-01, exact stock D1 on A passed the build, verified-boot digest,
+completed-boot and enforcing-SELinux checks. The rescue's five B images
+passed live preflight and full 64 MiB `vendor_boot_b` readback. All nine
+read-only, unmounted NV partitions (3,392,151,552 bytes) passed phone-side
+and independent Mac SHA-256 verification. Android remained off between the
+backup and the single v28 boot. The five v28 B images and full vendor boot
+readback passed, and the USB receiver verified all 127,570,193 payload bytes.
+
+The retained 2 MiB `console-ramoops-0` starts partway through a line at
+about 97.68 s, so the early NV guard, EROFS mount and outer-label bind
+markers are lost. It records 3,856 `vendor_init` denials for a rootfs-labeled
+`libcutils.so` (`dev=rootfs ino=690`, `{ read }`, enforcing) and repeated
+subcontext restarts. Reaching `vendor_init` implies the guarded RAM-root
+handoff progressed beyond v27's rejected 16 KiB EROFS mount; the wrapped
+log does not independently prove each mount or bind, successful stock
+services, storageproxyd or Composer startup. The next fixture must identify
+and label the exact outer `libcutils.so` path without broadening SELinux.
+
+The 120-second warm return was requested at 120.004827 s and the kernel
+logged `reboot: Restarting system` at 120.030221 s. Fastboot appeared on
+the screen; the Mac detected it after the owner released Volume Down and
+reconnected USB-C once. A was selected and exact stock D1 booted to
+completion with enforcing SELinux. A new slot B trial requires fresh
+approval and a fresh nine-partition backup after this stock A boot.
 
 ###### Attended stock D1 BE trace
 
