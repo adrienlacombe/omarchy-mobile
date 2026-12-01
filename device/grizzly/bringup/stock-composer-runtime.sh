@@ -366,7 +366,7 @@ stock_composer_outer_linker() (
 )
 
 # Only in the outer-label fixture: bind exact D1 bytes from labeled,
-# read-only EROFS sources over the three outer RAM-root objects seen in the
+# read-only EROFS sources over the outer RAM-root objects seen in the
 # vendor_init AVCs. The stock init's current /system view is untouched.
 stock_composer_outer_labels() (
     marker=/grizzly-inventory/ram-composer-outer-labels
@@ -405,7 +405,8 @@ stock_composer_outer_labels() (
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt:850e6c29e68eec2ca97850084052fe8b379f23406b96dec8187edef7dd595421" \
         "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so:8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1" \
-        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so:d7e4b6753e20aa3d345324678dfda4f8523197aeaec18ffb1f7652ecf6688acd"; do
+        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so:d7e4b6753e20aa3d345324678dfda4f8523197aeaec18ffb1f7652ecf6688acd" \
+        "$composer_root/system/lib64/libext4_utils.so:/system/lib64/libext4_utils.so:c200b22e6947a307e4ef09ca4f4f1c8604d0e1a5fbf27d521795b653f955bb34"; do
         source=${pair%%:*}
         remainder=${pair#*:}
         destination=${remainder%%:*}
@@ -414,19 +415,29 @@ stock_composer_outer_labels() (
             [ -f "$destination" ] && [ ! -L "$destination" ] &&
             [ "$("$bb" stat -c %d "$destination")" = "$("$bb" stat -c %d /)" ] &&
             [ "$("$bb" sha256sum < "$source")" = "$expected_hash  -" ] &&
-            [ "$("$bb" sha256sum < "$destination")" = "$expected_hash  -" ] || return 1
+            [ "$("$bb" sha256sum < "$destination")" = "$expected_hash  -" ] || {
+                stock_inventory_log "Composer outer source/hash check failed: $destination"
+                return 1
+            }
     done
-    "$composer_runtime" outer-label-sources || return 1
+    "$composer_runtime" outer-label-sources || {
+        stock_inventory_log 'Composer outer source label check failed'
+        return 1
+    }
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt" \
         "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so" \
-        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so"; do
+        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so" \
+        "$composer_root/system/lib64/libext4_utils.so:/system/lib64/libext4_utils.so"; do
         source=${pair%%:*}
         destination=${pair#*:}
         "$bb" mount --bind "$source" "$destination" &&
             [ "$("$bb" stat -c '%d:%i' "$source")" = \
-              "$("$bb" stat -c '%d:%i' "$destination")" ] || return 1
+                "$("$bb" stat -c '%d:%i' "$destination")" ] || {
+                    stock_inventory_log "Composer outer bind failed: $destination"
+                    return 1
+                }
         # shellcheck disable=SC2016
         "$bb" awk -v target="$destination" '$5 == target {
             count++; if ($6 !~ /^ro(,|$)/) bad++;
@@ -434,10 +445,16 @@ stock_composer_outer_labels() (
                 if ($(i+1) == "erofs") erofs++;
                 break;
             }
-        } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || return 1
+        } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || {
+            stock_inventory_log "Composer outer bind mount check failed: $destination"
+            return 1
+        }
     done
-    "$composer_runtime" outer-label-binds || return 1
-    stock_inventory_log 'Composer exact outer linker, libbase and libcutils sources bound with verified labels'
+    "$composer_runtime" outer-label-binds || {
+        stock_inventory_log 'Composer outer bind label check failed'
+        return 1
+    }
+    stock_inventory_log 'Composer exact outer linker, libbase, libcutils and libext4_utils sources bound with verified labels'
 )
 
 # Read kernel registration data only. Do not open the existing devices.

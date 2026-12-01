@@ -12204,6 +12204,35 @@ its first-stage logs were overwritten. The phone did not reach a Composer
 modeset or frame-start observation. Another powered trial requires a fresh
 verified backup after the latest stock A boot and separate approval.
 
+###### Offline v30 Composer library-label guard
+
+The next offline fixture extends the guarded outer-root bind to the exact D1
+`libext4_utils.so` copy from the factory vendor ramdisk. That outer copy is
+51,456 bytes with SHA-256
+`c200b22e6947a307e4ef09ca4f4f1c8604d0e1a5fbf27d521795b653f955bb34`.
+The pinned RAM-system EROFS inode is also 51,456 bytes, but the available
+macOS EROFS reader lacks Zstd support, so its decompressed bytes could not be
+compared offline. At boot, the helper requires both files to match that hash
+before it binds the labeled EROFS source over the outer-root target. The
+runtime also requires the source's `system_lib_file` context, exact size,
+and the source and target inode to match after binding. Any mismatch stops
+the RAM-root handoff. The timed return logs `outer_binds_verified=1` only if
+the runtime completed all five outer-label checks; this late marker is meant
+to survive the early-log wrap seen in v29. It does not by itself establish
+that Composer starts or presents a frame.
+
+The v30 `init_boot.img` was assembled and AVB-verified offline with SHA-256
+`1a1e1a7fa9b39d349549cdf845131aa6aecf109cfb6d988c70af922763b5ff16`.
+Only the Composer helper and runtime changed inside its inventory CPIO; the
+other four images match the checked v29 bundle byte for byte. Shellcheck,
+the static AArch64 runtime build, and the archive and ramdisk round-trip
+checks passed. The pinned Composer USB payload is unchanged. **No v30 phone
+boot or flash has occurred.** A trial needs new approval and a fresh,
+independently verified nine-partition NV backup after the latest stock A boot.
+The slot B bootloader measurement and image preflight must also be repeated
+against live Fastboot observations; the saved v29 capture alone holds because
+it does not measure slot B's bootloader version.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
