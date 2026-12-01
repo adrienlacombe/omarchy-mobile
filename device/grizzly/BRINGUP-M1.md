@@ -12256,6 +12256,44 @@ Fastboot after the timer, selected A, and exact D1 stock Android booted with
 the original VBMeta digest and enforcing SELinux. The new backup is now stale
 for any subsequent powered trial because stock A booted afterward.
 
+###### Offline v31 exact factory init library closure
+
+The v30 tail identifies `libfs_mgr.so` as the next visible `vendor_init`
+read denial, but the early log wrapped. To avoid a succession of single-library
+trials, the v31 diagnostic covers the 29 direct and transitive `DT_NEEDED`
+libraries of the exact D1 factory `system/bin/init`. The public
+`bringup/stock-composer-init-closure.txt` records each factory vendor-ramdisk
+member's size and SHA-256. A read-only stock A check found the installed system
+copy of every library labeled `system_lib_file`. Five installed copies differ
+in bytes from the factory outer-root copies (`libc`, `libcrypto`, `libfs_mgr`,
+`libm`, and `libunwindstack`); the RAM-system `libdl.so` path is a symlink.
+Consequently, the fixture retains the **exact factory bytes** for all 29
+outer-root libraries and puts labeled copies in the fifth, private RAM EROFS
+image. It does not substitute the installed system library bytes.
+
+The packer pins the exact D1 `vendor_boot.img`, the existing five-image
+Composer payload, and the 29-member manifest. It verifies all source hashes,
+EROFS labels, file inventory and 4 KiB block size after a full extraction.
+The resulting private payload is 130,935,886 bytes, SHA-256
+`d2334aac472b11ced1fb2d4ddafcffd9d6efe31d003b4de496b0360216385d4f`,
+below the receiver's 150 MB limit. The labeled EROFS is mounted
+`ro,nosuid,nodev` so its shared libraries can be mapped executable; the
+helper checks the read-only mount, exact hashes of both sides, source labels,
+and the bound inodes before the handoff. The timed return's
+`outer_binds_verified=1` requires all 31 bindings, including the two linker
+configs, to pass. It does not establish that init, Composer, or scanout runs.
+
+The v31 static AArch64 runtime compiled with warnings as errors; shell
+parsing, ShellCheck, payload extraction, all five image hashes, AVB verification,
+and init-ramdisk round trip passed offline. The signed `init_boot.img` is
+SHA-256 `a06d057acab806b2d819def6b0c85625c803317e8015a1af07b08a96f641258c`;
+only the helper, runtime and two payload metadata files changed inside its
+inventory CPIO. The other four images are byte-identical to v30. The saved
+v30 Fastboot capture cannot satisfy a new trial's live slot B bootloader
+measurement. **No v31 reboot or flash has occurred.** A trial requires
+separate approval and a fresh, independently verified nine-partition NV
+backup after the latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
