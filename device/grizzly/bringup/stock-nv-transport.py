@@ -164,8 +164,8 @@ def read_body(receive, length):
     return body
 
 
-def serial_reply(fd, request, deadline):
-    outgoing = memoryview(request.wire)
+def write_serial(fd, payload, deadline):
+    outgoing = memoryview(payload)
     while outgoing:
         if not select.select([], [fd], [], remaining(deadline))[1]:
             raise TimeoutError("serial write timed out")
@@ -176,6 +176,39 @@ def serial_reply(fd, request, deadline):
         if written == 0:
             raise TransportError("serial endpoint closed while writing")
         outgoing = outgoing[written:]
+
+
+def resynchronize_serial(fd, deadline):
+    # The reader rejects an unknown SHA256 label before opening any partition.
+    # Three replies in sequence delimit the end of an in-flight READ body.
+    # A probe sent before this delimiter could parse old payload as its header.
+    request = b"NV1 SHA256 __grizzly_sync__\n"
+    marker = b"NV1 ERR LABEL\n" * 3
+    write_serial(fd, request * 3, deadline)
+    tail = b""
+    discarded = 0
+    while discarded < MAX_CHUNK + 4096:
+        if not select.select([fd], [], [], remaining(deadline))[0]:
+            raise TimeoutError("serial synchronization timed out")
+        try:
+            data = os.read(fd, min(65536, MAX_CHUNK + 4096 - discarded))
+        except BlockingIOError:
+            continue
+        if not data:
+            raise TransportError("serial endpoint closed during synchronization")
+        discarded += len(data)
+        combined = tail + data
+        position = combined.find(marker)
+        if position >= 0:
+            if combined[position + len(marker):]:
+                raise TransportError("unexpected data after serial synchronization")
+            return discarded
+        tail = combined[-(len(marker) - 1):]
+    raise TransportError("serial synchronization exceeded one reply")
+
+
+def serial_reply(fd, request, deadline):
+    write_serial(fd, request.wire, deadline)
 
     def receive(count):
         while True:
@@ -376,10 +409,24 @@ def serve(name, requested, wait, observe=None):
         deadline = time.monotonic() + 1200
         with listen(endpoint) as server:
             print("Grizzly NV reader ready", file=sys.stderr, flush=True)
-            # A timed-out READ can leave its body in flight. Reopening the ACM
-            # port and issuing PROBE could mistake those bytes for a header.
-            # Stop the backup; a separate, verified connection can send DONE.
-            serve_requests(server, fd, inventory, deadline)
+            while True:
+                try:
+                    serve_requests(server, fd, inventory, deadline)
+                    return
+                except SerialTimeout:
+                    serial.close()
+                    port = checker["wait_for_port"](requested, min(12, remaining(deadline)),
+                                                   observation)
+                    fd = serial.enter_context(open_serial(port, checker["configure_tty"]))
+                    discarded = resynchronize_serial(
+                        fd, min(deadline, time.monotonic() + 90))
+                    request = parse_request(b"NV1 PROBE\n")
+                    checked = check_probe(serial_reply(
+                        fd, request, min(deadline, time.monotonic() + TIMEOUTS[b"PROBE"])))
+                    if checked != inventory:
+                        raise TransportError("partition inventory changed during serial recovery")
+                    print(f"Grizzly NV serial framing recovered after {discarded} bytes",
+                          file=sys.stderr, flush=True)
 
 
 def request_local(path, request):
@@ -403,13 +450,19 @@ def request_local(path, request):
 def backup_request(path, operation, *arguments):
     fields = ["NV1", operation, *map(str, arguments)]
     request = parse_request((" ".join(fields) + "\n").encode("ascii"))
-    for attempt in range(5):
+    # A recovered ACM session may need up to 90 seconds to drain an old body
+    # and receive the synchronization markers. Keep retrying the same
+    # read-only request until that bounded recovery window closes.
+    deadline = time.monotonic() + (420 if operation == "SHA256" else
+                                   180 if operation == "READ" else 60)
+    while True:
         try:
             return request_local(path, request)
         except (OSError, TransportError):
-            if attempt == 4:
+            pause = deadline - time.monotonic()
+            if pause <= 0:
                 raise
-            time.sleep(2)
+            time.sleep(min(2, pause))
 
 
 def copy_backup(path, destination):
@@ -437,7 +490,7 @@ def copy_backup(path, destination):
                               file=sys.stderr, flush=True)
                     try:
                         chunk = backup_request(path, "READ", label, offset, length)
-                    except TransportError as error:
+                    except (OSError, TransportError) as error:
                         raise TransportError(
                             f"NV backup interrupted at {label} byte {offset}") from error
                     if len(chunk) != length or out.write(chunk) != length:
