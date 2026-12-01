@@ -17,6 +17,7 @@
 #define TIMER "/grizzly-composer/.timer-armed"
 #define EXEC_MARKER "/grizzly-inventory/ram-composer-exec-trace"
 #define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
+#define BIND_MARKER "/grizzly-inventory/ram-composer-binds-verified"
 
 struct outer_label_pair {
 	const char *source;
@@ -45,6 +46,11 @@ static const struct outer_label_pair outer_labels[] = {
 		ROOT "/system/lib64/libcutils.so",
 		"/system/lib64/libcutils.so",
 		"u:object_r:system_lib_file:s0", 118464,
+	},
+	{
+		ROOT "/system/lib64/libext4_utils.so",
+		"/system/lib64/libext4_utils.so",
+		"u:object_r:system_lib_file:s0", 51456,
 	},
 };
 
@@ -86,6 +92,13 @@ static int check_outer_labels(int bound)
 		} else if (target.st_dev != root.st_dev || source.st_dev == root.st_dev) {
 			return 1;
 		}
+	}
+	if (bound) {
+		int marker = open(BIND_MARKER, O_WRONLY | O_CREAT | O_EXCL |
+				  O_NOFOLLOW | O_CLOEXEC, 0600);
+
+		if (marker < 0 || close(marker))
+			return 1;
 	}
 	return 0;
 }
@@ -140,9 +153,12 @@ static int timed_return(void)
 	if (wait_status)
 		return 1;
 
+	int binds = lstat(BIND_MARKER, &marker_state) == 0 &&
+		S_ISREG(marker_state.st_mode) && marker_state.st_uid == 0 &&
+		(marker_state.st_mode & 0777) == 0600;
 	int length = snprintf(message, sizeof(message),
-			      "<6>grizzly-composer: timed warm return requested deadline_s=%ld\n",
-			      deadline.tv_sec);
+			      "<6>grizzly-composer: timed warm return requested deadline_s=%ld outer_binds_verified=%d\n",
+			      deadline.tv_sec, binds);
 	if (length > 0 && length < (int)sizeof(message))
 		(void)write(log, message, (size_t)length);
 	return reboot(RB_AUTOBOOT) < 0;
