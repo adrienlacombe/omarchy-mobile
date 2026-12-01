@@ -12177,6 +12177,33 @@ the other four checked images byte-identical. It has not been booted. A new
 trial requires fresh approval and a fresh independently verified NV backup
 before v29 staging.
 
+###### Attended v29 Composer boot and retained SELinux denial
+
+On 2026-12-01, a new approved trial started from exact healthy stock D1 A.
+It saved raw pre-rescue Fastboot variables and staged the revised NV rescue
+on B. The full 64 MiB `vendor_boot_b` readback matched. This time the ACM
+reader remained available: the guarded host command copied all nine
+read-only, unmounted NV partitions, and independent Mac verification passed
+all sizes, SHA-256 digests and private permissions for 3,392,151,552 bytes.
+The host bridge recovered one stalled serial read. The backup remains
+private. The owner caught Fastboot after `DONE`; Android stayed off while
+the stager used that raw healthy-A capture to verify and write the five
+checked v29 images on B. The full v29 `vendor_boot_b` readback matched.
+
+The v29 USB sender transferred and verified the pinned 127,570,193-byte
+Composer payload. The owner caught Fastboot at the 120-second return,
+selected A, and exact D1 stock Android booted to completion with the
+original VBMeta digest and enforcing SELinux. The retained 2 MiB ramoops
+console starts at 97.3 seconds because the early boot log wrapped. It shows
+`vendor_init` repeatedly denied `{ read }` on outer-root
+`libext4_utils.so` (`tcontext=u:object_r:rootfs:s0`), followed by subcontext
+restarts through the timed return. The matching DropBox last-kmsg entry is
+also truncated. This establishes the next visible SELinux blocker, but
+does **not** by itself prove that v29's earlier `libcutils.so` bind passed;
+its first-stage logs were overwritten. The phone did not reach a Composer
+modeset or frame-start observation. Another powered trial requires a fresh
+verified backup after the latest stock A boot and separate approval.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
