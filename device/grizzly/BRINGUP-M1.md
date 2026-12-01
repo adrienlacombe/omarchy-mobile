@@ -11833,7 +11833,58 @@ Neither linker configuration can be replaced by the generated config
 without changing bytes. A later fixture needs separately labeled,
 read-only copies of those exact two vendor-ramdisk files, plus verified
 source labels and target hashes before binding. No such fixture has
-been built or booted; the failing child's mount view remains unknown.
+been booted; the failing child's mount view remains unknown.
+
+###### Offline v27 exact-label fixture
+
+The v27 payload packer takes the pinned v26 `vendor_boot.img` and the
+pinned four-image Composer stream. It extracts the two exact linker
+configurations from the first vendor ramdisk fragment into a separate
+16,384-byte EROFS image. Their `security.selinux` xattrs are respectively
+`linkerconfig_file` and `system_linker_config_file`; an EROFS extraction
+roundtrip with locally cached erofs-utils 1.9.4 checked both labels,
+lengths and SHA-256 hashes without network access. The four
+original EROFS members remain byte for byte identical. The five-image
+payload is 127,570,193 bytes, SHA-256
+`72d45fa280311a8e373640a4f8a54b303a68408465238bd2cffcfc89dbcbd0bf`;
+an independent rebuild gave the same digest. The new image is uncompressed;
+the existing stock images retain their original encoding. The payload,
+vendor bytes and build tools remain private.
+The local EROFS extractor could not read `libbase.so` from the existing
+Zstd-compressed system image, so its source hash is checked by the
+first-stage runtime; the pinned Composer input has the exact outer-root
+hash, but that alone does not establish the mounted image's bytes.
+
+The v27 RAM fixture accepts the fifth image only with its dedicated
+regular-file marker, the existing outer-linker marker and NV guard.
+Before stock init, it checks the NV guard again, verifies loop 6 is
+read-only, and mounts the new EROFS read-only. It checks the hashes of
+all three source and outer-root target files, then checks source SELinux
+contexts. It bind-mounts the two exact configs and the existing system
+EROFS `libbase.so` over their outer-root counterparts. After each bind,
+it checks the EROFS read-only mount record and source/target inode; a
+static helper checks the resulting contexts. Any mismatch stops before
+stock init while the independent 120-second return remains armed.
+The new C helper compiled as static AArch64 with warnings as errors;
+both guard modes refused an environment without the marker. Shell
+syntax and the changed shell lines passed. CPIO/LZ4 and signed
+`init_boot` ramdisk roundtrips, SHA256_RSA4096 AVB verification, all
+five boot-image hashes and comparison of the other four images with v26
+passed offline. The new `init_boot.img` SHA-256 is
+`daf2dbcbc4d7d9122e29db1ba81c20ab16677c8e2abf56b245be52cdf2bc6ceb`.
+
+**Trial gate (elevated risk; no v27 boot yet):** Obtain new owner
+approval, take a fresh independently verified nine-partition NV backup
+after the latest stock A boot, keep Android off between rescue and v27,
+run the live slot/size preflight, stage only the five B images with full
+`vendor_boot_b` readback, and arm the USB sender before booting B once.
+Stop if any backup, payload, loop, hash, label, mount or NV guard check
+fails; do not retry an image in the same approval. Expect a verified
+outer-label bind line and retained `vendor_init` service evidence before
+claiming progress. Catch the timed Fastboot return with Volume Down,
+select A and verify exact healthy stock D1. A missing or wrapped console
+is inconclusive. The failing child's mount view and successful Composer
+startup remain unproved until a retained trace demonstrates them.
 
 ###### Attended stock D1 BE trace
 

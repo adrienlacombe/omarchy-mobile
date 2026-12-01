@@ -8,6 +8,7 @@
 #include <sys/ioctl.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -16,6 +17,73 @@
 #define TIMER "/grizzly-composer/.timer-armed"
 #define EXEC_MARKER "/grizzly-inventory/ram-composer-exec-trace"
 #define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
+
+struct outer_label_pair {
+	const char *source;
+	const char *target;
+	const char *context;
+	off_t size;
+};
+
+static const struct outer_label_pair outer_labels[] = {
+	{
+		ROOT "/.outer-labels/linkerconfig/ld.config.txt",
+		"/linkerconfig/ld.config.txt",
+		"u:object_r:linkerconfig_file:s0", 0,
+	},
+	{
+		ROOT "/.outer-labels/system/etc/ld.config.txt",
+		"/system/etc/ld.config.txt",
+		"u:object_r:system_linker_config_file:s0", 356,
+	},
+	{
+		ROOT "/system/lib64/libbase.so",
+		"/system/lib64/libbase.so",
+		"u:object_r:system_lib_file:s0", 234984,
+	},
+};
+
+static int expected_context(const char *path, const char *expected)
+{
+	char value[96];
+	size_t length = strlen(expected);
+	ssize_t actual = lgetxattr(path, "security.selinux", value, sizeof(value));
+
+	return actual < 0 ||
+		((size_t)actual != length &&
+		 ((size_t)actual != length + 1 || value[length] != '\0')) ||
+		memcmp(value, expected, length);
+}
+
+static int check_outer_labels(int bound)
+{
+	struct stat root, source, target, marker;
+	size_t index;
+
+	if (lstat("/grizzly-inventory/ram-composer-outer-labels", &marker) < 0 ||
+	    !S_ISREG(marker.st_mode) || marker.st_uid != 0 ||
+	    lstat("/", &root) < 0)
+		return 1;
+	for (index = 0; index < sizeof(outer_labels) / sizeof(outer_labels[0]); index++) {
+		const struct outer_label_pair *pair = &outer_labels[index];
+
+		if (lstat(pair->source, &source) < 0 ||
+		    lstat(pair->target, &target) < 0 ||
+		    !S_ISREG(source.st_mode) || !S_ISREG(target.st_mode) ||
+		    source.st_size != pair->size || target.st_size != pair->size ||
+		    expected_context(pair->source, pair->context))
+			return 1;
+		if (bound) {
+			if (source.st_dev != target.st_dev ||
+			    source.st_ino != target.st_ino ||
+			    expected_context(pair->target, pair->context))
+				return 1;
+		} else if (target.st_dev != root.st_dev || source.st_dev == root.st_dev) {
+			return 1;
+		}
+	}
+	return 0;
+}
 
 /* The arm64 userspace ABI for the stock binderfs control device. */
 struct binderfs_device {
@@ -170,5 +238,9 @@ int main(int argc, char **argv)
 		return boot_android();
 	if (!strcmp(argv[1], "subcontext-path"))
 		return prepare_subcontext_path();
+	if (!strcmp(argv[1], "outer-label-sources"))
+		return check_outer_labels(0);
+	if (!strcmp(argv[1], "outer-label-binds"))
+		return check_outer_labels(1);
 	return 2;
 }

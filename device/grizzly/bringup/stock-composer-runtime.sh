@@ -122,6 +122,10 @@ stock_composer_payload() (
     "$decode" -dc "$stage/$name" > "$bundle" || return 1
     entries=$("$bb" tar -tf "$bundle") || return 1
     expected=$(printf '%s\n' product.erofs system.erofs system_ext.erofs vendor.erofs)
+    if [ -f /grizzly-inventory/ram-composer-outer-labels ] &&
+       [ ! -L /grizzly-inventory/ram-composer-outer-labels ]; then
+        expected=$(printf '%s\n' "$expected" outer_labels.erofs)
+    fi
     [ "$entries" = "$expected" ] && "$bb" mkdir -m 0700 "$images" &&
         "$bb" tar -xf "$bundle" -C "$images" &&
         "$bb" rm -f "$bundle" "$stage/$name" || return 1
@@ -130,6 +134,13 @@ stock_composer_payload() (
             [ "$("$bb" stat -c %s "$images/$part.erofs")" -gt 4096 ] &&
             "$bb" chmod 0400 "$images/$part.erofs" || return 1
     done
+    if [ -f /grizzly-inventory/ram-composer-outer-labels ] &&
+       [ ! -L /grizzly-inventory/ram-composer-outer-labels ]; then
+        [ -f "$images/outer_labels.erofs" ] &&
+            [ ! -L "$images/outer_labels.erofs" ] &&
+            [ "$("$bb" stat -c %s "$images/outer_labels.erofs")" -ge 4096 ] &&
+            "$bb" chmod 0400 "$images/outer_labels.erofs" || return 1
+    fi
     for tree in system vendor product system_ext apex dev proc sys data metadata linkerconfig mnt; do
         [ ! -L "$composer_root/$tree" ] && "$bb" mkdir -p "$composer_root/$tree" || return 1
     done
@@ -354,6 +365,79 @@ stock_composer_outer_linker() (
     stock_inventory_log 'Composer diagnostic outer interpreter alias ready'
 )
 
+# Only in the outer-label fixture: bind exact D1 bytes from labeled,
+# read-only EROFS sources over the three outer RAM-root objects seen in the
+# vendor_init AVCs. The stock init's current /system view is untouched.
+stock_composer_outer_labels() (
+    marker=/grizzly-inventory/ram-composer-outer-labels
+    if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
+        return 0
+    fi
+    image=$composer_root/.parts/outer_labels.erofs
+    target=$composer_root/.outer-labels
+    loopnode=$composer_home/loop-6
+    block=/sys/class/block/loop6
+    [ -f "$marker" ] && [ ! -L "$marker" ] &&
+        [ -f /grizzly-inventory/ram-composer-outer-linker ] &&
+        [ ! -L /grizzly-inventory/ram-composer-outer-linker ] &&
+        [ -f "$composer_guard" ] && [ ! -L "$composer_guard" ] &&
+        [ -f "$image" ] && [ ! -L "$image" ] &&
+        [ ! -e "$target" ] && [ ! -L "$target" ] &&
+        [ ! -e "$loopnode" ] && [ ! -L "$loopnode" ] &&
+        [ ! -e "$block/loop/backing_file" ] &&
+        stock_composer_guard_recheck || return 1
+    minor=$(stock_composer_loop_minor /sys 6) || return 1
+    "$bb" mkdir -m 0555 "$target" &&
+        "$bb" mknod -m 0600 "$loopnode" b 7 "$minor" &&
+        "$bb" losetup -r "$loopnode" "$image" &&
+        [ "$("$bb" cat "$block/ro")" = 1 ] &&
+        [ "$("$bb" cat "$block/loop/backing_file")" = "$image" ] &&
+        "$bb" mount -t erofs -o ro,nosuid,nodev,noexec "$loopnode" "$target" || return 1
+    # shellcheck disable=SC2016
+    "$bb" awk -v target="$target" '$5 == target {
+        count++; if ($6 !~ /^ro(,|$)/) bad++;
+        for (i=7; i<=NF; i++) if ($i == "-") {
+            if ($(i+1) == "erofs") erofs++;
+            break;
+        }
+    } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || return 1
+    for pair in \
+        "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
+        "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt:850e6c29e68eec2ca97850084052fe8b379f23406b96dec8187edef7dd595421" \
+        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so:8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1"; do
+        source=${pair%%:*}
+        remainder=${pair#*:}
+        destination=${remainder%%:*}
+        expected_hash=${remainder##*:}
+        [ -f "$source" ] && [ ! -L "$source" ] &&
+            [ -f "$destination" ] && [ ! -L "$destination" ] &&
+            [ "$("$bb" stat -c %d "$destination")" = "$("$bb" stat -c %d /)" ] &&
+            [ "$("$bb" sha256sum < "$source")" = "$expected_hash  -" ] &&
+            [ "$("$bb" sha256sum < "$destination")" = "$expected_hash  -" ] || return 1
+    done
+    "$composer_runtime" outer-label-sources || return 1
+    for pair in \
+        "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt" \
+        "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt" \
+        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so"; do
+        source=${pair%%:*}
+        destination=${pair#*:}
+        "$bb" mount --bind "$source" "$destination" &&
+            [ "$("$bb" stat -c '%d:%i' "$source")" = \
+              "$("$bb" stat -c '%d:%i' "$destination")" ] || return 1
+        # shellcheck disable=SC2016
+        "$bb" awk -v target="$destination" '$5 == target {
+            count++; if ($6 !~ /^ro(,|$)/) bad++;
+            for (i=7; i<=NF; i++) if ($i == "-") {
+                if ($(i+1) == "erofs") erofs++;
+                break;
+            }
+        } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || return 1
+    done
+    "$composer_runtime" outer-label-binds || return 1
+    stock_inventory_log 'Composer exact outer linker and libbase sources bound with verified labels'
+)
+
 # Read kernel registration data only. Do not open the existing devices.
 stock_composer_node() (
     name=$1
@@ -513,7 +597,7 @@ stock_composer_run() {
         stock_composer_apex com.android.runtime 0 &&
         stock_composer_apex com.android.i18n 1 &&
         stock_composer_linker_views && stock_composer_bootstrap_linker &&
-        stock_composer_outer_linker &&
+        stock_composer_outer_linker && stock_composer_outer_labels &&
         stock_composer_check_time "$composer_ram_deadline"; }; then
         stock_composer_fail ram-root
         return 1

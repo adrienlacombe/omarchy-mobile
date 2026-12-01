@@ -980,6 +980,15 @@ if [ -e "$composer_outer_linker_marker" ] || [ -L "$composer_outer_linker_marker
         end_inventory "Composer outer linker diagnostic is ambiguous or incomplete"
     fi
 fi
+composer_outer_labels_marker=/grizzly-inventory/ram-composer-outer-labels
+if [ -e "$composer_outer_labels_marker" ] || [ -L "$composer_outer_labels_marker" ]; then
+    if [ "$fixture" != composer ] || [ "$nv_guard_requested" != yes ] ||
+       [ "$composer_uic_capture_only" = yes ] ||
+       [ ! -f "$composer_outer_linker_marker" ] || [ -L "$composer_outer_linker_marker" ] ||
+       [ ! -f "$composer_outer_labels_marker" ] || [ -L "$composer_outer_labels_marker" ]; then
+        end_inventory "Composer outer labels fixture is ambiguous or incomplete"
+    fi
+fi
 dsi0_manifest=/grizzly-inventory/dsi0.modules
 dsi0_pll_requested=no
 dsi0_genpd_requested=no
