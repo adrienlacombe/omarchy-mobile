@@ -11567,9 +11567,41 @@ ShellCheck excluding pre-existing cross-file diagnostics passed. The
 8 MiB `init_boot.img` SHA-256 is
 `701edc24999462af8bff9db1c15fe68307af790433d1877eb25e1aa3b591fc0d`.
 The slot checker passed against a saved healthy-A Fastboot snapshot with
-both D1 bootloader versions measured. This fixture has **not** booted;
-live preflight, a fresh nine-partition NV backup after the latest stock A
-boot and separate approval are required before staging it on B.
+both D1 bootloader versions measured. The attended result follows.
+
+###### Attended v24 Composer outer-linker trial
+
+On 2026-12-01 the owner approved one v24 trial. Exact D1 stock A passed
+preflight. The guarded rescue copied all nine NV partitions
+(3,392,151,552 bytes) privately; phone-side and independent Mac SHA-256,
+size, read-only, unmounted and permission checks passed. Stock Android did
+not boot between this backup and v24. Both five-image B stages and their
+full 64 MiB `vendor_boot_b` readbacks passed. The pinned Composer payload
+transferred and verified all 127,569,766 bytes. The 120-second warm return
+reached Fastboot; stock A was selected and exact D1 Android completed boot
+with enforcing SELinux, the original VBMeta digest and boot completion.
+
+The retained 2 MiB `console-ramoops-0` begins at 110.82 seconds because
+the later subcontext restart loop filled the ring. At 114.52 seconds the
+intact exec trace reported 62,889 records, 64 init execs and **no failed
+init or stock-init exec in its capture window**. The PID 1 root check found
+`/system/bin/bootstrap/linker64` and the bound Runtime APEX linker at the
+same device/inode. This is a material change from v22's correlated
+stock-init interpreter `open_exec` failure with `errno=-2`; it supports
+the outer alias hypothesis, but the early alias setup and exact first
+interpreter open were overwritten, so this trial does not prove which
+root that child used or that Composer started.
+
+The surviving 110.82–120.56-second log instead shows repeated
+`vendor_init` denials against rootfs-labelled `ld.config.txt` and
+`libbase.so`, followed by subcontext exit status 1 and restart. In that
+retained interval there are 6,793 `vendor_init` AVC denials and 1,699
+status-1 exits. This is the next observed blocker: the private RAM root's
+linker configuration and libraries need an exact SELinux label and access
+audit before another fixture. The early UIC and NV guard lines are also
+outside the retained ring; their absence is a capture limit, not a UFS or
+guard failure finding. No display frame or successful Composer startup was
+verified. The raw trace, USB observations and NV backup remain private.
 
 ###### Attended stock D1 BE trace
 
