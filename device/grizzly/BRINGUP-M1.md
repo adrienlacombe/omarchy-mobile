@@ -11992,8 +11992,8 @@ in that retained interval. A separate verified USB connection sent `DONE`;
 Fastboot returned, A was selected, and exact D1 stock Android completed
 boot with enforcing SELinux and the original VBMeta digest.
 
-The host backup transport now requests 1 MiB chunks. On a read timeout it
-stops instead of reopening ACM and issuing a new probe while bytes from
+The first host backup revision requested 1 MiB chunks. On a read timeout it
+stopped instead of reopening ACM and issuing a new probe while bytes from
 the timed-out reply may still be in flight. Its private progress log names
 the partition and offset, and an interrupted backup still removes every
 partial image and the incomplete directory. An offline fake transport
@@ -12018,8 +12018,26 @@ D1 stock Android completed boot with the original VBMeta digest and
 enforcing SELinux. **No complete fresh backup and no v29 boot occurred.**
 The second live failure rules out 4 MiB chunk size as the sole cause.
 The phone's retained rescue console has no UFS error around the host
-timeout, but does not expose the missing ACM bytes. Further host-side
-framing recovery needs offline validation before another powered trial.
+timeout, but does not expose the missing ACM bytes.
+
+###### Offline bounded ACM resynchronization after the two timeouts
+
+The stock reader rejects an unknown `SHA256` label before opening a
+partition and returns `NV1 ERR LABEL`. After a timed-out reply, the revised
+Mac bridge reopens only a descriptor-verified ACM port and sends three
+unknown-label requests. It discards at most one old reply while scanning
+for the three corresponding error markers. Only after those markers does
+it request and compare the same guarded nine-partition inventory. A
+missing marker, unexpected trailing byte, changed inventory or expired
+90-second recovery window stops the copy. The pending read-only chunk may
+then be retried within a bounded host window. The phone reader, rescue
+image, NV guard and partition allowlist are unchanged; no new MMIO or
+phone write is introduced. A local socket test fed stale binary data and
+single-marker lookalikes before the three markers, verified recovery,
+and checked that a closed endpoint fails. Another test covered a delayed
+chunk retry after six recoverable local errors. This is offline protocol
+evidence only; the recovery has not run on the Pixel. A further rescue
+needs new owner approval and a fresh backup after the latest stock A boot.
 
 ###### Attended stock D1 BE trace
 
@@ -15808,10 +15826,10 @@ descriptor-verified serial session open with a mode-0600
 local socket in a mode-0700 directory. The backup tool
 requires each local image to match the separate phone-side
 read and rechecks the inventory after the copy. It requests
-at most 4 MiB per chunk. If a serial transfer times out, the
-bridge reopens the verified ACM endpoint, discards the partial
-reply, and confirms the same guarded inventory before the host
-retries the chunk.
+at most 1 MiB per chunk. If a serial transfer times out, the
+bridge reopens the verified ACM endpoint, requires three known
+invalid-label replies to delimit any in-flight body, and confirms
+the same guarded inventory before the host retries the chunk.
 
 The measured partitions total 3,392,151,552 bytes (3.16 GiB).
 The independent read in the phone adds UFS and hashing work
