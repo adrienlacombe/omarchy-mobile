@@ -12064,6 +12064,13 @@ does not identify whether the rescue stopped at UFS, init or USB gadget
 setup. Another trial requires fresh approval and a fresh verified backup;
 the host recovery remains live-unverified.
 
+The checked rescue `init_boot.img` has the no-host 180-second return timer.
+For a future approved no-reader attempt, start a Fastboot watcher before
+booting B and have the owner hold Volume Down through that timer plus a
+margin before using the button fallback. A warm return could retain a
+startup console; a manual button reset cannot establish whether the timer
+armed. Do not start a fixture boot without a completed fresh backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
