@@ -57,6 +57,36 @@ stock_usb2_udc_snapshot() {
     printf 'state=%s speed=%s\n' "$snapshot_state" "$snapshot_speed"
 }
 
+stock_usb2_nv_log() {
+    printf '<6>grizzly-stock-inventory: %s\n' "$*" > /dev/kmsg
+}
+
+# The ACM tty can return EOF if read before the host configures the gadget.
+# Wait only for UDC core state; the independent no-host return stays armed.
+stock_usb2_nv_wait_configured() {
+    wait_bb=$1
+    wait_udc=$2
+    wait_limit=$3
+    wait_seconds=0
+    wait_last=
+    while :; do
+        wait_status=$(stock_usb2_udc_snapshot "$wait_udc") || return 1
+        if [ "$wait_status" != "$wait_last" ]; then
+            stock_usb2_nv_log "NV UDC wait elapsed_s=$wait_seconds $wait_status" || return 1
+            wait_last=$wait_status
+        fi
+        case $wait_status in
+            'state=configured speed=full-speed'|'state=configured speed=high-speed') return 0 ;;
+        esac
+        if [ "$wait_seconds" -ge "$wait_limit" ]; then
+            stock_usb2_nv_log "NV UDC attach timeout elapsed_s=$wait_seconds" || :
+            return 1
+        fi
+        "$wait_bb" sleep 1 || return 1
+        wait_seconds=$((wait_seconds + 1))
+    done
+}
+
 # Bound sampling to 27 seconds after binding; the return timer stays independent.
 stock_usb2_udc_watch() {
     watch_bb=$1
@@ -98,6 +128,8 @@ stock_usb2_exchange() {
         trap 'exit 1' HUP INT TERM
     fi
     if [ "$exchange_mode" = nv-reader ]; then
+        stock_usb2_nv_wait_configured "$exchange_bb" \
+            /sys/class/udc/a210000.dwc3 120 || exit 15
         /grizzly-inventory/nv-reader <&3 >&3 3>&- || exit 15
         "$exchange_bb" sleep 2 && exec 3>&- || exit 14
         return 0
