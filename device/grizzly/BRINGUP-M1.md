@@ -11724,6 +11724,20 @@ not establish Composer startup, a frame or scanout. The next offline
 change should correct the labels or path setup for the actual outer-root
 objects and verify the resulting access before another powered boot.
 
+The saved D1 policy permits all domains to read `linkerconfig_file` and
+`system_linker_config_file` and to read and execute `system_lib_file`;
+it does not give the same access to these `rootfs`-labelled copies. The
+private Composer EROFS already contains a generated
+`linkerconfig_file` copy under
+`/system/etc/grizzly-composer/linkerconfig-root/`, and its system image
+contains `libbase.so`. A narrow next fixture can check hashes, file
+types and labels, then bind only verified, read-only, already-labelled
+sources over the three outer-root files before stock init runs. The
+`/system/etc/ld.config.txt` source and effective label need particular
+care because that path is absent in PID 1's sampled root. These are
+offline design candidates, not a tested fix; no further phone boot or
+SELinux policy change has been made.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
