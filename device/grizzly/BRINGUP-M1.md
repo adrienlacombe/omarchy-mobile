@@ -11603,6 +11603,35 @@ outside the retained ring; their absence is a capture limit, not a UFS or
 guard failure finding. No display frame or successful Composer startup was
 verified. The raw trace, USB observations and NV backup remain private.
 
+###### Offline v25 Composer root-path diagnostic
+
+The exact D1 `plat_file_contexts` in the private factory extraction maps
+`/linkerconfig(/.*)?` to `linkerconfig_file`,
+`/system/etc/ld.config.*` to `system_linker_config_file`, and
+`/system/lib(64)?(/.*)?` to `system_lib_file`. V24 instead logged
+`rootfs` as the target label on its denied linker configuration and
+`libbase.so` reads. The saved v24 ring identifies inode 653 for
+`/system/etc/ld.config.txt`, inode 266 for
+`/linkerconfig/ld.config.txt`, and inode 681 for `libbase.so`, all on
+`rootfs`. This suggests a root-view or mount-label mismatch, but the
+denial alone does not identify which namespace supplied those inodes.
+
+The v25 collector adds only bounded `stat` calls for those three exact
+paths in its original outer RAM root and PID 1's current root at the
+existing 114-second export. It logs device and inode numbers for direct
+comparison with the AVCs. It does not enter a vendor child, change
+labels or mounts, open display or storage devices, or add MMIO reads.
+The existing exec trace, NV guard and 120-second return are retained.
+The aarch64 static collector compiled with warnings as errors in the
+offline D1 build container; its Linux replay and trace-loss checks passed.
+The private five-image bundle changes only this collector in the v24
+CPIO. CPIO extraction and LZ4 roundtrips, exact ramdisk readback,
+SHA256_RSA4096 AVB verification, all five hashes and the saved healthy-A
+slot check passed offline. `init_boot.img` SHA-256 is
+`defe52ee339ed04f436a222d15c4041108f7f96eeeb2c733b93606270be85499`.
+No v25 phone operation has occurred; a new approval and a fresh verified
+NV backup after the latest stock A boot are required for its trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
