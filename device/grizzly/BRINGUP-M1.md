@@ -12116,6 +12116,37 @@ measured slot checks and the five-image manifest passed. Its private
 This is an offline candidate. A powered validation needs new approval and
 a fresh nine-partition backup before v29 can boot.
 
+###### Attended configured-UDC rescue and v29 staging hold
+
+On 2026-12-01, a separately approved boot of the revised rescue started
+from exact healthy stock D1 A. Its five B images passed preflight and full
+64 MiB `vendor_boot_b` readback. The retained console shows the NV UDC
+wait reading `state=not-attached speed=UNKNOWN` at 5.937 seconds, then
+`state=configured speed=high-speed` at 6.940 seconds. The phone accepted
+the guarded host probe, and the 180-second timer observed it and extended
+the deadline to 1,200 seconds. The host's bounded ACM handshake recovered
+four stalled reads, each after three invalid-label replies and a matching
+inventory probe. The restricted reader acknowledged `DONE` at 553.084
+seconds and requested a warm return. All nine read-only, unmounted NV
+partitions were copied privately: the phone-side hashes and independent Mac
+verification matched for 3,392,151,552 bytes. The backup remains private.
+
+Fastboot returned and A was selected while Android stayed off. The v29
+stager then **stopped before writing any image**: A's success flag had been
+cleared by reselection (`successful=no`, `unbootable=no`, retries 3), and
+the operator had omitted the raw `fastboot getvar all` capture from healthy
+A immediately before the rescue. The rescue staging log proves its own
+preflight saw A successful, but it does not satisfy the stager's required
+raw `--before-rescue` capture. Do not synthesize that capture or bypass the
+check. Stock A was booted, then verified with the exact D1 build, original
+VBMeta digest and enforcing SELinux. **No v29 image was staged or booted.**
+Because stock Android booted, another v29 trial requires a new fresh backup
+and approval. Capture raw `fastboot getvar all` privately before staging
+the rescue, retain its 0600 file, and pass that exact file as
+`--before-rescue` when staging v29. The general procedure below already
+requires this capture; make its existence a precondition before the rescue
+boot so the completed backup can lead to v29 without returning to Android.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
