@@ -12147,6 +12147,35 @@ the rescue, retain its 0600 file, and pass that exact file as
 requires this capture; make its existence a precondition before the rescue
 boot so the completed backup can lead to v29 without returning to Android.
 
+###### Attended v29 retry stopped at NV reader startup
+
+On 2026-12-01, a new approved trial captured raw healthy-A `fastboot getvar
+all` before the rescue. The checked rescue staged on B, and the full 64 MiB
+`vendor_boot_b` readback matched. The NV guard passed for all nine read-only,
+unmounted targets. The retained console shows the UDC changing from
+`not-attached/UNKNOWN` to `configured/high-speed` at 5.988 seconds. The
+restricted reader then exited with status 15 at 5.994 seconds, before any
+host `PROBE`; the gadget was unbound at 6.018 seconds. The Mac observed the
+ACM fixture during enumeration but could not establish a reader session.
+Another host connection attempt found no fixture. The no-host timer requested
+a warm return at 180.896 seconds. The screen stayed black, so the owner used
+Power and Volume Down to reach Fastboot. Exact healthy D1 stock A was then
+booted and verified. **No fresh backup completed and v29 was not staged or
+booted.** The private raw pre-rescue Fastboot capture is retained.
+
+UDC `configured` does not prove that the Mac has opened its ACM callout.
+The immediate reader exit is consistent with an initial zero-byte tty read
+before the host open; the saved trace does not prove that this was its exact
+exit condition. The reader now tolerates only an empty initial EOF, with a
+120-second monotonic deadline. A partial request or any EOF after the first
+request still fails. The independent 180-second no-host return remains
+armed. An offline AArch64 build and scripted zero-read, delayed-`PROBE`,
+later-EOF and partial-request checks passed. The private rescue image
+replaces only `grizzly-inventory/nv-reader`, re-signs `init_boot`, and keeps
+the other four checked images byte-identical. It has not been booted. A new
+trial requires fresh approval and a fresh independently verified NV backup
+before v29 staging.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

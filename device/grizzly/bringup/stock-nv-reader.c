@@ -18,6 +18,7 @@
 #include <sys/sysmacros.h>
 #include <sys/vfs.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define SNAPSHOT "/grizzly-inventory/nv-verified"
@@ -32,6 +33,7 @@
 #define MAX_ENTRIES 512
 #define REQUEST_SIZE 128
 #define PROBE_SIZE 1024
+#define INITIAL_HOST_WAIT_SECONDS 120
 
 enum entry_kind { PARENT, TARGET, OTHER };
 
@@ -534,9 +536,16 @@ static bool send_reply(const void *buffer, size_t size)
            write_all(STDOUT_FILENO, buffer, size);
 }
 
-static int read_request(char request[REQUEST_SIZE])
+static int read_request(char request[REQUEST_SIZE], bool initial)
 {
     size_t used = 0;
+    struct timespec deadline = {0};
+
+    if (initial) {
+        if (clock_gettime(CLOCK_MONOTONIC, &deadline))
+            return -1;
+        deadline.tv_sec += INITIAL_HOST_WAIT_SECONDS;
+    }
 
     while (used < REQUEST_SIZE - 1) {
         unsigned char ch;
@@ -544,6 +553,25 @@ static int read_request(char request[REQUEST_SIZE])
 
         if (count < 0 && errno == EINTR)
             continue;
+        /* Gadget ACM can return EOF after USB configuration but before the
+         * host opens its callout. Only the first, empty request may wait.
+         * The independent no-host return remains the outer safety bound.
+         */
+        if (count == 0 && initial && used == 0) {
+            struct timespec now;
+            struct timespec pause = {.tv_nsec = 100000000};
+
+            if (clock_gettime(CLOCK_MONOTONIC, &now) ||
+                now.tv_sec > deadline.tv_sec ||
+                (now.tv_sec == deadline.tv_sec &&
+                 now.tv_nsec >= deadline.tv_nsec))
+                return -1;
+            while (nanosleep(&pause, &pause)) {
+                if (errno != EINTR)
+                    return -1;
+            }
+            continue;
+        }
         if (count <= 0)
             return -1;
         if (ch == '\n') {
@@ -677,8 +705,10 @@ static bool serial_loop(int runtime)
 {
     char request[REQUEST_SIZE];
     char *word[5];
+    bool initial = true;
 
-    while (!read_request(request)) {
+    while (!read_request(request, initial)) {
+        initial = false;
         int count = split(request, word, sizeof(word) / sizeof(word[0]));
         bool hash;
         int index;
