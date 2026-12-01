@@ -11629,9 +11629,9 @@ CPIO. CPIO extraction and LZ4 roundtrips, exact ramdisk readback,
 SHA256_RSA4096 AVB verification, all five hashes and the saved healthy-A
 slot check passed offline. `init_boot.img` SHA-256 is
 `defe52ee339ed04f436a222d15c4041108f7f96eeeb2c733b93606270be85499`.
-The v25 image has not booted. The first approved attempt stopped at the
-backup rescue, as recorded below; a fresh verified NV backup after the
-latest stock A boot and new approval are required before a retry.
+The first approved attempt stopped at the backup rescue, as recorded
+below. A later attended attempt completed the revised rescue and booted
+v25 once; its result follows the rescue record.
 
 ###### Attended v25 backup-rescue failure
 
@@ -11676,12 +11676,53 @@ record and LZ4 roundtrips, exact factory ramdisk prefix, signed
 `init_boot` ramdisk readback, SHA256_RSA4096 AVB verification and the
 saved measured-slot image check passed. The new `init_boot.img` SHA-256
 is `44b0d4c0ed89760617f6e404f8772612153be8c7ea59d1117c9553ab2f61c2af`.
-It has **not** booted. The private images, signing key and backup stay
-off-repo. A live slot and size preflight, new owner approval, and a
-fresh independently verified nine-partition NV backup after the latest
-stock A boot remain required before v25. If the no-host timer fires,
-catch Fastboot with Volume Down and retrieve any preserved console from
-stock A; classify a missing or truncated console as inconclusive.
+The revised rescue subsequently booted in the attended v25 trial below.
+Its host answered the guarded probe, so the full backup window applied;
+this trial did **not** exercise the 180-second no-host return. The private
+images, signing key and backup stay off-repo. A live slot and size
+preflight, new owner approval, and a fresh independently verified
+nine-partition NV backup after the latest stock A boot remain required
+for another powered trial. If the no-host timer fires, catch Fastboot
+with Volume Down and retrieve any preserved console from stock A;
+classify a missing or truncated console as inconclusive.
+
+###### Attended revised NV rescue and v25 Composer root-path trial
+
+On 2026-12-01, after a separate owner approval, exact D1 stock A passed
+the live preflight. The five revised rescue images were staged on B;
+the full 64 MiB `vendor_boot_b` readback and measured slot check passed.
+The rescue answered `NV1 PROBE`. Its reader copied 3,392,151,552 bytes,
+and phone-side plus independent Mac checks verified all nine expected NV
+partitions, their sizes and SHA-256 hashes, read-only and unmounted state,
+and private file permissions. One serial framing recovery occurred during
+the copy without invalidating the final verification. The owner caught
+the rescue's warm return in Fastboot, and A was selected. Android was
+kept off between the verified backup and v25.
+
+The five v25 images then passed live preflight, staging, full
+`vendor_boot_b` readback, and measured slot check. The single B boot's
+USB sender transferred and verified all 127,569,766 payload bytes. The
+120-second timed return reached Fastboot; stock A was selected and
+booted. Exact D1 build, boot completion, enforcing SELinux and the
+original VBMeta digest were confirmed. Stock A yielded a 2,097,140-byte
+`console-ramoops-0` and a `SYSTEM_LAST_KMSG` DropBox record; raw captures
+and the NV backup remain private.
+
+The retained console at 114.697 seconds shows the outer RAM root's
+`/linkerconfig/ld.config.txt`, `/system/etc/ld.config.txt`, and
+`/system/lib64/libbase.so` with device 2 and inodes 266, 653 and 681.
+The repeated `vendor_init` AVCs identify those same three inode numbers
+as `rootfs`-labelled targets. PID 1's current root instead reports device
+1808 for the corresponding paths: inode 839799 for `/linkerconfig`, no
+`/system/etc/ld.config.txt` (`ENOENT`), and inode 2052464 for
+`libbase.so`. Thus the denied objects match the outer root, rather than
+the sampled PID 1 root. The check does not capture the failing child at
+the instant of access, so its exact mount namespace remains unproved.
+The surviving trace still reports 64 init execs with no failed init exec,
+while `vendor_init` repeatedly exits status 1 after the denials. It does
+not establish Composer startup, a frame or scanout. The next offline
+change should correct the labels or path setup for the actual outer-root
+objects and verify the resulting access before another powered boot.
 
 ###### Attended stock D1 BE trace
 
