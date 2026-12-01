@@ -12004,6 +12004,23 @@ evidence of a successful live backup. Any retry needs new owner approval,
 fresh live preflight and a new nine-partition backup after the latest
 stock A boot before v29 can run.
 
+###### Attended 1 MiB NV backup retry stopped before v29
+
+On 2026-12-01, the separately approved rescue retry passed exact stock
+D1 A preflight, five-image slot B staging and full 64 MiB
+`vendor_boot_b` readback. The revised host requested 1 MiB chunks and
+started copying the nine guarded partitions, but an ACM reply timed
+out while reading `modem_a` after the 268,435,456-byte progress point.
+It stopped without reconnecting or accepting an ambiguous response.
+The incomplete backup directory was removed. A new, verified USB reader
+connection accepted `DONE`; Fastboot returned, A was selected, and exact
+D1 stock Android completed boot with the original VBMeta digest and
+enforcing SELinux. **No complete fresh backup and no v29 boot occurred.**
+The second live failure rules out 4 MiB chunk size as the sole cause.
+The phone's retained rescue console has no UFS error around the host
+timeout, but does not expose the missing ACM bytes. Further host-side
+framing recovery needs offline validation before another powered trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
