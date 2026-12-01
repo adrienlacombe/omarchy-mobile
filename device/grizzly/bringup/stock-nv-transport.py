@@ -27,8 +27,8 @@ LABELS = frozenset((
     "modemdp", "modem_a", "modem_b", "devinfo",
 ))
 MAX_CHUNK = 8 * 1024 * 1024
-# Full-size 8 MiB replies have stalled the Grizzly ACM stream during backups.
-COPY_CHUNK = 4 * 1024 * 1024
+# Both 8 MiB and 4 MiB replies have stalled the Grizzly ACM stream during backups.
+COPY_CHUNK = 1 * 1024 * 1024
 MAX_PARTITION = 1 << 40
 MAX_PROBE = 4096
 MAX_LINE = 96
@@ -376,16 +376,10 @@ def serve(name, requested, wait, observe=None):
         deadline = time.monotonic() + 1200
         with listen(endpoint) as server:
             print("Grizzly NV reader ready", file=sys.stderr, flush=True)
-            while True:
-                try:
-                    serve_requests(server, fd, inventory, deadline)
-                    return
-                except SerialTimeout:
-                    serial.close()
-                    fd, checked = connect(min(12, remaining(deadline)))
-                    if checked != inventory:
-                        raise TransportError("partition inventory changed during serial recovery")
-                    print("Grizzly NV serial framing recovered", file=sys.stderr, flush=True)
+            # A timed-out READ can leave its body in flight. Reopening the ACM
+            # port and issuing PROBE could mistake those bytes for a header.
+            # Stop the backup; a separate, verified connection can send DONE.
+            serve_requests(server, fd, inventory, deadline)
 
 
 def request_local(path, request):
@@ -438,7 +432,14 @@ def copy_backup(path, destination):
                 written.append(target)
                 for offset in range(0, size, COPY_CHUNK):
                     length = min(COPY_CHUNK, size - offset)
-                    chunk = backup_request(path, "READ", label, offset, length)
+                    if offset % (128 * 1024 * 1024) == 0:
+                        print(f"NV backup reading {label} at byte {offset}",
+                              file=sys.stderr, flush=True)
+                    try:
+                        chunk = backup_request(path, "READ", label, offset, length)
+                    except TransportError as error:
+                        raise TransportError(
+                            f"NV backup interrupted at {label} byte {offset}") from error
                     if len(chunk) != length or out.write(chunk) != length:
                         raise TransportError(f"incomplete copy of {label}")
 

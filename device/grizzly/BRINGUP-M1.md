@@ -11977,6 +11977,33 @@ occurred. A trial requires fresh approval, a fresh independently verified
 nine-partition backup after the latest stock A boot, full B readback, and
 the attended return to stock A.
 
+###### Attended v29 backup attempt stopped before the fixture
+
+On 2026-12-01, exact stock D1 A passed the build, slot, VBMeta digest,
+completed-boot and enforcing-SELinux checks. The verified NV rescue's five
+B images passed preflight and full 64 MiB `vendor_boot_b` readback. Its
+USB reader enumerated and accepted the host probe. During the nine-partition
+copy, a 4 MiB ACM read timed out. The host bridge reopened the port and
+reported framing recovery, then rejected an oversized response header.
+The incomplete backup was removed; **no fresh NV backup was completed and
+v29 was not staged or booted**. Retained rescue ramoops shows the probe and
+later acknowledged completion request, without a phone-side storage fault
+in that retained interval. A separate verified USB connection sent `DONE`;
+Fastboot returned, A was selected, and exact D1 stock Android completed
+boot with enforcing SELinux and the original VBMeta digest.
+
+The host backup transport now requests 1 MiB chunks. On a read timeout it
+stops instead of reopening ACM and issuing a new probe while bytes from
+the timed-out reply may still be in flight. Its private progress log names
+the partition and offset, and an interrupted backup still removes every
+partial image and the incomplete directory. An offline fake transport
+completed and verified all nine images with 1 MiB reads, then confirmed a
+synthetic timeout leaves no manifest or partial directory; script parsing
+and the PR checks pass. The smaller chunk is a mitigation to test, not
+evidence of a successful live backup. Any retry needs new owner approval,
+fresh live preflight and a new nine-partition backup after the latest
+stock A boot before v29 can run.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
