@@ -41,6 +41,11 @@ static const struct outer_label_pair outer_labels[] = {
 		"/system/lib64/libbase.so",
 		"u:object_r:system_lib_file:s0", 234984,
 	},
+	{
+		ROOT "/system/lib64/libcutils.so",
+		"/system/lib64/libcutils.so",
+		"u:object_r:system_lib_file:s0", 118464,
+	},
 };
 
 static int expected_context(const char *path, const char *expected)
