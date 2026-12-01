@@ -11629,8 +11629,30 @@ CPIO. CPIO extraction and LZ4 roundtrips, exact ramdisk readback,
 SHA256_RSA4096 AVB verification, all five hashes and the saved healthy-A
 slot check passed offline. `init_boot.img` SHA-256 is
 `defe52ee339ed04f436a222d15c4041108f7f96eeeb2c733b93606270be85499`.
-No v25 phone operation has occurred; a new approval and a fresh verified
-NV backup after the latest stock A boot are required for its trial.
+The v25 image has not booted. The first approved attempt stopped at the
+backup rescue, as recorded below; a fresh verified NV backup after the
+latest stock A boot and new approval are required before a retry.
+
+###### Attended v25 backup-rescue failure
+
+On 2026-12-01 the owner approved one fresh NV rescue and v25 trial.
+Exact D1 stock A passed preflight. The five checked rescue images were
+staged on B, the full 64 MiB `vendor_boot_b` readback matched, and the
+rescue boot was requested. The bounded 100-second USB observer saw the
+phone leave Fastboot but no verified ACM reader. The host therefore made
+no backup request and staged **none** of the v25 images. The screen was
+black. The owner used Power and Volume Down to reach Fastboot; A was
+selected, both buttons were released, and exact D1 stock Android booted
+with enforcing SELinux, the original VBMeta digest and boot completion.
+
+After the button recovery, `/sys/fs/pstore/console-ramoops-0` was absent.
+The stock DropBox path yielded no new rescue console entry. A private,
+read-only bugreport contained the ABL `bl_data.bin` archive but no
+attributable Linux rescue trace; its boot metadata alone does not explain
+the missing USB reader. This attempt does not establish whether the
+rescue reached its USB setup or stopped earlier. The raw USB observation,
+bugreport and Fastboot records remain private. A new approved attempt
+must repeat the fresh nine-partition backup before v25 can boot.
 
 ###### Attended stock D1 BE trace
 
