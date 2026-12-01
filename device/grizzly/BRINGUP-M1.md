@@ -12071,6 +12071,51 @@ margin before using the button fallback. A warm return could retain a
 startup console; a manual button reset cannot establish whether the timer
 armed. Do not start a fixture boot without a completed fresh backup.
 
+###### Attended no-host warm-return capture before v29
+
+On 2026-12-01, a new approved attempt again started from exact healthy D1
+stock A. The same checked rescue passed five B-image staging and full 64 MiB
+`vendor_boot_b` readback. The host bridge watched for 220 seconds, and a
+Fastboot watcher ran from the B boot request. No Grizzly ACM reader appeared,
+so no fresh NV backup was created and **v29 was not staged or booted**. The
+owner held Volume Down through the no-host timer. Linux requested its warm
+restart at 180.876 seconds, logged `reboot: Restarting system` at 180.906
+seconds, and the Mac detected Fastboot 224 seconds after the boot request.
+A was selected; exact D1 stock Android completed boot with the original
+VBMeta digest and enforcing SELinux. Its direct pstore file retained the
+105,470-byte rescue console privately.
+
+That console rules out an early UFS or NV-guard stop: all nine target
+partitions were found, the five UFS parents and nine targets were made
+read-only, and the guard completed at 5.574 seconds before USB setup. The
+DWC3 UDC was ready at 5.908 seconds, but `stock_usb2_exchange` reported
+status 15 at 5.914 seconds with `current_speed=UNKNOWN` and
+`state=not attached`; it tore the gadget down and PID 1 recorded
+`NV restricted reader failed` at 5.938 seconds. The no-host timer then
+reported that no probe had arrived. Status 15 can also cover another early
+reader failure, so this trace does not prove which internal read returned.
+It does show that a host reconnect after the helper exited could not
+recover this boot. The earlier successful rescue used the same USB helper
+and remained configured through the host's `DONE` request.
+
+###### Offline bounded NV reader attach wait
+
+The stock USB helper now waits up to 120 seconds for the UDC core's
+read-only `state` to become `configured` at full or high speed before
+starting the NV reader.
+It logs only validated state and speed changes, keeps the independent
+180-second no-host return, and makes no new power, MMIO or storage writes.
+An offline delayed-configuration check reached `configured` after the
+initial `not attached` state; an unchanged state failed at its bounded test
+deadline. The private rescue repack changed only
+`grizzly-inventory/usb2-test.sh` in the checked CPIO; the other four images
+are byte-identical. CPIO/LZ4 readbacks, signed init-boot AVB verification,
+measured slot checks and the five-image manifest passed. Its private
+`init_boot.img` SHA-256 is
+`5d40202215709ff89f8fae7495a5586c231ff2950b7ff3c7b0847c63939b72e4`.
+This is an offline candidate. A powered validation needs new approval and
+a fresh nine-partition backup before v29 can boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
