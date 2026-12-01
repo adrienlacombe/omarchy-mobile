@@ -11814,6 +11814,27 @@ outer file's exact contents while supplying a label the stock policy
 permits; binding the existing 269,056-byte linker config over the empty
 or 356-byte outer config would not meet that requirement.
 
+###### Offline v26 byte-preserving repair check
+
+The v26 `vendor_boot.img` matches its private image manifest. Unpacking
+its first vendor ramdisk fragment and extracting the exact outer-root
+files gives SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
+for the empty `/linkerconfig/ld.config.txt`,
+`850e6c29e68eec2ca97850084052fe8b379f23406b96dec8187edef7dd595421`
+for the 356-byte `/system/etc/ld.config.txt`, and
+`8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1`
+for the 234,984-byte `/system/lib64/libbase.so`. The pinned exact D1
+Composer input archive also has that `libbase.so` size and hash, whereas
+its generated linker configuration is 269,056 bytes with SHA-256
+`aa8733c70fafa3a77eb0618132662222233b5cdf607dc427d32c6a1f65081933`.
+Thus the existing labeled system EROFS `libbase.so` is a possible source
+for a byte-preserving bind, subject to a runtime hash and inode guard.
+Neither linker configuration can be replaced by the generated config
+without changing bytes. A later fixture needs separately labeled,
+read-only copies of those exact two vendor-ramdisk files, plus verified
+source labels and target hashes before binding. No such fixture has
+been built or booted; the failing child's mount view remains unknown.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
