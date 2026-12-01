@@ -62,13 +62,23 @@ start_return_timer() {
                 else
                     delay=90
                 fi ;;
-            nv-reader) delay=1200 ;;
+            nv-reader) delay=180 ;;
             *) delay=20 ;;
         esac
         stock_inventory_log "return timer armed delay_s=$delay"
         if ! "$bb" sleep "$delay"; then
             stock_inventory_log "return timer sleep failed delay_s=$delay"
             exit 1
+        fi
+        if [ "${1:-$fixture}" = nv-reader ]; then
+            if [ -f /grizzly-inventory/nv-host-probed ] &&
+               [ ! -L /grizzly-inventory/nv-host-probed ]; then
+                stock_inventory_log 'NV host probe received, extending return deadline_s=1200'
+                "$bb" sleep 1020 || exit 1
+                delay=1200
+            else
+                stock_inventory_log 'NV host probe absent, requesting early warm return'
+            fi
         fi
         case "${1:-$fixture}" in
             handoff-only)
@@ -901,6 +911,7 @@ if [ "$fixture" = nv-reader ]; then
        [ ! -f /grizzly-inventory/nv-reader-mode ] || [ -L /grizzly-inventory/nv-reader-mode ] ||
        [ ! -f /grizzly-inventory/nv-reader ] || [ -L /grizzly-inventory/nv-reader ] ||
        [ ! -x /grizzly-inventory/nv-reader ] ||
+       [ -e /grizzly-inventory/nv-host-probed ] || [ -L /grizzly-inventory/nv-host-probed ] ||
        [ -e /grizzly-inventory/usb2-ep0 ] || [ -L /grizzly-inventory/usb2-ep0 ]; then
         end_inventory "NV reader fixture is ambiguous or incomplete"
     fi

@@ -11654,6 +11654,35 @@ rescue reached its USB setup or stopped earlier. The raw USB observation,
 bugreport and Fastboot records remain private. A new approved attempt
 must repeat the fresh nine-partition backup before v25 can boot.
 
+###### Offline no-host rescue return
+
+The failed v25 rescue had no attributable console after the owner used
+Power and Volume Down. Its independent NV timer waits 1,200 seconds even
+when no host ever sends the first `NV1 PROBE`; the Mac's reader discovery
+window was only 100 seconds. A guarded rescue variant now asks for a warm
+return at 180 seconds if no valid probe completed. Once the restricted
+reader replies to a guarded `NV1 PROBE`, it creates a root-owned 0600
+marker in RAM; the timer then keeps the original 1,200-second deadline
+for the 3.16 GiB copy and independent verification. A marker already
+present at boot makes the NV fixture refuse to start. This is a timeout
+and log-retention diagnostic, not evidence that the earlier rescue
+reached USB setup or that ramoops will survive a warm return.
+
+The private offline repack used the exact previously checked NV rescue
+bundle. Only its PID 1 and static NV reader members changed; all other
+CPIO members and four boot images compared byte for byte. The new reader
+compiled as a static AArch64 executable with warnings as errors. CPIO
+record and LZ4 roundtrips, exact factory ramdisk prefix, signed
+`init_boot` ramdisk readback, SHA256_RSA4096 AVB verification and the
+saved measured-slot image check passed. The new `init_boot.img` SHA-256
+is `44b0d4c0ed89760617f6e404f8772612153be8c7ea59d1117c9553ab2f61c2af`.
+It has **not** booted. The private images, signing key and backup stay
+off-repo. A live slot and size preflight, new owner approval, and a
+fresh independently verified nine-partition NV backup after the latest
+stock A boot remain required before v25. If the no-host timer fires,
+catch Fastboot with Volume Down and retrieve any preserved console from
+stock A; classify a missing or truncated console as inconclusive.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
