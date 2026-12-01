@@ -433,6 +433,42 @@ static void report_path(const char *label, const char *path)
     trace_log(report);
 }
 
+/* Measure the exact, fixed files considered for an outer-root label repair.
+ * This is passive: no bind mount, relabel, or file content read occurs here.
+ * A missing or unreadable xattr is evidence to retain, not a reason to guess
+ * a label from the pathname. */
+static void report_context(const char *name, const char *path)
+{
+    char context[80], report[224];
+    ssize_t length;
+    int failure;
+
+    errno = 0;
+    length = lgetxattr(path, "security.selinux", context, sizeof(context) - 1);
+    failure = length < 0 ? errno : 0;
+    if (length > 0 && length < (ssize_t)sizeof(context)) {
+        bool valid = true;
+        for (ssize_t i = 0; i < length; i++) {
+            unsigned char c = (unsigned char)context[i];
+            if (c == '\0' && i == length - 1)
+                continue;
+            if (!isalnum(c) && c != ':' && c != '_') {
+                valid = false;
+                break;
+            }
+        }
+        if (valid) {
+            context[length - (context[length - 1] == '\0')] = '\0';
+            snprintf(report, sizeof(report), "default-ns context %s=%s", name, context);
+            trace_log(report);
+            return;
+        }
+    }
+    snprintf(report, sizeof(report), "default-ns context %s unavailable errno=%d length=%ld",
+             name, failure, (long)length);
+    trace_log(report);
+}
+
 static void inspect_default_ns(void)
 {
     int namespace_fd = find_default_ns();
@@ -445,6 +481,15 @@ static void inspect_default_ns(void)
     report_path("outer-linkerconfig", "/linkerconfig/ld.config.txt");
     report_path("outer-system-linkerconfig", "/system/etc/ld.config.txt");
     report_path("outer-system-libbase", "/system/lib64/libbase.so");
+    report_context("outer-linkerconfig", "/linkerconfig/ld.config.txt");
+    report_context("outer-system-linkerconfig", "/system/etc/ld.config.txt");
+    report_context("outer-system-libbase", "/system/lib64/libbase.so");
+    report_path("source-linkerconfig", RAM_ROOT "/system/etc/grizzly-composer/linkerconfig-root/ld.config.txt");
+    report_path("source-system-linkerconfig", RAM_ROOT "/system/etc/grizzly-composer/ld.config.txt");
+    report_path("source-system-libbase", RAM_ROOT "/system/lib64/libbase.so");
+    report_context("source-linkerconfig", RAM_ROOT "/system/etc/grizzly-composer/linkerconfig-root/ld.config.txt");
+    report_context("source-system-linkerconfig", RAM_ROOT "/system/etc/grizzly-composer/ld.config.txt");
+    report_context("source-system-libbase", RAM_ROOT "/system/lib64/libbase.so");
 
     if (namespace_fd < 0 && namespace_fd != PID1_CURRENT_ONLY) {
         trace_log("default-ns fd unavailable or ambiguous");

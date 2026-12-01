@@ -11738,6 +11738,42 @@ care because that path is absent in PID 1's sampled root. These are
 offline design candidates, not a tested fix; no further phone boot or
 SELinux policy change has been made.
 
+###### Offline v26 outer-root label diagnostic
+
+Unpacking the exact v25 `vendor_boot` ramdisk clarified why a direct bind
+from the existing Composer EROFS is premature. Its outer
+`/linkerconfig/ld.config.txt` is an empty regular file, while
+`/system/etc/ld.config.txt` is a distinct 356-byte bootstrap file.
+`/system/lib64/libbase.so` is 234,984 bytes. The generated, read-only
+Composer EROFS linker configuration is 269,056 bytes. Substituting it for
+either outer configuration would change file contents as well as labels.
+The saved D1 policy and EROFS build rule identify candidate readable
+labels, but they do not prove the labels visible from the failing boot's
+mount view.
+
+V26 therefore keeps the v25 runtime, NV guard, USB payload and
+120-second return intact and changes only the static trace collector.
+At its existing bounded export, the collector reports `security.selinux`
+for the three outer-root files and the three corresponding source paths
+under the Composer root, with explicit errno if an xattr is unavailable.
+It also reports source device and inode numbers. It reads no file
+contents, changes no labels or mounts, and adds no device or MMIO access.
+Its result can select a later byte-preserving repair; it cannot itself
+make `vendor_init` work.
+
+The AArch64 collector compiled statically with warnings as errors in the
+offline D1 container, and the Linux exec-trace replay and loss checks
+passed. The private five-image bundle changed only
+`grizzly-composer/trace-collector` in the checked v25 CPIO. CPIO and LZ4
+roundtrips, exact ramdisk readback, SHA256_RSA4096 AVB verification, all
+five image hashes and comparison of the other four images with v25
+passed. `init_boot.img` SHA-256 is
+`f225cd9a92ce276ff5c14a373c32f99a1378ebd5c98a96e6bbc0c31038230d40`.
+V26 has **not** booted. Its images and signing key remain private. Any
+trial requires a fresh, independently verified nine-partition NV backup
+after the latest stock A boot, a live slot and size preflight, owner
+approval, full B readback, and attended return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
