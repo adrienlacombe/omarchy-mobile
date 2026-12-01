@@ -76,9 +76,13 @@ def unpack_sources(vendor_boot, unpack_tool, work):
 
 
 def make_labeled_image(root, image, mkfs, fsck, work):
-    run(mkfs, "--mount-point=/.outer-labels", "--force-uid=0", "--force-gid=0",
+    # macOS arm64 defaults to its 16 KiB page size, which D1's kernel rejects.
+    run(mkfs, "-b4096", "--mount-point=/.outer-labels", "--force-uid=0", "--force-gid=0",
         "--workers=1", "--all-time", "-T", "0", "-U", IMAGE_UUID,
         image, root, stdout=subprocess.DEVNULL)
+    superblock = image.read_bytes()[1024:1040]
+    if superblock[:4] != bytes.fromhex("e2e1f5e0") or superblock[12] != 12:
+        raise ValueError("labeled EROFS must use 4096-byte blocks")
     checked = work / "checked-labels"
     checked.mkdir()
     run(fsck, f"--extract={checked}", "--xattrs", image,

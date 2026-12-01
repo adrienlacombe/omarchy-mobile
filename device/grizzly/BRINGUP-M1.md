@@ -11873,7 +11873,7 @@ five boot-image hashes and comparison of the other four images with v26
 passed offline. The new `init_boot.img` SHA-256 is
 `daf2dbcbc4d7d9122e29db1ba81c20ab16677c8e2abf56b245be52cdf2bc6ceb`.
 
-**Trial gate (elevated risk; no v27 boot yet):** Obtain new owner
+**v27 trial gate (applied on 2026-12-01):** Obtain new owner
 approval, take a fresh independently verified nine-partition NV backup
 after the latest stock A boot, keep Android off between rescue and v27,
 run the live slot/size preflight, stage only the five B images with full
@@ -11885,6 +11885,44 @@ claiming progress. Catch the timed Fastboot return with Volume Down,
 select A and verify exact healthy stock D1. A missing or wrapped console
 is inconclusive. The failing child's mount view and successful Composer
 startup remain unproved until a retained trace demonstrates them.
+
+###### Attended v27 outer-label trial and offline v28 block-size repair
+
+On 2026-12-01, stock A passed the exact D1 build, slot, verified-boot
+digest, completed-boot and enforcing-SELinux checks. The rescue's five
+B images passed live preflight and full 64 MiB `vendor_boot_b` readback.
+Its nine read-only, unmounted NV partitions (3,392,151,552 bytes) passed
+phone-side and independent Mac SHA-256 verification. Android remained
+off between that backup and v27. The five v27 B images and full vendor
+boot readback passed, and the USB receiver verified all 127,570,193
+payload bytes. The NV guard passed again before the Composer mounts.
+
+The retained console shows four stock EROFS partitions and both APEX
+images mounted, followed by the new loop 6 image. At 27.368477 s the
+kernel rejected that image with `erofs_read_superblock: blkszbits 14
+isn't supported`; first stage then logged `Composer startup refused at
+step=ram-root` and stopped before stock init. The 120-second return
+was requested, but UFS reported a UIC command timeout during the
+restart. The screen remained black, so the owner used the attended
+Power + Volume Down Fastboot fallback. A was selected and exact stock
+D1 booted to completion with enforcing SELinux. No outer-label bind,
+`vendor_init` service or display success can be inferred from v27.
+
+The private v27 EROFS superblock independently reports 16,384-byte
+blocks: macOS arm64's page size was the packer's implicit mkfs default.
+The packer now requests 4,096-byte blocks explicitly and rejects any
+other EROFS superblock before packaging. The offline v28 image reports
+4,096-byte blocks in both the raw superblock and `dump.erofs`; `fsck.erofs`
+extracted the two exact configurations and verified their SELinux xattrs,
+sizes and hashes. The four original Composer EROFS images remain byte
+identical. The five-image payload is 127,570,193 bytes, SHA-256
+`751ffe7e3a01161bd67be43ffd7ce30f3432f47cd22163a0d5fee8da808b8890`;
+the signed `init_boot.img` is SHA-256
+`03c5e2c613bd23058eb9f54fa5d7f58e3f16bc000a59724e8d080fb8accfc529`.
+The private build verified the CPIO/LZ4 roundtrip, AVB signature and all
+five boot-image hashes. No v28 boot has occurred. A new attended trial
+requires fresh approval and a fresh nine-partition backup after this
+stock A boot, with the same full B readback and timed-return gates.
 
 ###### Attended stock D1 BE trace
 
