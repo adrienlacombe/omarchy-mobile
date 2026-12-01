@@ -439,6 +439,13 @@ static void inspect_default_ns(void)
     pid_t child;
     int status;
 
+    /* Compare the exact paths seen in vendor_init AVCs against the original
+     * RAM root and PID 1's current root. Only stat known files; do not enter
+     * another process's root in the collector or touch a device register. */
+    report_path("outer-linkerconfig", "/linkerconfig/ld.config.txt");
+    report_path("outer-system-linkerconfig", "/system/etc/ld.config.txt");
+    report_path("outer-system-libbase", "/system/lib64/libbase.so");
+
     if (namespace_fd < 0 && namespace_fd != PID1_CURRENT_ONLY) {
         trace_log("default-ns fd unavailable or ambiguous");
         return;
@@ -469,6 +476,9 @@ static void inspect_default_ns(void)
             report_path("pid1-current-alias", "/grizzly-composer-root/system/bin/init");
             report_path("pid1-current-bootstrap-linker", "/system/bin/bootstrap/linker64");
             report_path("pid1-current-runtime-linker", "/apex/com.android.runtime/bin/linker64");
+            report_path("pid1-current-linkerconfig", "/linkerconfig/ld.config.txt");
+            report_path("pid1-current-system-linkerconfig", "/system/etc/ld.config.txt");
+            report_path("pid1-current-system-libbase", "/system/lib64/libbase.so");
             report_path("pid1-current-recovery", "/system/bin/recovery");
             _exit(0);
         }
