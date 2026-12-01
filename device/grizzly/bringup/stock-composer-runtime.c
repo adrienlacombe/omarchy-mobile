@@ -38,19 +38,149 @@ static const struct outer_label_pair outer_labels[] = {
 		"u:object_r:system_linker_config_file:s0", 356,
 	},
 	{
-		ROOT "/system/lib64/libbase.so",
+		ROOT "/.outer-labels/system/lib64/ld-android.so",
+		"/system/lib64/ld-android.so",
+		"u:object_r:system_lib_file:s0", 34256,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libbase.so",
 		"/system/lib64/libbase.so",
 		"u:object_r:system_lib_file:s0", 234984,
 	},
 	{
-		ROOT "/system/lib64/libcutils.so",
+		ROOT "/.outer-labels/system/lib64/libc++.so",
+		"/system/lib64/libc++.so",
+		"u:object_r:system_lib_file:s0", 1154016,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libc.so",
+		"/system/lib64/libc.so",
+		"u:object_r:system_lib_file:s0", 1338664,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libcrypto.so",
+		"/system/lib64/libcrypto.so",
+		"u:object_r:system_lib_file:s0", 2034328,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libcrypto_utils.so",
+		"/system/lib64/libcrypto_utils.so",
+		"u:object_r:system_lib_file:s0", 35504,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libcutils.so",
 		"/system/lib64/libcutils.so",
 		"u:object_r:system_lib_file:s0", 118464,
 	},
 	{
-		ROOT "/system/lib64/libext4_utils.so",
+		ROOT "/.outer-labels/system/lib64/libdl.so",
+		"/system/lib64/libdl.so",
+		"u:object_r:system_lib_file:s0", 50912,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libext2_uuid.so",
+		"/system/lib64/libext2_uuid.so",
+		"u:object_r:system_lib_file:s0", 51536,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libext4_utils.so",
 		"/system/lib64/libext4_utils.so",
 		"u:object_r:system_lib_file:s0", 51456,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libfec.so",
+		"/system/lib64/libfec.so",
+		"u:object_r:system_lib_file:s0", 86768,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libfec_rs.so",
+		"/system/lib64/libfec_rs.so",
+		"u:object_r:system_lib_file:s0", 51784,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libfs_mgr.so",
+		"/system/lib64/libfs_mgr.so",
+		"u:object_r:system_lib_file:s0", 598200,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libgsi.so",
+		"/system/lib64/libgsi.so",
+		"u:object_r:system_lib_file:s0", 35880,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libjsoncpp.so",
+		"/system/lib64/libjsoncpp.so",
+		"u:object_r:system_lib_file:s0", 200648,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/liblog.so",
+		"/system/lib64/liblog.so",
+		"u:object_r:system_lib_file:s0", 102552,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/liblogwrap.so",
+		"/system/lib64/liblogwrap.so",
+		"u:object_r:system_lib_file:s0", 51592,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/liblp.so",
+		"/system/lib64/liblp.so",
+		"u:object_r:system_lib_file:s0", 201568,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/liblzma.so",
+		"/system/lib64/liblzma.so",
+		"u:object_r:system_lib_file:s0", 216640,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libm.so",
+		"/system/lib64/libm.so",
+		"u:object_r:system_lib_file:s0", 265496,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libpackagelistparser.so",
+		"/system/lib64/libpackagelistparser.so",
+		"u:object_r:system_lib_file:s0", 51720,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libpcre2.so",
+		"/system/lib64/libpcre2.so",
+		"u:object_r:system_lib_file:s0", 412792,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libprocessgroup.so",
+		"/system/lib64/libprocessgroup.so",
+		"u:object_r:system_lib_file:s0", 333184,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libprocessgroup_setup.so",
+		"/system/lib64/libprocessgroup_setup.so",
+		"u:object_r:system_lib_file:s0", 53488,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libselinux.so",
+		"/system/lib64/libselinux.so",
+		"u:object_r:system_lib_file:s0", 135616,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libsparse.so",
+		"/system/lib64/libsparse.so",
+		"u:object_r:system_lib_file:s0", 52488,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libunwindstack.so",
+		"/system/lib64/libunwindstack.so",
+		"u:object_r:system_lib_file:s0", 738752,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libvendorsupport.so",
+		"/system/lib64/libvendorsupport.so",
+		"u:object_r:system_lib_file:s0", 35472,
+	},
+	{
+		ROOT "/.outer-labels/system/lib64/libz.so",
+		"/system/lib64/libz.so",
+		"u:object_r:system_lib_file:s0", 151008,
 	},
 };
 

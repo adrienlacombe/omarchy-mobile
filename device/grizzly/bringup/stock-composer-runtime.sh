@@ -392,10 +392,10 @@ stock_composer_outer_labels() (
         "$bb" losetup -r "$loopnode" "$image" &&
         [ "$("$bb" cat "$block/ro")" = 1 ] &&
         [ "$("$bb" cat "$block/loop/backing_file")" = "$image" ] &&
-        "$bb" mount -t erofs -o ro,nosuid,nodev,noexec "$loopnode" "$target" || return 1
+        "$bb" mount -t erofs -o ro,nosuid,nodev "$loopnode" "$target" || return 1
     # shellcheck disable=SC2016
     "$bb" awk -v target="$target" '$5 == target {
-        count++; if ($6 !~ /^ro(,|$)/) bad++;
+        count++; if ($6 !~ /^ro(,|$)/ || $6 ~ /(^|,)noexec(,|$)/) bad++;
         for (i=7; i<=NF; i++) if ($i == "-") {
             if ($(i+1) == "erofs") erofs++;
             break;
@@ -404,9 +404,35 @@ stock_composer_outer_labels() (
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt:850e6c29e68eec2ca97850084052fe8b379f23406b96dec8187edef7dd595421" \
-        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so:8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1" \
-        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so:d7e4b6753e20aa3d345324678dfda4f8523197aeaec18ffb1f7652ecf6688acd" \
-        "$composer_root/system/lib64/libext4_utils.so:/system/lib64/libext4_utils.so:c200b22e6947a307e4ef09ca4f4f1c8604d0e1a5fbf27d521795b653f955bb34"; do
+        "$target/system/lib64/ld-android.so:/system/lib64/ld-android.so:fb85e43c6c60c92fa625d69fd42168140452105d86573504ec34b7c88dbb7556" \
+        "$target/system/lib64/libbase.so:/system/lib64/libbase.so:8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1" \
+        "$target/system/lib64/libc++.so:/system/lib64/libc++.so:c2b72fa9b5c3dd375e331439ce78276836a758a942632f27d766533365fd6f8f" \
+        "$target/system/lib64/libc.so:/system/lib64/libc.so:19d6da1dd52cd81d1decb6885f79844af3c072c3ca804a400f3e767c9ba89531" \
+        "$target/system/lib64/libcrypto.so:/system/lib64/libcrypto.so:3be967725487e40e65314300de9cd46985c145cb62e09d356722e8ce1b9ea513" \
+        "$target/system/lib64/libcrypto_utils.so:/system/lib64/libcrypto_utils.so:b044b1564d5b4c0e66fef703ee629687c204844e5103c918741a50e63fbccf91" \
+        "$target/system/lib64/libcutils.so:/system/lib64/libcutils.so:d7e4b6753e20aa3d345324678dfda4f8523197aeaec18ffb1f7652ecf6688acd" \
+        "$target/system/lib64/libdl.so:/system/lib64/libdl.so:567e0908484de6c49e75e893f2629fcc505920a51bcc0396efe8247d54f4eaf6" \
+        "$target/system/lib64/libext2_uuid.so:/system/lib64/libext2_uuid.so:871d6fdfe8eb35f25d8f33ef17dbf9892e41be02c19a90e7608d7acec3f96440" \
+        "$target/system/lib64/libext4_utils.so:/system/lib64/libext4_utils.so:c200b22e6947a307e4ef09ca4f4f1c8604d0e1a5fbf27d521795b653f955bb34" \
+        "$target/system/lib64/libfec.so:/system/lib64/libfec.so:ac134770fe099c93677a295548820bbc591738f407d7f2c194cc6a80c4b2467e" \
+        "$target/system/lib64/libfec_rs.so:/system/lib64/libfec_rs.so:dfe0ecae63fdf77d73e35de9a5e4af41b8f41300eb3892a6f7cb15ac9b6beb0a" \
+        "$target/system/lib64/libfs_mgr.so:/system/lib64/libfs_mgr.so:86ad2e4e6b9d2a9bef0b37b8c396213a0a1c3c734bfa91624eec03ede31a10b5" \
+        "$target/system/lib64/libgsi.so:/system/lib64/libgsi.so:1761d0e8dd9f2fb4bd2a81bebe02d4561ba7a5ef6e55b7d2667980a4a45377f1" \
+        "$target/system/lib64/libjsoncpp.so:/system/lib64/libjsoncpp.so:8e6e6ccf2988e094dbc22948e1b80da7751a034c53a183f1dbdf2b84154014fa" \
+        "$target/system/lib64/liblog.so:/system/lib64/liblog.so:2cda1f4202431f27f7b331ee5505a565263c8e24a093018dd13b5c2ab95bffcd" \
+        "$target/system/lib64/liblogwrap.so:/system/lib64/liblogwrap.so:fb2731343d1f19bd6a10aab73b091dd0723bf9082623a963ca4755d74fa58c44" \
+        "$target/system/lib64/liblp.so:/system/lib64/liblp.so:2fe2ed2f7ab78c825ccbcd57e6350e52d8c326c3f0209b087b88d7402e9615a6" \
+        "$target/system/lib64/liblzma.so:/system/lib64/liblzma.so:79d9b3d126fb5121a0e19600bd813fcc42406635827a9fa7f9231507494b30bb" \
+        "$target/system/lib64/libm.so:/system/lib64/libm.so:df9bc3c86d1f989ae299707e68eb21eab6413450513a1bc7de2ee42e84195b62" \
+        "$target/system/lib64/libpackagelistparser.so:/system/lib64/libpackagelistparser.so:5ad42ba4cad8767a0f52d0650033247ed8d65acd9172928d46c30727184a8b34" \
+        "$target/system/lib64/libpcre2.so:/system/lib64/libpcre2.so:8463fcda18b203b15b81678a7e264098134994b3679e411b362ffca7adb9a58a" \
+        "$target/system/lib64/libprocessgroup.so:/system/lib64/libprocessgroup.so:74fd70a7e08af123607418ef252b2cdaf2e33c839a8b22516c4c88c88e454c66" \
+        "$target/system/lib64/libprocessgroup_setup.so:/system/lib64/libprocessgroup_setup.so:3d2e67c2270215b1bf8ce41862375331aae49a971e442bd389a33aa0c1664876" \
+        "$target/system/lib64/libselinux.so:/system/lib64/libselinux.so:8cba4443d470ce15051fe789a372e5c4a9c1cf6ad2cab7d433fa0ea9fbb6f86c" \
+        "$target/system/lib64/libsparse.so:/system/lib64/libsparse.so:f684c0cc5fd8e2ef752f1a5a7daca9f12d1f913cdf6d99ad779ace3a6f1e07d4" \
+        "$target/system/lib64/libunwindstack.so:/system/lib64/libunwindstack.so:e09e248d5792cebd3543ad029478dc45888ab11ff70b180f9321b847eed7656c" \
+        "$target/system/lib64/libvendorsupport.so:/system/lib64/libvendorsupport.so:db7e98e4febdb080c81897919747244c7bb454ab3d3c9cdc8646c840c05ed06d" \
+        "$target/system/lib64/libz.so:/system/lib64/libz.so:a54031329f29b5dc5ddfeee68a39686856bd2252ab09c73d4d06863e2722c6e0"; do
         source=${pair%%:*}
         remainder=${pair#*:}
         destination=${remainder%%:*}
@@ -427,9 +453,35 @@ stock_composer_outer_labels() (
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt" \
-        "$composer_root/system/lib64/libbase.so:/system/lib64/libbase.so" \
-        "$composer_root/system/lib64/libcutils.so:/system/lib64/libcutils.so" \
-        "$composer_root/system/lib64/libext4_utils.so:/system/lib64/libext4_utils.so"; do
+        "$target/system/lib64/ld-android.so:/system/lib64/ld-android.so" \
+        "$target/system/lib64/libbase.so:/system/lib64/libbase.so" \
+        "$target/system/lib64/libc++.so:/system/lib64/libc++.so" \
+        "$target/system/lib64/libc.so:/system/lib64/libc.so" \
+        "$target/system/lib64/libcrypto.so:/system/lib64/libcrypto.so" \
+        "$target/system/lib64/libcrypto_utils.so:/system/lib64/libcrypto_utils.so" \
+        "$target/system/lib64/libcutils.so:/system/lib64/libcutils.so" \
+        "$target/system/lib64/libdl.so:/system/lib64/libdl.so" \
+        "$target/system/lib64/libext2_uuid.so:/system/lib64/libext2_uuid.so" \
+        "$target/system/lib64/libext4_utils.so:/system/lib64/libext4_utils.so" \
+        "$target/system/lib64/libfec.so:/system/lib64/libfec.so" \
+        "$target/system/lib64/libfec_rs.so:/system/lib64/libfec_rs.so" \
+        "$target/system/lib64/libfs_mgr.so:/system/lib64/libfs_mgr.so" \
+        "$target/system/lib64/libgsi.so:/system/lib64/libgsi.so" \
+        "$target/system/lib64/libjsoncpp.so:/system/lib64/libjsoncpp.so" \
+        "$target/system/lib64/liblog.so:/system/lib64/liblog.so" \
+        "$target/system/lib64/liblogwrap.so:/system/lib64/liblogwrap.so" \
+        "$target/system/lib64/liblp.so:/system/lib64/liblp.so" \
+        "$target/system/lib64/liblzma.so:/system/lib64/liblzma.so" \
+        "$target/system/lib64/libm.so:/system/lib64/libm.so" \
+        "$target/system/lib64/libpackagelistparser.so:/system/lib64/libpackagelistparser.so" \
+        "$target/system/lib64/libpcre2.so:/system/lib64/libpcre2.so" \
+        "$target/system/lib64/libprocessgroup.so:/system/lib64/libprocessgroup.so" \
+        "$target/system/lib64/libprocessgroup_setup.so:/system/lib64/libprocessgroup_setup.so" \
+        "$target/system/lib64/libselinux.so:/system/lib64/libselinux.so" \
+        "$target/system/lib64/libsparse.so:/system/lib64/libsparse.so" \
+        "$target/system/lib64/libunwindstack.so:/system/lib64/libunwindstack.so" \
+        "$target/system/lib64/libvendorsupport.so:/system/lib64/libvendorsupport.so" \
+        "$target/system/lib64/libz.so:/system/lib64/libz.so"; do
         source=${pair%%:*}
         destination=${pair#*:}
         "$bb" mount --bind "$source" "$destination" &&
@@ -454,7 +506,7 @@ stock_composer_outer_labels() (
         stock_inventory_log 'Composer outer bind label check failed'
         return 1
     }
-    stock_inventory_log 'Composer exact outer linker, libbase, libcutils and libext4_utils sources bound with verified labels'
+    stock_inventory_log 'Composer exact outer linker and 29 factory init libraries bound with verified labels'
 )
 
 # Read kernel registration data only. Do not open the existing devices.
