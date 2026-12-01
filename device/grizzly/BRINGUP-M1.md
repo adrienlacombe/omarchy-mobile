@@ -11735,8 +11735,8 @@ types and labels, then bind only verified, read-only, already-labelled
 sources over the three outer-root files before stock init runs. The
 `/system/etc/ld.config.txt` source and effective label need particular
 care because that path is absent in PID 1's sampled root. These are
-offline design candidates, not a tested fix; no further phone boot or
-SELinux policy change has been made.
+offline design candidates, not a tested fix. No bind or SELinux policy
+change has been made.
 
 ###### Offline v26 outer-root label diagnostic
 
@@ -11769,10 +11769,50 @@ roundtrips, exact ramdisk readback, SHA256_RSA4096 AVB verification, all
 five image hashes and comparison of the other four images with v25
 passed. `init_boot.img` SHA-256 is
 `f225cd9a92ce276ff5c14a373c32f99a1378ebd5c98a96e6bbc0c31038230d40`.
-V26 has **not** booted. Its images and signing key remain private. Any
-trial requires a fresh, independently verified nine-partition NV backup
-after the latest stock A boot, a live slot and size preflight, owner
-approval, full B readback, and attended return to stock A.
+V26 subsequently booted once in the attended trial below. Its images and
+signing key remain private. Any later powered trial requires a fresh,
+independently verified nine-partition NV backup after the latest stock A
+boot, a live slot and size preflight, owner approval, full B readback,
+and attended return to stock A.
+
+###### Attended v26 outer-root label diagnostic
+
+On 2026-12-01, exact D1 stock A passed the live preflight. The revised
+rescue's five images passed staging and full 64 MiB `vendor_boot_b`
+readback. It answered the guarded USB probe and backed up all nine NV
+partitions (3,392,151,552 bytes). Phone-side hashes and independent Mac
+checks of sizes, SHA-256, read-only and unmounted state, partition
+names, and private permissions passed. The bridge recovered serial framing twice
+without invalidating final verification. The owner caught the warm
+return in Fastboot and selected A; Android stayed off until v26.
+
+The five v26 images then passed live slot preflight, staging, full
+`vendor_boot_b` readback and measured slot check. The single B boot's
+USB sender transferred and verified all 127,569,766 payload bytes. The
+120-second timed return reached Fastboot; stock A was selected and
+booted. Exact D1 build, boot completion, enforcing SELinux and the
+original VBMeta digest were confirmed. Stock A yielded a 2,097,140-byte
+`console-ramoops-0`. The 8,312,347-byte `SYSTEM_LAST_KMSG` DropBox export
+contained no matching v26 namespace/context markers; the findings below
+come from the retained console. Raw captures and the fresh NV backup
+remain private.
+
+The retained console at 114.467 seconds reports the same outer-root
+inodes as v25: 266, 653 and 681 on device 2. All three are labelled
+`u:object_r:rootfs:s0`. The Composer EROFS candidates are on device
+1808: inode 839799 is `linkerconfig_file`, inode 839755 is
+`system_file`, and inode 2052464 (`libbase.so`) is
+`system_lib_file`. PID 1's sampled root again resolves
+`/linkerconfig/ld.config.txt` and `libbase.so` to the EROFS inodes and
+lacks `/system/etc/ld.config.txt`. The trace is intact for 61,965
+records and reports 64 init execs with no failed init exec in its
+capture window. It does not show successful `vendor_init` service work,
+Composer startup or scanout. The outer files' measured `rootfs` labels
+explain the repeated AVC target labels, but the failing child's instant
+mount namespace is still unmeasured. A later repair must preserve each
+outer file's exact contents while supplying a label the stock policy
+permits; binding the existing 269,056-byte linker config over the empty
+or 356-byte outer config would not meet that requirement.
 
 ###### Attended stock D1 BE trace
 
