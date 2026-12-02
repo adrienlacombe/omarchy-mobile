@@ -206,9 +206,13 @@ static int check_bootstrap_linker(void)
 	const char *path = ROOT "/system/bin/bootstrap/linker64";
 	struct stat target;
 
-	return lstat(path, &target) < 0 || !S_ISREG(target.st_mode) ||
-	       (target.st_mode & 07777) != 0755 ||
-	       expected_context(path, "u:object_r:system_linker_exec:s0");
+	if (lstat(path, &target) < 0 || !S_ISREG(target.st_mode))
+		return 2;
+	if ((target.st_mode & 07777) != 0755)
+		return 3;
+	if (expected_context(path, "u:object_r:system_linker_exec:s0"))
+		return 4;
+	return 0;
 }
 
 static int check_outer_labels(int bound)
