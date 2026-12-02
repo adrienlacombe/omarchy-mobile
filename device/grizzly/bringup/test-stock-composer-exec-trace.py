@@ -105,6 +105,32 @@ def main():
         assert "SELinux returns hook=1/-13 transition=1/0 nnp_nosuid=1/0 avc=1/-13" in lsm.stdout
         assert "0xffff800012340000" not in lsm.stdout
 
+        # A successful transition check followed by a denied entrypoint
+        # check must retain both numeric AVC tuples and their return order.
+        paired = denied_lsm.replace(
+            "# entries-in-buffer/entries-written: 9/9",
+            "# entries-in-buffer/entries-written: 12/12").replace(
+            "init-103 [000] d..1. 36.104: avc_result: result=-13",
+            "init-103 [000] d.... 36.104: avc_args: ssid=0x00000001 tsid=0x00000002 tclass=0x0003 requested=0x00000004\n"
+            "init-103 [000] d..1. 36.104: avc_result: result=0\n"
+            "init-103 [000] d.... 36.104: avc_args: ssid=0x00000002 tsid=0x00000003 tclass=0x0004 requested=0x00000008\n"
+            "init-103 [000] d..1. 36.104: avc_result: result=-13")
+        avc = replay(binary, directory, "paired-avc", paired)
+        assert avc.returncode == 0, avc.stderr
+        assert "first failed init AVC calls=2 complete=1 overflow=0" in avc.stdout
+        assert "first failed init AVC 1 ssid=1 tsid=2 tclass=3 requested=0x00000004 result=0" in avc.stdout
+        assert "first failed init AVC 2 ssid=2 tsid=3 tclass=4 requested=0x00000008 result=-13" in avc.stdout
+        assert "SELinux returns hook=1/-13 transition=1/0 nnp_nosuid=1/0 avc=2/-13" in avc.stdout
+
+        incomplete = paired.replace(
+            "# entries-in-buffer/entries-written: 12/12",
+            "# entries-in-buffer/entries-written: 11/11").replace(
+            "init-103 [000] d.... 36.104: avc_args: ssid=0x00000002 tsid=0x00000003 tclass=0x0004 requested=0x00000008\n", "")
+        missing = replay(binary, directory, "unpaired-avc", incomplete)
+        assert missing.returncode == 0, missing.stderr
+        assert "first failed init AVC calls=1 complete=0 overflow=0" in missing.stdout
+        assert "first failed init AVC 1 ssid=" not in missing.stdout
+
         main_denied = replay(binary, directory, "main-denied", MAIN_DENIED)
         assert main_denied.returncode == 0, main_denied.stderr
         assert "first failed init executable open path=/system/bin/servicemanager errno=-13" in main_denied.stdout

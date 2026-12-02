@@ -30,13 +30,20 @@
 #define PID1_CURRENT_ONLY (-2)
 #define EXPORT_DEADLINE 42
 #define LATE_USB_EXPORT_DEADLINE 114
-#define MAX_LINES 131072
+#define MAX_LINES 262144
 #define MAX_ATTEMPTS 64
 #define MAX_TARGET_ATTEMPTS 64
+#define MAX_AVC_CALLS 16
 
 struct stage_result {
     unsigned int count;
     long first_result;
+};
+
+struct avc_call {
+    unsigned int ssid, tsid, tclass, requested;
+    long result;
+    bool returned;
 };
 
 struct attempt {
@@ -54,6 +61,9 @@ struct attempt {
     struct stage_result transition;
     struct stage_result nnp;
     struct stage_result avc;
+    struct avc_call avc_calls[MAX_AVC_CALLS];
+    unsigned int avc_call_count;
+    bool avc_overflow, avc_unpaired;
     struct stage_result check;
     struct stage_result file_creds;
     char interpreter[192];
@@ -155,6 +165,23 @@ static bool parse_result(const char *data, long *result)
     return true;
 }
 
+static bool parse_uint_field(const char *data, const char *name, unsigned int *value)
+{
+    const char *field = strstr(data, name);
+    char *end;
+    unsigned long parsed;
+    if (!field)
+        return false;
+    field += strlen(name);
+    errno = 0;
+    parsed = strtoul(field, &end, 0);
+    if (errno || field == end || parsed > UINT_MAX ||
+        (*end && !isspace((unsigned char)*end)))
+        return false;
+    *value = (unsigned int)parsed;
+    return true;
+}
+
 static bool capture(FILE *trace)
 {
     struct attempt attempts[MAX_ATTEMPTS] = { 0 };
@@ -241,6 +268,25 @@ static bool capture(FILE *trace)
                 entry->main_returned = true;
                 break;
             }
+        } else if (!strcmp(event, "avc_args")) {
+            for (int j = count - 1; j >= 0; j--) {
+                struct attempt *entry = &attempts[j];
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                if (entry->avc_call_count == MAX_AVC_CALLS) {
+                    entry->avc_overflow = true;
+                    break;
+                }
+                struct avc_call *call = &entry->avc_calls[entry->avc_call_count++];
+                if (!parse_uint_field(data, "ssid=", &call->ssid) ||
+                    !parse_uint_field(data, "tsid=", &call->tsid) ||
+                    !parse_uint_field(data, "tclass=", &call->tclass) ||
+                    !parse_uint_field(data, "requested=", &call->requested) ||
+                    !call->ssid || !call->tsid ||
+                    !call->tclass || call->tclass > 0xffff || !call->requested)
+                    goto fail;
+                break;
+            }
         } else if (!strcmp(event, "creds_result") ||
                    !strcmp(event, "selinux_result") ||
                    !strcmp(event, "transition_result") ||
@@ -268,6 +314,19 @@ static bool capture(FILE *trace)
                 stage->count++;
                 if (result < 0)
                     stage->first_result = result;
+                if (!strcmp(event, "avc_result")) {
+                    bool paired = false;
+                    for (int k = (int)entry->avc_call_count - 1; k >= 0; k--) {
+                        if (entry->avc_calls[k].returned)
+                            continue;
+                        entry->avc_calls[k].result = result;
+                        entry->avc_calls[k].returned = true;
+                        paired = true;
+                        break;
+                    }
+                    if (!paired)
+                        entry->avc_unpaired = true;
+                }
                 break;
             }
         } else if (!strcmp(event, "interpreter_enter")) {
@@ -356,6 +415,25 @@ static bool capture(FILE *trace)
                  entry->nnp.count, entry->nnp.first_result,
                  entry->avc.count, entry->avc.first_result);
         trace_log(report);
+        bool avc_complete = entry->avc_call_count > 0 &&
+                            !entry->avc_overflow && !entry->avc_unpaired &&
+                            entry->avc_call_count == entry->avc.count;
+        for (unsigned int i = 0; i < entry->avc_call_count; i++)
+            avc_complete = avc_complete && entry->avc_calls[i].returned;
+        snprintf(report, sizeof(report),
+                 "first failed init AVC calls=%u complete=%d overflow=%d",
+                 entry->avc_call_count, avc_complete, entry->avc_overflow);
+        trace_log(report);
+        if (avc_complete) {
+            for (unsigned int i = 0; i < entry->avc_call_count; i++) {
+                const struct avc_call *call = &entry->avc_calls[i];
+                snprintf(report, sizeof(report),
+                         "first failed init AVC %u ssid=%u tsid=%u tclass=%u requested=0x%08x result=%ld",
+                         i + 1, call->ssid, call->tsid, call->tclass,
+                         call->requested, call->result);
+                trace_log(report);
+            }
+        }
         if (entry->interpreter_opens == 1 && entry->interpreter_returned) {
             if (entry->interpreter_result >= -4095 && entry->interpreter_result < 0)
                 snprintf(report, sizeof(report), "first failed init interpreter open path=%s errno=%ld",

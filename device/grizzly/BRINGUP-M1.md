@@ -12820,6 +12820,36 @@ read-only diagnostic should capture each AVC call's SID, class, requested
 bits and result for this exec, without exposing pointers or changing
 policy.
 
+###### Offline v40 AVC argument trace
+
+The v39 return probes do not retain which of the two AVC calls denied
+the service exec. v40 adds one read-only entry probe on `avc_has_perm`
+and pairs its numeric source SID, target SID, class and requested bits
+with the existing return probe by init thread and call order. The
+collector reports those tuples only for the first failed init exec,
+never kernel pointers, argv or environment. An absent, unpaired or
+overflowed tuple is reported as incomplete; malformed fields fail the
+capture rather than being decoded. The matching 6.12 source takes these
+four scalar arguments in
+the first four AArch64 registers; exact D1 function-argument behavior
+is still a runtime check. The existing unique-symbol and probe-arm
+guards stop the handoff if registration fails. The additional event
+uses an 8 MiB per-CPU trace buffer and a bounded 262,144-line parser.
+
+Static AArch64 compilation with warnings as errors, a replay with a
+successful AVC call followed by a denied call, an unpaired-call replay,
+loss checks and ShellCheck passed. The private v40 archive was built
+from the verified v39 archive with exactly the collector and trace-arm
+script changed. CPIO/LZ4 and init-ramdisk round trips, AVB verification,
+all five image hashes and saved D1 B capacity checks passed. The other
+four boot images and the 130,996,629-byte RAM payload are byte-identical
+to v39; the private v40 `init_boot.img` is SHA-256
+`7be35370d2078cf0c0f023c2c72fb98c00f8ef7b0d2aee36a346aee63fccd546`.
+The NV read-only guard, timed return, masked mainline frame-start IRQ
+and disabled DSI0 host and PHY TX reads remain in place. v40 has not
+booted. An attended trial needs new approval and a fresh independently
+verified nine-partition NV backup after the v39 return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
