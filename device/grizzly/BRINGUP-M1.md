@@ -12542,6 +12542,33 @@ SELinux. The new backup is stale for another powered trial because stock A
 booted afterward. The next offline check should inspect the exec-time mount
 and SELinux path before changing another fixture.
 
+###### Offline v36 failed-service interpreter-open trace
+
+The v35 trace gives the failed `servicemanager` `execve` result but its
+collector reports `open_exec` only for failed stock-init re-execs. The exact
+D1 platform CIL includes `init` execute permission on `servicemanager_exec`,
+the `init` → `servicemanager` process transition, and an entrypoint rule for
+`servicemanager_exec`; these policy declarations alone do not prove which
+exec-time path returned `EACCES` on the RAM fixture. Its restricted init RC
+starts `logd` and `servicemanager` without a service mount namespace option.
+
+The v36 collector correlates the **existing** `open_exec` enter/return
+tracepoints with the first failed service exec, reporting a fixed path and
+either the open errno, a file result, or the bounded open count. It retains
+the prior stock-init report, event-loss checks, NV guard, unchanged boot
+behavior and 120-second return. It adds no kernel probe, MMIO read, mount or
+SELinux change. ARM64 container replay covers a failed service interpreter
+open, a successful open followed by failed exec, stock-init compatibility
+and trace loss. Only the collector CPIO member changed from v35; the other
+four images and 130,996,629-byte RAM payload are byte-identical. The
+private v36 `init_boot.img` is SHA-256
+`69c5d4adb7cfa6d748f4f7d38ca30b51bf5a1c8f906537e70655abd4134c77ae`.
+Static AArch64 compilation with warnings as errors, CPIO/LZ4 and
+init-ramdisk round trips, AVB verification, all five image hashes and saved
+D1 slot B capacities passed offline. **v36 has not booted.** A trial needs
+separate approval and a fresh, independently verified nine-partition NV
+backup after the latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
