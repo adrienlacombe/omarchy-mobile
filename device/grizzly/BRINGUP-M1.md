@@ -12386,6 +12386,38 @@ booted afterward. The next offline check must distinguish executable mode,
 mount, interpreter and SELinux transition causes of `EACCES` before changing
 the fixture.
 
+###### Offline v33 stock bootstrap-linker check
+
+The v32 RAM-system `servicemanager` is a regular 0755 file labeled
+`servicemanager_exec` and names `/system/bin/bootstrap/linker64` in
+`PT_INTERP`. The `logd` file is also 0755, is labeled `logd_exec`, and
+instead names `/system/bin/linker64`; its exec succeeded in v32. The
+RAM-system bootstrap linker is a regular 0755 `system_linker_exec` file,
+SHA-256 `18b5e2a6b6eb0cdb63cf95e446529469efc726266054b1e0fb77961906e79930`.
+Read-only stock A confirms that same bootstrap-linker hash and label. The
+fixture's existing helper nevertheless bound the different Runtime APEX
+linker, SHA-256
+`fda2d3c32ab245d8b0403977f34b461bb64c8d6b9854c02619b536b977ca60b2`,
+over it. That workaround was introduced when the earlier copied RAM
+bootstrap linker carried a `rootfs` label; the current labeled system EROFS
+no longer has that condition. These facts identify a stock-path difference,
+but do not prove that the bind caused v32's `EACCES`.
+
+The v33 diagnostic removes just that bootstrap-linker bind. Before handoff
+it checks the original RAM-system file's exact hash, regular 0755 mode and
+`system_linker_exec` label; it requires one read-only EROFS `/system` mount
+without `nosuid` or `noexec` and no file bind on the linker. The outer
+interpreter alias, 32 guarded outer binds, storage guard, payload and timed
+return remain in place. The private v33 `init_boot.img` is SHA-256
+`d80b1ef0ae7b3d7dd0215a79559d4bd0d317a5ae55412cb1e35dd61218e1a927`;
+only the helper and static runtime changed in its CPIO. The other four
+images and 130,996,629-byte RAM payload are byte-identical to v32. The
+static AArch64 build, shell parsing and ShellCheck, CPIO/LZ4 and init-ramdisk
+round trips, AVB verification, all five hashes and saved D1 slot B sizes
+passed offline. **v33 has not booted.** A trial requires separate approval
+and a fresh, independently verified nine-partition NV backup after the
+latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

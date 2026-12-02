@@ -201,6 +201,16 @@ static int expected_context(const char *path, const char *expected)
 		memcmp(value, expected, length);
 }
 
+static int check_bootstrap_linker(void)
+{
+	const char *path = ROOT "/system/bin/bootstrap/linker64";
+	struct stat target;
+
+	return lstat(path, &target) < 0 || !S_ISREG(target.st_mode) ||
+	       (target.st_mode & 07777) != 0755 ||
+	       expected_context(path, "u:object_r:system_linker_exec:s0");
+}
+
 static int check_outer_labels(int bound)
 {
 	struct stat root, source, target, marker;
@@ -394,6 +404,8 @@ int main(int argc, char **argv)
 		return boot_android();
 	if (!strcmp(argv[1], "subcontext-path"))
 		return prepare_subcontext_path();
+	if (!strcmp(argv[1], "bootstrap-linker"))
+		return check_bootstrap_linker();
 	if (!strcmp(argv[1], "outer-label-sources"))
 		return check_outer_labels(0);
 	if (!strcmp(argv[1], "outer-label-binds"))
