@@ -12634,14 +12634,48 @@ capacities passed offline. Exactly the collector and trace-arm script CPIO
 members changed from v36; the other four images and 130,996,629-byte RAM
 payload are byte-identical. The private v37 `init_boot.img` is SHA-256
 `8bf08e93715209e5487bc0d0fada47ae9dffded51f1e6d083f10513fb62d320e`.
-**v37 has not booted.** A trial requires separate approval, a fresh
-independently verified nine-partition NV backup after the latest stock A
-boot, full `vendor_boot_b` readback, and an attended return to stock A.
+At this offline checkpoint, v37 had not booted. A trial requires separate
+approval, a fresh independently verified nine-partition NV backup after
+the latest stock A boot, full `vendor_boot_b` readback, and an attended
+return to stock A.
 
 | Check | Expect / pass | Stop condition | Rollback | Risk |
 | --- | --- | --- | --- | --- |
 | Preflight and stage | Exact healthy D1 A, matching bootloaders, five checked B images and full `vendor_boot_b` readback. | Any identity, slot, hash, capacity or readback mismatch. | Leave A selected. | Moderate |
 | One v37 boot | `alloc_bprm` guard arms before stock init, then the collector reports the main open and failed exec result without trace loss. | Missing symbol, probe failure, event loss, missing return timer or unexpected write. | Hold Volume Down for Fastboot, select A, then boot stock Android. | High |
+
+###### Attended v37 main executable-open trial
+
+On 2026-12-02 the owner approved one v37 slot B boot. Exact healthy D1
+stock A, matching bootloaders, five image hashes and capacities passed
+preflight. The rescue saved all nine read-only, unmounted NV partitions
+privately on the Mac; phone-side and independent verification passed all
+3,392,151,552 bytes, SHA-256 digests, sizes and permissions. Android stayed
+off between that backup and v37. Both five-image B stages and full 64 MiB
+`vendor_boot_b` readbacks passed. The USB sender verified the unchanged
+130,996,629-byte RAM payload.
+
+The direct `console-ramoops-0` capture records the NV read-only guard
+completing for five parents and nine targets before stock init. The exec
+trace armed and remained intact through 8,102 records and five init execs.
+The first failed exec was `/system/bin/servicemanager` with `ret=-13`
+(`EACCES`). Its `alloc_bprm` return was a `bprm`, so the main executable
+opened successfully; the associated ELF interpreter-open count was zero.
+Stock init logged the failed service exec at 36.522 s while `logd` started.
+The 120.005 s warm return reported `outer_binds_verified=1`. The retained
+DropBox entry agrees with the direct ramoops capture but begins after the
+earliest NV-guard lines. There is still no Composer modeset or scanout
+evidence.
+
+This places the failure after opening the main executable and before the
+recorded interpreter `open_exec` call. The trace does not yet distinguish
+`security_bprm_creds_for_exec`, binary preparation, security checks or
+loader setup. The owner caught Fastboot after the timer, A was selected,
+and exact D1 stock Android completed boot with the original VBMeta digest
+and enforcing SELinux. The new backup is stale for another powered trial
+because stock A booted afterward. The next offline diagnostic should
+identify the first failing return in the post-`alloc_bprm`, pre-interpreter
+exec path without changing SELinux or mounts.
 
 ###### Attended stock D1 BE trace
 
