@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <sys/sysmacros.h>
 #include <sys/wait.h>
 #include <sys/vfs.h>
@@ -49,6 +50,10 @@ struct attempt {
     bool main_pending;
     bool main_returned;
     struct stage_result creds;
+    struct stage_result selinux;
+    struct stage_result transition;
+    struct stage_result nnp;
+    struct stage_result avc;
     struct stage_result check;
     struct stage_result file_creds;
     char interpreter[192];
@@ -237,6 +242,10 @@ static bool capture(FILE *trace)
                 break;
             }
         } else if (!strcmp(event, "creds_result") ||
+                   !strcmp(event, "selinux_result") ||
+                   !strcmp(event, "transition_result") ||
+                   !strcmp(event, "nnp_result") ||
+                   !strcmp(event, "avc_result") ||
                    !strcmp(event, "check_result") ||
                    !strcmp(event, "file_creds_result")) {
             long result;
@@ -248,6 +257,10 @@ static bool capture(FILE *trace)
                 if (entry->tid != tid || entry->returned)
                     continue;
                 stage = !strcmp(event, "creds_result") ? &entry->creds :
+                        !strcmp(event, "selinux_result") ? &entry->selinux :
+                        !strcmp(event, "transition_result") ? &entry->transition :
+                        !strcmp(event, "nnp_result") ? &entry->nnp :
+                        !strcmp(event, "avc_result") ? &entry->avc :
                         !strcmp(event, "check_result") ? &entry->check :
                         &entry->file_creds;
                 if (!stage->count)
@@ -335,6 +348,13 @@ static bool capture(FILE *trace)
                  entry->creds.count, entry->creds.first_result,
                  entry->check.count, entry->check.first_result,
                  entry->file_creds.count, entry->file_creds.first_result);
+        trace_log(report);
+        snprintf(report, sizeof(report),
+                 "first failed init SELinux returns hook=%u/%ld transition=%u/%ld nnp_nosuid=%u/%ld avc=%u/%ld",
+                 entry->selinux.count, entry->selinux.first_result,
+                 entry->transition.count, entry->transition.first_result,
+                 entry->nnp.count, entry->nnp.first_result,
+                 entry->avc.count, entry->avc.first_result);
         trace_log(report);
         if (entry->interpreter_opens == 1 && entry->interpreter_returned) {
             if (entry->interpreter_result >= -4095 && entry->interpreter_result < 0)
@@ -580,6 +600,26 @@ static void report_context(const char *name, const char *path)
     trace_log(report);
 }
 
+/* A late read of the PID 1 namespace mount, not a claim about its flags at
+ * the earlier exec. It can expose an unexpected remount without changing it. */
+static void report_mount(const char *name, const char *path)
+{
+    struct statvfs flags;
+    struct statfs fs;
+    char report[224];
+
+    if (statvfs(path, &flags) < 0 || statfs(path, &fs) < 0) {
+        snprintf(report, sizeof(report), "default-ns mount %s unavailable errno=%d", name, errno);
+    } else {
+        snprintf(report, sizeof(report),
+                 "default-ns mount %s erofs=%d ro=%d nosuid=%d noexec=%d",
+                 name, fs.f_type == EROFS_SUPER_MAGIC_V1,
+                 !!(flags.f_flag & ST_RDONLY), !!(flags.f_flag & ST_NOSUID),
+                 !!(flags.f_flag & ST_NOEXEC));
+    }
+    trace_log(report);
+}
+
 static void inspect_default_ns(void)
 {
     int namespace_fd = find_default_ns();
@@ -631,6 +671,9 @@ static void inspect_default_ns(void)
             report_path("pid1-current-init", "/system/bin/init");
             report_path("pid1-current-alias", "/grizzly-composer-root/system/bin/init");
             report_path("pid1-current-bootstrap-linker", "/system/bin/bootstrap/linker64");
+            report_path("pid1-current-servicemanager", "/system/bin/servicemanager");
+            report_context("pid1-current-servicemanager", "/system/bin/servicemanager");
+            report_mount("pid1-current-servicemanager", "/system/bin/servicemanager");
             report_path("pid1-current-runtime-linker", "/apex/com.android.runtime/bin/linker64");
             report_path("pid1-current-linkerconfig", "/linkerconfig/ld.config.txt");
             report_path("pid1-current-system-linkerconfig", "/system/etc/ld.config.txt");

@@ -12744,6 +12744,56 @@ RAM payload's `servicemanager` file label, stock D1's transition policy,
 and the exact kernel's hook path offline before changing a label or
 relaxing any policy.
 
+###### Offline v39 SELinux exec-branch trace
+
+The v38 result is inside `security_bprm_creds_for_exec`, before the ELF
+loader checks or interpreter open. Its boot names the active LSMs as
+`capability,landlock,safesetid,selinux,bpf`. In the matching 6.12 hook
+path, `selinux_bprm_creds_for_exec` can return `-EACCES` from a non-file
+inode class, an explicit exec-SID transition blocked by `nosuid`, or an
+AVC permission check. A failed default-transition lookup has other
+documented error codes in this source. Stock D1 might differ, so v38
+does not identify the branch. Its retained log has no AVC for the failed
+`servicemanager` exec, but that absence does not prove a non-AVC branch.
+
+The exact D1 platform CIL declares the `init` to `servicemanager`
+transition, `init` execute permission and the service entrypoint. Both
+the factory `system.img` and the fixture's 65,724,416-byte `system.erofs`
+carry `u:object_r:servicemanager_exec:s0` on that file. The v38 boot
+loaded the stock policy in enforcing mode and logged PID 1 as
+`u:r:init:s0` in a nearby denial. The pre-handoff EROFS guard passed
+with the system mount read-only and without `nosuid` or `noexec`.
+Those facts do not directly measure the file SID or mount flags at the
+failed exec in PID 1's later namespace. The unrelated `vendor_init`
+rootfs reads and `/dev` relabel denials are kept as observations, not
+assigned as the cause of the service failure.
+
+v39 retains v38's bounded exec trace and adds read-only return probes
+for `selinux_bprm_creds_for_exec`, `security_transition_sid`,
+`check_nnp_nosuid` and `avc_has_perm`. It correlates only return counts
+and error codes with the first failed service exec; it publishes no
+kernel pointers or argv/environment contents. The late collector also
+reads the service file's label and EROFS, read-only, `nosuid` and
+`noexec` flags from PID 1's current root and mount namespace. That
+late mount read is a consistency check, not an exec-time snapshot.
+The probe guard requires exactly one kallsyms match for each name and
+stops before stock init if any registration fails. It keeps the NV
+read-only guard, unchanged 130,996,629-byte RAM payload, 120-second
+return, outer-bind check and disabled DSI host and PHY TX reads.
+
+All four names occur in the exact D1 kernel's readable symbol strings;
+runtime kprobe availability remains unproved. Static AArch64 compilation
+with warnings as errors, ShellCheck, replay of an AVC denial and trace
+loss, CPIO/LZ4 and init-ramdisk round trips, AVB verification, all five
+image hashes and saved D1 B capacities passed offline. Exactly the
+collector and trace-arm script CPIO members changed from v38; the
+other four images and Composer RAM payload are byte-identical. The
+private v39 `init_boot.img` is SHA-256
+`cd5f0596123f5861f7ee3695c8b89a0be919aa9a91f7a8e4ce9ceae758221d41`.
+At this checkpoint v39 has not booted. It needs separate attended
+approval and a fresh independently verified nine-partition NV backup
+after the v38 return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
