@@ -12790,9 +12790,35 @@ collector and trace-arm script CPIO members changed from v38; the
 other four images and Composer RAM payload are byte-identical. The
 private v39 `init_boot.img` is SHA-256
 `cd5f0596123f5861f7ee3695c8b89a0be919aa9a91f7a8e4ce9ceae758221d41`.
-At this checkpoint v39 has not booted. It needs separate attended
-approval and a fresh independently verified nine-partition NV backup
-after the v38 return to stock A.
+On 2026-12-02 the owner approved one attended v39 trial. A fresh rescue
+copied all nine NV partitions (3,392,151,552 bytes); phone-side checks and
+independent Mac SHA-256 verification passed, and the rescue recorded every
+partition read-only and unmounted. The five checked v39 images were staged
+only on B, the full 64 MiB `vendor_boot_b` readback matched, and the USB
+sender verified all 130,996,629 bytes of the unchanged Composer payload.
+The v39 trace armed before stock init, recorded 54,414 intact events and
+returned through the 120-second timer. Fastboot selected stock A; Android
+then completed boot with the exact D1 fingerprint, original VBMeta digest
+and enforcing SELinux.
+
+Direct retained ramoops shows the first failed init exec was
+`/system/bin/servicemanager`, with `-13` after the executable opened. Its
+`security_bprm_creds_for_exec` and `selinux_bprm_creds_for_exec` returns
+were each `-13`; `security_transition_sid` and `check_nnp_nosuid` each
+returned 0. Two `avc_has_perm` returns were captured, including `-13`.
+No `security_bprm_check`, `security_bprm_creds_from_file`, or interpreter
+open followed. The collector's later read of PID 1's current root found
+`servicemanager_exec` on read-only EROFS without `nosuid` or `noexec`.
+That later read cannot prove the file's label and mount flags at exec.
+The retained console contains no matching AVC denial message. The v39
+summary records the first negative AVC result, not its argument tuple or
+call order, so it does not yet identify the denied permission. In the
+matching 6.12 hook, two AVC checks on the transition path would check
+`process transition` then file `entrypoint`; an AVC in the NNP/nosuid
+helper or another stock-kernel difference remains possible. The next
+read-only diagnostic should capture each AVC call's SID, class, requested
+bits and result for this exec, without exposing pointers or changing
+policy.
 
 ###### Attended stock D1 BE trace
 
