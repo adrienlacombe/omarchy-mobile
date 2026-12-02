@@ -23,8 +23,8 @@ SERVICE = """\
 # tracer: nop
 # entries-in-buffer/entries-written: 6/6
 init-102 [000] d.... 36.100: enter: (do_execveat_common+0x0/0x2c4) filename="/system/bin/servicemanager"
-init-102 [000] d.... 36.100: main_enter: (do_open_execat+0x0/0x40) filename="/system/bin/servicemanager"
-init-102 [000] d..1. 36.100: main_exit: (alloc_bprm+0x40/0x58 <- do_open_execat) result=0xffff800012340000
+init-102 [000] d.... 36.100: main_enter: (alloc_bprm+0x0/0x40) filename="/system/bin/servicemanager"
+init-102 [000] d..1. 36.100: main_exit: (do_execveat_common+0x40/0x58 <- alloc_bprm) result=0xffff800012340000
 init-102 [000] d.... 36.101: interpreter_enter: (open_exec+0x0/0x40) filename="/system/bin/bootstrap/linker64"
 init-102 [000] d..1. 36.102: interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-13
 init-102 [000] d..1. 36.110: exit: (__arm64_sys_execve+0x40/0x58 <- do_execveat_common) result=-13
@@ -34,8 +34,8 @@ MAIN_DENIED = """\
 # tracer: nop
 # entries-in-buffer/entries-written: 4/4
 init-103 [000] d.... 36.100: enter: (do_execveat_common+0x0/0x2c4) filename="/system/bin/servicemanager"
-init-103 [000] d.... 36.101: main_enter: (do_open_execat+0x0/0x40) filename="/system/bin/servicemanager"
-init-103 [000] d..1. 36.102: main_exit: (alloc_bprm+0x40/0x58 <- do_open_execat) result=-13
+init-103 [000] d.... 36.101: main_enter: (alloc_bprm+0x0/0x40) filename="/system/bin/servicemanager"
+init-103 [000] d..1. 36.102: main_exit: (do_execveat_common+0x40/0x58 <- alloc_bprm) result=-13
 init-103 [000] d..1. 36.110: exit: (__arm64_sys_execve+0x40/0x58 <- do_execveat_common) result=-13
 """
 
@@ -63,7 +63,7 @@ def main():
         service = replay(binary, directory, "service", SERVICE)
         assert service.returncode == 0, service.stderr
         assert "first failed init exec tid=102 path=/system/bin/servicemanager ret=-13" in service.stdout
-        assert "first failed init executable open path=/system/bin/servicemanager result=file" in service.stdout
+        assert "first failed init executable open path=/system/bin/servicemanager result=bprm" in service.stdout
         assert "first failed init interpreter open path=/system/bin/bootstrap/linker64 errno=-13" in service.stdout
 
         main_denied = replay(binary, directory, "main-denied", MAIN_DENIED)

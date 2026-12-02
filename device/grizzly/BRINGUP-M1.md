@@ -12606,19 +12606,22 @@ checks offline before another fixture change.
 ###### Offline v37 main executable-open trace
 
 The [Android 6.12 exec path](https://android.googlesource.com/kernel/common/+/refs/tags/android16-6.12-2025-06_r17/fs/exec.c)
-calls `do_open_execat` for the main image before
+uses `alloc_bprm` to open the main image through `do_open_execat` before
 `security_bprm_creds_for_exec` and the ELF interpreter's `open_exec`.
 The v36 zero interpreter-open count therefore leaves at least two stages:
-the main executable open and later credential or loader checks. The exact
-D1 `do_open_execat` symbol could not be read from stock A's restricted
-`/proc/kallsyms` or tracefs. It is an explicit boot-time preflight; the
-fixture stops before stock init if the symbol is absent or ambiguous.
+the main executable open and later credential or loader checks. The
+decompressed exact D1 boot kernel includes `alloc_bprm` in its readable
+symbol-name strings, but not `do_open_execat`. Stock A restricts
+`/proc/kallsyms` and tracefs, so the exact kprobe availability remains a
+boot-time preflight; the fixture stops before stock init if `alloc_bprm`
+is absent or ambiguous.
 
-v37 adds an entry and return kprobe pair for `do_open_execat` to the
-existing guarded trace and correlates the first main-image open with the
-first failed init exec. A file result followed by `ret=-13` moves the
-question to the subsequent exec path; an `errno=-13` at the main open
-points to file permission, mount or VFS security checks. The trace reports
+v37 adds an entry and return kprobe pair for `alloc_bprm` to the existing
+guarded trace and correlates the first main-image open with the first
+failed init exec. A returned `bprm` followed by `ret=-13` moves the
+question to the subsequent exec path; `errno=-13` from `alloc_bprm`
+points to the main image's file permission, mount or VFS security checks.
+The trace reports
 only fixed path and result fields, not kernel pointers or argument and
 environment data. It retains the v36 interpreter trace, bounded event-loss
 check, NV guard, unchanged boot behavior and 120-second return. No display
@@ -12630,7 +12633,7 @@ trips, AVB verification, all five image hashes and saved D1 slot B
 capacities passed offline. Exactly the collector and trace-arm script CPIO
 members changed from v36; the other four images and 130,996,629-byte RAM
 payload are byte-identical. The private v37 `init_boot.img` is SHA-256
-`42fa391443f68a9b66cf179050fa92867f54654ed5127d49e989bac101d6f8b2`.
+`8bf08e93715209e5487bc0d0fada47ae9dffded51f1e6d083f10513fb62d320e`.
 **v37 has not booted.** A trial requires separate approval, a fresh
 independently verified nine-partition NV backup after the latest stock A
 boot, full `vendor_boot_b` readback, and an attended return to stock A.
@@ -12638,7 +12641,7 @@ boot, full `vendor_boot_b` readback, and an attended return to stock A.
 | Check | Expect / pass | Stop condition | Rollback | Risk |
 | --- | --- | --- | --- | --- |
 | Preflight and stage | Exact healthy D1 A, matching bootloaders, five checked B images and full `vendor_boot_b` readback. | Any identity, slot, hash, capacity or readback mismatch. | Leave A selected. | Moderate |
-| One v37 boot | `do_open_execat` guard arms before stock init, then the collector reports the main open and failed exec result without trace loss. | Missing symbol, probe failure, event loss, missing return timer or unexpected write. | Hold Volume Down for Fastboot, select A, then boot stock Android. | High |
+| One v37 boot | `alloc_bprm` guard arms before stock init, then the collector reports the main open and failed exec result without trace loss. | Missing symbol, probe failure, event loss, missing return timer or unexpected write. | Hold Volume Down for Fastboot, select A, then boot stock Android. | High |
 
 ###### Attended stock D1 BE trace
 

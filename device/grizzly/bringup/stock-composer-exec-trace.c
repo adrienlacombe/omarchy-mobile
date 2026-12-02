@@ -295,7 +295,7 @@ static bool capture(FILE *trace)
                          entry->main_path, entry->main_result);
             else
                 snprintf(report, sizeof(report), "first failed init executable open path=%s result=%s",
-                         entry->main_path, entry->main_result ? "file" : "null");
+                         entry->main_path, entry->main_result ? "bprm" : "null");
         } else {
             snprintf(report, sizeof(report), "first failed init executable open count=%u complete=%d",
                      entry->main_opens, entry->main_returned);
