@@ -12603,6 +12603,43 @@ SELinux. The new backup is stale for another powered trial because stock A
 booted afterward. Trace the main executable open and early exec security
 checks offline before another fixture change.
 
+###### Offline v37 main executable-open trace
+
+The [Android 6.12 exec path](https://android.googlesource.com/kernel/common/+/refs/tags/android16-6.12-2025-06_r17/fs/exec.c)
+calls `do_open_execat` for the main image before
+`security_bprm_creds_for_exec` and the ELF interpreter's `open_exec`.
+The v36 zero interpreter-open count therefore leaves at least two stages:
+the main executable open and later credential or loader checks. The exact
+D1 `do_open_execat` symbol could not be read from stock A's restricted
+`/proc/kallsyms` or tracefs. It is an explicit boot-time preflight; the
+fixture stops before stock init if the symbol is absent or ambiguous.
+
+v37 adds an entry and return kprobe pair for `do_open_execat` to the
+existing guarded trace and correlates the first main-image open with the
+first failed init exec. A file result followed by `ret=-13` moves the
+question to the subsequent exec path; an `errno=-13` at the main open
+points to file permission, mount or VFS security checks. The trace reports
+only fixed path and result fields, not kernel pointers or argument and
+environment data. It retains the v36 interpreter trace, bounded event-loss
+check, NV guard, unchanged boot behavior and 120-second return. No display
+MMIO, host or PHY TX read is added.
+
+ARM64 static compilation with warnings as errors, ShellCheck, replay of
+both main-open outcomes and trace loss, CPIO/LZ4 and init-ramdisk round
+trips, AVB verification, all five image hashes and saved D1 slot B
+capacities passed offline. Exactly the collector and trace-arm script CPIO
+members changed from v36; the other four images and 130,996,629-byte RAM
+payload are byte-identical. The private v37 `init_boot.img` is SHA-256
+`42fa391443f68a9b66cf179050fa92867f54654ed5127d49e989bac101d6f8b2`.
+**v37 has not booted.** A trial requires separate approval, a fresh
+independently verified nine-partition NV backup after the latest stock A
+boot, full `vendor_boot_b` readback, and an attended return to stock A.
+
+| Check | Expect / pass | Stop condition | Rollback | Risk |
+| --- | --- | --- | --- | --- |
+| Preflight and stage | Exact healthy D1 A, matching bootloaders, five checked B images and full `vendor_boot_b` readback. | Any identity, slot, hash, capacity or readback mismatch. | Leave A selected. | Moderate |
+| One v37 boot | `do_open_execat` guard arms before stock init, then the collector reports the main open and failed exec result without trace loss. | Missing symbol, probe failure, event loss, missing return timer or unexpected write. | Hold Volume Down for Fastboot, select A, then boot stock Android. | High |
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
