@@ -12565,9 +12565,43 @@ private v36 `init_boot.img` is SHA-256
 `69c5d4adb7cfa6d748f4f7d38ca30b51bf5a1c8f906537e70655abd4134c77ae`.
 Static AArch64 compilation with warnings as errors, CPIO/LZ4 and
 init-ramdisk round trips, AVB verification, all five image hashes and saved
-D1 slot B capacities passed offline. **v36 has not booted.** A trial needs
-separate approval and a fresh, independently verified nine-partition NV
-backup after the latest stock A boot.
+D1 slot B capacities passed offline. At this checkpoint, v36 had not
+booted. A trial needs separate approval and a fresh, independently
+verified nine-partition NV backup after the latest stock A boot.
+
+###### Attended v36 failed-service interpreter-open trial
+
+On 2026-12-02 the owner approved one v36 slot B boot. Exact healthy D1 stock
+A, matching bootloaders, five image capacities and hashes passed preflight.
+The rescue copied all nine read-only, unmounted NV partitions to private Mac
+storage. Phone-side and independent Mac verification passed all
+3,392,151,552 bytes, SHA-256 digests, sizes and permissions. Android stayed
+off between backup and v36. Both five-image B stages and full 64 MiB
+`vendor_boot_b` readbacks passed; the receiver verified the unchanged
+130,996,629-byte RAM payload.
+
+The latest retained `SYSTEM_LAST_KMSG` entry begins late in startup, but
+includes an intact 5,398-record exec trace with five init exec attempts. Its
+first failed init exec is `/system/bin/servicemanager` with `ret=-13`
+(`EACCES`); the collector reports `first failed init interpreter open
+count=0 complete=0` for that same attempt. Stock init logged the failed
+`servicemanager` exec at 36.418 s, while `logd` started and ran. The
+120.006 s return reports `outer_binds_verified=1`, confirming the guarded
+bootstrap mount check and all 32 outer binds passed. No Composer modeset or
+scanout was established.
+
+The zero count means the existing `open_exec` probes recorded no interpreter
+open associated with this failed service exec. It narrows the failure to a
+stage before that call within the captured path, but does not distinguish
+the main executable open from credential, mount or SELinux checks. The
+retained log does not include the earlier NV guard marker; the independent
+backup verification and checked staged images are recorded separately.
+
+The owner caught Fastboot after the timer, A was selected, and exact D1
+stock Android completed boot with the original VBMeta digest and enforcing
+SELinux. The new backup is stale for another powered trial because stock A
+booted afterward. Trace the main executable open and early exec security
+checks offline before another fixture change.
 
 ###### Attended stock D1 BE trace
 
