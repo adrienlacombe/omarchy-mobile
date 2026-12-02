@@ -173,6 +173,11 @@ static const struct outer_label_pair outer_labels[] = {
 		"u:object_r:system_lib_file:s0", 738752,
 	},
 	{
+		ROOT "/.outer-labels/system/lib64/libutils.so",
+		"/system/lib64/libutils.so",
+		"u:object_r:system_lib_file:s0", 168896,
+	},
+	{
 		ROOT "/.outer-labels/system/lib64/libvendorsupport.so",
 		"/system/lib64/libvendorsupport.so",
 		"u:object_r:system_lib_file:s0", 35472,

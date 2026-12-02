@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Add labeled, exact D1 outer-init libraries to the private RAM payload.
+"""Add labeled, exact D1 factory outer libraries to the private RAM payload.
 
 No factory bytes or output image may be committed. The source manifest is
 public so the exact vendor ramdisk members and expected hashes are reviewable.
@@ -20,7 +20,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 VENDOR_BOOT_SHA256 = "43e5eb394fc4490c26e9c87f9dee7c7d4fde51920260b6340a588b51ae087f23"
 BASE_SIZE = 127570193
 BASE_SHA256 = "751ffe7e3a01161bd67be43ffd7ce30f3432f47cd22163a0d5fee8da808b8890"
-MANIFEST_SHA256 = "59236e62de3e9ddf424385c11167bf127e729b1867792b3c4358a4d177104834"
+MANIFEST_SHA256 = "8467ba9c5405e8cb20e103a2274618dce846bb378e5b6bb1c2000861250c90f3"
 IMAGE_HASHES = {
     "product.erofs": "bd8d0eef88e50ceaccce0cb9e6e3743d323f28fa26ee2eb6d970614b6fdde76f",
     "system.erofs": "c6f0ae1618c8a2e17bcaff2a13bb6f75a300c2e24cc685717c84de19469b5bb2",
@@ -58,7 +58,7 @@ def manifest(path):
         if not match or match[1] in rows:
             raise ValueError("invalid or duplicate init closure member")
         rows[match[1]] = (int(match[2]), match[3], "u:object_r:system_lib_file:s0")
-    if len(rows) != 29:
+    if len(rows) != 30:
         raise ValueError("incomplete exact D1 init closure")
     return rows
 
