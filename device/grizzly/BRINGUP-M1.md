@@ -12414,9 +12414,34 @@ only the helper and static runtime changed in its CPIO. The other four
 images and 130,996,629-byte RAM payload are byte-identical to v32. The
 static AArch64 build, shell parsing and ShellCheck, CPIO/LZ4 and init-ramdisk
 round trips, AVB verification, all five hashes and saved D1 slot B sizes
-passed offline. **v33 has not booted.** A trial requires separate approval
-and a fresh, independently verified nine-partition NV backup after the
-latest stock A boot.
+passed offline. The attended result follows.
+
+###### Attended v33 stock bootstrap-linker trial
+
+On 2026-12-02, the owner approved one v33 slot B boot. Exact D1 stock A,
+matching bootloaders, image sizes and hashes passed preflight. The rescue
+copied all nine read-only, unmounted NV partitions to private Mac storage;
+phone-side and independent Mac verification passed all 3,392,151,552 bytes,
+SHA-256 digests, sizes and permissions. Android stayed off between the backup
+and v33. Both five-image B stages and full 64 MiB `vendor_boot_b` readbacks
+passed. The v33 receiver verified the unchanged 130,996,629-byte RAM payload.
+
+The latest retained `SYSTEM_LAST_KMSG` entry shows all four labeled RAM
+partitions, both Runtime/i18n APEX mounts and the linkerconfig views ready by
+28.710 s. At 28.775 s the fixture reported `Composer startup refused at
+step=ram-root`. It did **not** emit the new `exact stock bootstrap linker
+retained` marker, so the new bootstrap-linker guard failed before the outer
+linker and 32-bind checks. The timed return at 120.006 s reports
+`outer_binds_verified=0`. This boot did not reach stock init or test whether
+retaining its original bootstrap linker fixes v32's `servicemanager` `EACCES`.
+The guard currently combines file type, mode, hash, SELinux label and mount
+checks without a separate failure code; the retained log cannot identify
+which predicate failed. The next offline diagnostic should report each
+predicate while preserving the guard, and must not infer a modeset.
+
+The owner caught Fastboot after the timer, A was selected, and exact D1 stock
+Android completed boot with the original VBMeta digest and enforcing SELinux.
+The backup is stale for another powered trial because stock A booted afterward.
 
 ###### Attended stock D1 BE trace
 
