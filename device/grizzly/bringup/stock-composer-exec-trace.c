@@ -200,6 +200,18 @@ static bool capture(FILE *trace)
                 break;
             }
         } else if (!strcmp(event, "interpreter_enter")) {
+            for (int j = count - 1; j >= 0; j--) {
+                struct attempt *entry = &attempts[j];
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                entry->interpreter_opens++;
+                if (entry->interpreter_opens == 1) {
+                    if (!parse_path(data, entry->interpreter))
+                        goto fail;
+                    entry->interpreter_pending = true;
+                }
+                break;
+            }
             for (int j = target_count - 1; j >= 0; j--) {
                 struct attempt *entry = &target[j];
                 if (entry->tid != tid || entry->returned)
@@ -213,6 +225,16 @@ static bool capture(FILE *trace)
                 break;
             }
         } else if (!strcmp(event, "interpreter_exit")) {
+            for (int j = count - 1; j >= 0; j--) {
+                struct attempt *entry = &attempts[j];
+                if (entry->tid != tid || entry->returned || !entry->interpreter_pending)
+                    continue;
+                if (!parse_result(data, &entry->interpreter_result))
+                    goto fail;
+                entry->interpreter_pending = false;
+                entry->interpreter_returned = true;
+                break;
+            }
             for (int j = target_count - 1; j >= 0; j--) {
                 struct attempt *entry = &target[j];
                 if (entry->tid != tid || entry->returned || !entry->interpreter_pending)
@@ -234,8 +256,21 @@ static bool capture(FILE *trace)
     if (failed < 0) {
         trace_log("no failed init exec in capture window");
     } else {
+        struct attempt *entry = &attempts[failed];
         snprintf(report, sizeof(report), "first failed init exec tid=%d path=%s ret=%ld",
-                 attempts[failed].tid, attempts[failed].path, attempts[failed].result);
+                 entry->tid, entry->path, entry->result);
+        trace_log(report);
+        if (entry->interpreter_opens == 1 && entry->interpreter_returned) {
+            if (entry->interpreter_result >= -4095 && entry->interpreter_result < 0)
+                snprintf(report, sizeof(report), "first failed init interpreter open path=%s errno=%ld",
+                         entry->interpreter, entry->interpreter_result);
+            else
+                snprintf(report, sizeof(report), "first failed init interpreter open path=%s result=%s",
+                         entry->interpreter, entry->interpreter_result ? "file" : "null");
+        } else {
+            snprintf(report, sizeof(report), "first failed init interpreter open count=%u complete=%d",
+                     entry->interpreter_opens, entry->interpreter_returned);
+        }
         trace_log(report);
     }
     if (target_failed >= 0) {

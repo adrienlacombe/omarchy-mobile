@@ -19,6 +19,15 @@ init-101 [000] d..1. 31.102: interpreter_exit: (load_elf_binary+0x40/0x58 <- ope
 init-101 [000] d..1. 31.110: exit: (__arm64_sys_execve+0x40/0x58 <- do_execveat_common) result=-2
 """
 
+SERVICE = """\
+# tracer: nop
+# entries-in-buffer/entries-written: 4/4
+init-102 [000] d.... 36.100: enter: (do_execveat_common+0x0/0x2c4) filename="/system/bin/servicemanager"
+init-102 [000] d.... 36.101: interpreter_enter: (open_exec+0x0/0x40) filename="/system/bin/bootstrap/linker64"
+init-102 [000] d..1. 36.102: interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-13
+init-102 [000] d..1. 36.110: exit: (__arm64_sys_execve+0x40/0x58 <- do_execveat_common) result=-13
+"""
+
 
 def replay(binary, directory, name, content):
     path = directory / name
@@ -37,7 +46,20 @@ def main():
         assert "first failed init exec tid=101 path=/system/bin/init ret=-2" in good.stdout
         assert "first failed stock-init exec tid=101 path=/system/bin/init ret=-2" in good.stdout
         assert "stock-init interpreter open path=/system/bin/bootstrap/linker64 errno=-2" in good.stdout
+        assert "first failed init interpreter open path=/system/bin/bootstrap/linker64 errno=-2" in good.stdout
         assert "argv" not in good.stdout and "envp" not in good.stdout
+
+        service = replay(binary, directory, "service", SERVICE)
+        assert service.returncode == 0, service.stderr
+        assert "first failed init exec tid=102 path=/system/bin/servicemanager ret=-13" in service.stdout
+        assert "first failed init interpreter open path=/system/bin/bootstrap/linker64 errno=-13" in service.stdout
+
+        service_opened = replay(binary, directory, "service-opened", SERVICE.replace(
+            "interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-13",
+            "interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=0xffff800012340000"))
+        assert service_opened.returncode == 0, service_opened.stderr
+        assert "first failed init interpreter open path=/system/bin/bootstrap/linker64 result=file" in service_opened.stdout
+        assert "0xffff800012340000" not in service_opened.stdout
 
         opened = replay(binary, directory, "opened", GOOD.replace(
             "interpreter_exit: (load_elf_binary+0x40/0x58 <- open_exec) result=-2",
