@@ -12846,9 +12846,39 @@ four boot images and the 130,996,629-byte RAM payload are byte-identical
 to v39; the private v40 `init_boot.img` is SHA-256
 `7be35370d2078cf0c0f023c2c72fb98c00f8ef7b0d2aee36a346aee63fccd546`.
 The NV read-only guard, timed return, masked mainline frame-start IRQ
-and disabled DSI0 host and PHY TX reads remain in place. v40 has not
-booted. An attended trial needs new approval and a fresh independently
-verified nine-partition NV backup after the v39 return to stock A.
+and disabled DSI0 host and PHY TX reads remain in place.
+
+On 2026-12-02 the owner approved one attended v40 trial. A fresh rescue
+copied all nine NV partitions (3,392,151,552 bytes); phone-side and
+independent Mac SHA-256 checks passed, with all targets read-only and
+unmounted. The five checked v40 images were staged only on B, the full
+64 MiB `vendor_boot_b` readback matched, and the USB sender verified the
+unchanged 130,996,629-byte RAM Composer payload. The v40 trace armed
+before stock init, recorded 94,156 intact records and five init execs,
+and requested its warm return at the 120-second deadline. Fastboot
+selected stock A. Android then completed boot with the exact D1
+fingerprint, original VBMeta digest and enforcing SELinux; the stock A
+preflight and postflight values matched.
+
+The first failed init exec was `/system/bin/servicemanager` with `-13`.
+Its executable had opened, and `selinux_bprm_creds_for_exec` returned
+`-13`; `security_transition_sid` and `check_nnp_nosuid` each returned
+zero. Both AVC calls were paired without loss. The first, source SID
+99 to target SID 29 in kernel class 7, requested `0x00040002` and
+succeeded. The second used the same SIDs and class, requested
+`0x02000000`, and returned `-13`. In the matching 6.12 SELinux class
+map, class 7 is `file`, `0x00040002` is `read | open`, and
+`0x02000000` is `execute_no_trans`. It is not a denied `entrypoint` or
+`process transition` check. The matching `selinux_bprm_creds_for_exec`
+source makes this check when the new and old task SIDs are equal. The
+transition lookup returned successfully but did not select a different
+SID in the matching source path: `check_nnp_nosuid` returned zero, so
+its fallback did not restore the old SID. The exact D1 platform CIL
+declares the `init` to `servicemanager` transition and entrypoint rule,
+but the later `servicemanager_exec` label read cannot establish the
+exec-time task SID, inode SID, or loaded policy result. Do not grant
+`execute_no_trans` as a workaround. Resolve the exec-time SID and policy
+selection before changing the fixture.
 
 ###### Attended stock D1 BE trace
 
