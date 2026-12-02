@@ -9,7 +9,7 @@ stock_composer_trace_cleanup() {
         printf '0\n' > "$composer_instance/tracing_on" || :
         "$bb" rmdir "$composer_instance" || :
     fi
-    for probe in enter exit main_enter main_exit interpreter_enter interpreter_exit; do
+    for probe in enter exit main_enter main_exit creds_result check_result file_creds_result interpreter_enter interpreter_exit; do
         printf '%s\n' "-:grizzly_exec/$probe" >> "$composer_tracefs/kprobe_events" || :
     done
     "$bb" umount "$composer_tracefs"
@@ -23,7 +23,11 @@ stock_composer_trace_arm() {
     "$bb" awk '$3 == "do_execveat_common" { exec++ }
                $3 == "alloc_bprm" { main++ }
                $3 == "open_exec" { interpreter++ }
-               END { exit (exec != 1 || main != 1 || interpreter != 1) }' /proc/kallsyms || return 1
+               $3 == "security_bprm_creds_for_exec" { creds++ }
+               $3 == "security_bprm_check" { check++ }
+               $3 == "security_bprm_creds_from_file" { file_creds++ }
+               END { exit (exec != 1 || main != 1 || interpreter != 1 ||
+                            creds != 1 || check != 1 || file_creds != 1) }' /proc/kallsyms || return 1
     "$bb" mkdir -m 0700 "$composer_tracefs" &&
         "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
     if [ -e "$composer_instance" ] || [ -e "$composer_tracefs/events/grizzly_exec" ]; then
@@ -39,19 +43,25 @@ stock_composer_trace_arm() {
            printf '%s\n' 'r32:grizzly_exec/exit do_execveat_common result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/main_enter alloc_bprm filename=+0(+0(%x1)):string' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/main_exit alloc_bprm result=$retval:s64' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'r32:grizzly_exec/creds_result security_bprm_creds_for_exec result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'r32:grizzly_exec/check_result security_bprm_check result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'r32:grizzly_exec/file_creds_result security_bprm_creds_from_file result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/interpreter_enter open_exec filename=+0(%x0):string' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/interpreter_exit open_exec result=$retval:s64' >> "$composer_tracefs/kprobe_events" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/enter/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/exit/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/main_enter/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/main_exit/enable" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/creds_result/enable" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/check_result/enable" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/file_creds_result/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/interpreter_enter/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/interpreter_exit/enable" &&
            printf '1\n' > "$composer_instance/tracing_on"; }; then
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec and interpreter-open trace armed before stock init'
+    stock_inventory_log 'Composer init exec, security returns and interpreter-open trace armed before stock init'
 }
 
 stock_composer_trace_start() {

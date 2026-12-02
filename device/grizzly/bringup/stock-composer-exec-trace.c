@@ -33,6 +33,11 @@
 #define MAX_ATTEMPTS 64
 #define MAX_TARGET_ATTEMPTS 64
 
+struct stage_result {
+    unsigned int count;
+    long first_result;
+};
+
 struct attempt {
     int tid;
     char path[192];
@@ -43,6 +48,9 @@ struct attempt {
     unsigned int main_opens;
     bool main_pending;
     bool main_returned;
+    struct stage_result creds;
+    struct stage_result check;
+    struct stage_result file_creds;
     char interpreter[192];
     long interpreter_result;
     unsigned int interpreter_opens;
@@ -228,6 +236,27 @@ static bool capture(FILE *trace)
                 entry->main_returned = true;
                 break;
             }
+        } else if (!strcmp(event, "creds_result") ||
+                   !strcmp(event, "check_result") ||
+                   !strcmp(event, "file_creds_result")) {
+            long result;
+            if (!parse_result(data, &result))
+                goto fail;
+            for (int j = count - 1; j >= 0; j--) {
+                struct attempt *entry = &attempts[j];
+                struct stage_result *stage;
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                stage = !strcmp(event, "creds_result") ? &entry->creds :
+                        !strcmp(event, "check_result") ? &entry->check :
+                        &entry->file_creds;
+                if (!stage->count)
+                    stage->first_result = result;
+                stage->count++;
+                if (result < 0)
+                    stage->first_result = result;
+                break;
+            }
         } else if (!strcmp(event, "interpreter_enter")) {
             for (int j = count - 1; j >= 0; j--) {
                 struct attempt *entry = &attempts[j];
@@ -300,6 +329,12 @@ static bool capture(FILE *trace)
             snprintf(report, sizeof(report), "first failed init executable open count=%u complete=%d",
                      entry->main_opens, entry->main_returned);
         }
+        trace_log(report);
+        snprintf(report, sizeof(report),
+                 "first failed init security returns creds_for_exec=%u/%ld check=%u/%ld creds_from_file=%u/%ld",
+                 entry->creds.count, entry->creds.first_result,
+                 entry->check.count, entry->check.first_result,
+                 entry->file_creds.count, entry->file_creds.first_result);
         trace_log(report);
         if (entry->interpreter_opens == 1 && entry->interpreter_returned) {
             if (entry->interpreter_result >= -4095 && entry->interpreter_result < 0)
