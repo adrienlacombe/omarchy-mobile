@@ -319,24 +319,32 @@ stock_composer_linker_views() {
     stock_inventory_log 'Composer read-only APEX and linkerconfig views ready before stock init'
 }
 
-# Stock init relabels its own ELF after loading policy, then re-executes it.
-# Its PT_INTERP is the bootstrap linker. The RAM copy has a rootfs label,
-# which kernel-domain init cannot execute once SELinux becomes enforcing.
-# Reuse the exact D1 Runtime APEX's already labeled, read-only linker inode.
+# Stock init and early servicemanager both use this bootstrap interpreter.
+# The labeled system EROFS now contains the exact D1 bootstrap linker, so
+# verify it in place instead of replacing it with the Runtime APEX linker.
 stock_composer_bootstrap_linker() (
-    source=$composer_root/mnt/grizzly-composer/apex/com.android.runtime/bin/linker64
     target=$composer_root/system/bin/bootstrap/linker64
-    source_hash=fda2d3c32ab245d8b0403977f34b461bb64c8d6b9854c02619b536b977ca60b2
     target_hash=18b5e2a6b6eb0cdb63cf95e446529469efc726266054b1e0fb77961906e79930
-    [ -f "$source" ] && [ ! -L "$source" ] &&
-        [ -f "$target" ] && [ ! -L "$target" ] &&
-        [ "$("$bb" sha256sum < "$source")" = "$source_hash  -" ] &&
+    [ -f "$target" ] && [ ! -L "$target" ] &&
         [ "$("$bb" sha256sum < "$target")" = "$target_hash  -" ] &&
-        "$bb" mount --bind "$source" "$target" &&
-        [ "$("$bb" stat -c '%d:%i' "$source")" = \
-          "$("$bb" stat -c '%d:%i' "$target")" ] &&
-        [ "$("$bb" sha256sum < "$target")" = "$source_hash  -" ] || return 1
-    stock_inventory_log 'Composer stock Runtime APEX linker bound over RAM bootstrap linker'
+        "$composer_runtime" bootstrap-linker &&
+        "$bb" awk -v system="$composer_root/system" -v linker="$target" '
+            $5 == system {
+                system_count++
+                split($6, flags, ",")
+                for (i in flags) {
+                    if (flags[i] == "ro") ro++
+                    if (flags[i] == "nosuid" || flags[i] == "noexec") bad++
+                }
+                for (i=7; i<=NF; i++) if ($i == "-") {
+                    if ($(i+1) == "erofs") erofs++
+                    break
+                }
+            }
+            $5 == linker { linker_mounts++ }
+            END { exit (system_count != 1 || ro != 1 || erofs != 1 || bad || linker_mounts) }
+        ' /proc/self/mountinfo || return 1
+    stock_inventory_log 'Composer exact stock bootstrap linker retained with verified label and executable EROFS mount'
 )
 
 # Diagnostic only: a failed subcontext exec opens the init ELF but returns
