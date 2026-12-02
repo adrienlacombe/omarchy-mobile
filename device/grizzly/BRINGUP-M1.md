@@ -12457,9 +12457,36 @@ members changed; the other four images are byte-identical to v33. The v34
 `c50befdf89760d03ebbe37335016b58022f56cd8b094f6f40cadc3db470ebf25`.
 Static AArch64 compilation with warnings as errors, shell syntax and
 ShellCheck, CPIO/LZ4 and init-ramdisk round trips, AVB verification, all five
-image hashes and the saved D1 slot B capacity checks passed offline. **v34
-has not booted.** A trial requires fresh approval and a fresh, independently
-verified nine-partition NV backup after the latest stock A boot.
+image hashes and the saved D1 slot B capacity checks passed offline. The
+attended result follows.
+
+###### Attended v34 bootstrap-linker guard trial
+
+On 2026-12-02, the owner approved one v34 slot B boot. Exact healthy D1
+stock A, matching bootloaders, five image capacities and hashes passed
+preflight. The rescue copied all nine read-only, unmounted NV partitions to
+private Mac storage. Phone-side and independent Mac verification passed all
+3,392,151,552 bytes, SHA-256 digests, sizes and permissions. Android stayed
+off between that backup and v34. Both five-image B stages and full 64 MiB
+`vendor_boot_b` readbacks passed; the receiver verified the unchanged
+130,996,629-byte RAM payload.
+
+The latest retained `SYSTEM_LAST_KMSG` entry shows four labeled RAM
+partitions ready by 27.403 s and APEX/linkerconfig views ready by 29.874 s.
+At 29.934 s the new guard reported `step=mount`, followed by `Composer
+startup refused at step=ram-root`. Thus the file, exact-hash, regular 0755
+mode and `system_linker_exec` label checks passed; the combined mount test
+failed. That test requires exactly one read-only EROFS `/system` mount without
+`nosuid` or `noexec` and no file mount on its bootstrap linker. The log does
+not say which mount predicate failed. The timed return at 120.006 s reports
+`outer_binds_verified=0`; stock init, `servicemanager` and a modeset were not
+reached. Do not treat this boot as a result for the v32 `EACCES` hypothesis.
+
+The owner caught Fastboot after the timer, A was selected, and exact D1
+stock Android completed boot with the original VBMeta digest and enforcing
+SELinux. The new backup is stale for another powered trial because stock A
+booted afterward. The next offline diagnostic should report the mount-test
+counters while keeping the same refusal condition.
 
 ###### Attended stock D1 BE trace
 
