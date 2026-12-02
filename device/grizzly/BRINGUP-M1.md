@@ -12355,6 +12355,37 @@ do not establish init or Composer startup. **v32 has not booted.** Another
 trial needs separate approval and a fresh, independently verified
 nine-partition NV backup after the latest stock A boot.
 
+###### Attended v32 RAM-system init library trial
+
+On 2026-12-02, the owner approved one v32 slot B boot. Exact healthy D1
+stock A, matching bootloaders, five image capacities and hashes passed
+preflight. The rescue copied all nine read-only, unmounted NV partitions to
+private Mac storage. Phone-side and independent Mac verification passed all
+3,392,151,552 bytes, SHA-256 digests, sizes and permissions. Android stayed
+off between that backup and v32. Both five-image B stages and full 64 MiB
+`vendor_boot_b` readbacks passed; the v32 sender transferred and verified
+the 130,996,629-byte RAM payload.
+
+The latest `SYSTEM_LAST_KMSG` entry retained 36.768–120.031 seconds. Its
+return marker reads `outer_binds_verified=1`, which requires the 30 factory
+library and two linker-config source labels, sizes and bound inodes to pass.
+Unlike v31's wrapped tail, this entry shows stock init starting `logd` at
+36.837 s and attempting `servicemanager` at 36.850 s. The child reported
+`cannot execv('/system/bin/servicemanager'): Permission denied` at 36.856 s
+and exited with status 127. The intact exec trace independently recorded
+the first failed init exec as that path with `ret=-13` (`EACCES`); it reported
+no failed stock-init exec in its capture window. `logd` emitted later logs,
+so its own exec succeeded. No Composer modeset or scanout is established,
+and the retained entry does not establish whether `storageproxyd` ran before
+36.768 s.
+
+The owner caught Fastboot after the timer, A was selected, and exact D1
+stock Android completed boot with the original VBMeta digest and enforcing
+SELinux. The new backup is stale for another powered trial because stock A
+booted afterward. The next offline check must distinguish executable mode,
+mount, interpreter and SELinux transition causes of `EACCES` before changing
+the fixture.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
