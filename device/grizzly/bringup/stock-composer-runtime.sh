@@ -325,10 +325,22 @@ stock_composer_linker_views() {
 stock_composer_bootstrap_linker() (
     target=$composer_root/system/bin/bootstrap/linker64
     target_hash=18b5e2a6b6eb0cdb63cf95e446529469efc726266054b1e0fb77961906e79930
-    [ -f "$target" ] && [ ! -L "$target" ] &&
-        [ "$("$bb" sha256sum < "$target")" = "$target_hash  -" ] &&
-        "$composer_runtime" bootstrap-linker &&
-        "$bb" awk -v system="$composer_root/system" -v linker="$target" '
+    if [ ! -f "$target" ] || [ -L "$target" ]; then
+        stock_inventory_log 'Composer bootstrap linker guard refused step=file'
+        return 1
+    fi
+    if [ "$("$bb" sha256sum < "$target")" != "$target_hash  -" ]; then
+        stock_inventory_log 'Composer bootstrap linker guard refused step=hash'
+        return 1
+    fi
+    if "$composer_runtime" bootstrap-linker; then
+        :
+    else
+        guard_result=$?
+        stock_inventory_log "Composer bootstrap linker guard refused step=metadata code=$guard_result"
+        return 1
+    fi
+    if ! "$bb" awk -v system="$composer_root/system" -v linker="$target" '
             $5 == system {
                 system_count++
                 split($6, flags, ",")
@@ -343,7 +355,10 @@ stock_composer_bootstrap_linker() (
             }
             $5 == linker { linker_mounts++ }
             END { exit (system_count != 1 || ro != 1 || erofs != 1 || bad || linker_mounts) }
-        ' /proc/self/mountinfo || return 1
+        ' /proc/self/mountinfo; then
+        stock_inventory_log 'Composer bootstrap linker guard refused step=mount'
+        return 1
+    fi
     stock_inventory_log 'Composer exact stock bootstrap linker retained with verified label and executable EROFS mount'
 )
 

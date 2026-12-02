@@ -12443,6 +12443,24 @@ The owner caught Fastboot after the timer, A was selected, and exact D1 stock
 Android completed boot with the original VBMeta digest and enforcing SELinux.
 The backup is stale for another powered trial because stock A booted afterward.
 
+###### Offline v34 bootstrap-linker guard diagnostic
+
+The v34 fixture retains every v33 predicate and the same RAM payload, NV
+guard, 32 outer-bind checks and 120-second return. It adds a fixed failure
+marker for the bootstrap linker's file, exact hash or mount check. The static
+runtime now returns distinct codes for missing/non-regular file (2), mode
+other than 0755 (3), and SELinux label mismatch or unreadable label (4).
+These markers will identify which v33 guard failed without attempting stock
+init when any predicate fails. Only the shell helper and static runtime CPIO
+members changed; the other four images are byte-identical to v33. The v34
+`init_boot.img` is SHA-256
+`c50befdf89760d03ebbe37335016b58022f56cd8b094f6f40cadc3db470ebf25`.
+Static AArch64 compilation with warnings as errors, shell syntax and
+ShellCheck, CPIO/LZ4 and init-ramdisk round trips, AVB verification, all five
+image hashes and the saved D1 slot B capacity checks passed offline. **v34
+has not booted.** A trial requires fresh approval and a fresh, independently
+verified nine-partition NV backup after the latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
