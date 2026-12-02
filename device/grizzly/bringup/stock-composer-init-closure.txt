@@ -1,4 +1,4 @@
-# Exact CP4A.261105.040.D1 vendor_ramdisk00 system/lib64 init closure; name size SHA-256
+# Exact D1 vendor_ramdisk00 outer libraries for factory and RAM-system init; name size SHA-256
 ld-android.so 34256 fb85e43c6c60c92fa625d69fd42168140452105d86573504ec34b7c88dbb7556
 libbase.so 234984 8c95f9e5144636eac55491ae3179271bf52ef9ef3b1fff9655bfee8a2b370ce1
 libc++.so 1154016 c2b72fa9b5c3dd375e331439ce78276836a758a942632f27d766533365fd6f8f
@@ -26,5 +26,6 @@ libprocessgroup_setup.so 53488 3d2e67c2270215b1bf8ce41862375331aae49a971e442bd38
 libselinux.so 135616 8cba4443d470ce15051fe789a372e5c4a9c1cf6ad2cab7d433fa0ea9fbb6f86c
 libsparse.so 52488 f684c0cc5fd8e2ef752f1a5a7daca9f12d1f913cdf6d99ad779ace3a6f1e07d4
 libunwindstack.so 738752 e09e248d5792cebd3543ad029478dc45888ab11ff70b180f9321b847eed7656c
+libutils.so 168896 88eb13c184bc540a6cfc6f9b0e465c807e2979b4fc9a806d7c66c7a8848d8ba7
 libvendorsupport.so 35472 db7e98e4febdb080c81897919747244c7bb454ab3d3c9cdc8646c840c05ed06d
 libz.so 151008 a54031329f29b5dc5ddfeee68a39686856bd2252ab09c73d4d06863e2722c6e0

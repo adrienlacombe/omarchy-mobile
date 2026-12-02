@@ -431,6 +431,7 @@ stock_composer_outer_labels() (
         "$target/system/lib64/libselinux.so:/system/lib64/libselinux.so:8cba4443d470ce15051fe789a372e5c4a9c1cf6ad2cab7d433fa0ea9fbb6f86c" \
         "$target/system/lib64/libsparse.so:/system/lib64/libsparse.so:f684c0cc5fd8e2ef752f1a5a7daca9f12d1f913cdf6d99ad779ace3a6f1e07d4" \
         "$target/system/lib64/libunwindstack.so:/system/lib64/libunwindstack.so:e09e248d5792cebd3543ad029478dc45888ab11ff70b180f9321b847eed7656c" \
+        "$target/system/lib64/libutils.so:/system/lib64/libutils.so:88eb13c184bc540a6cfc6f9b0e465c807e2979b4fc9a806d7c66c7a8848d8ba7" \
         "$target/system/lib64/libvendorsupport.so:/system/lib64/libvendorsupport.so:db7e98e4febdb080c81897919747244c7bb454ab3d3c9cdc8646c840c05ed06d" \
         "$target/system/lib64/libz.so:/system/lib64/libz.so:a54031329f29b5dc5ddfeee68a39686856bd2252ab09c73d4d06863e2722c6e0"; do
         source=${pair%%:*}
@@ -480,6 +481,7 @@ stock_composer_outer_labels() (
         "$target/system/lib64/libselinux.so:/system/lib64/libselinux.so" \
         "$target/system/lib64/libsparse.so:/system/lib64/libsparse.so" \
         "$target/system/lib64/libunwindstack.so:/system/lib64/libunwindstack.so" \
+        "$target/system/lib64/libutils.so:/system/lib64/libutils.so" \
         "$target/system/lib64/libvendorsupport.so:/system/lib64/libvendorsupport.so" \
         "$target/system/lib64/libz.so:/system/lib64/libz.so"; do
         source=${pair%%:*}
@@ -506,7 +508,7 @@ stock_composer_outer_labels() (
         stock_inventory_log 'Composer outer bind label check failed'
         return 1
     }
-    stock_inventory_log 'Composer exact outer linker and 29 factory init libraries bound with verified labels'
+    stock_inventory_log 'Composer exact outer linker and 30 factory libraries bound with verified labels'
 )
 
 # Read kernel registration data only. Do not open the existing devices.

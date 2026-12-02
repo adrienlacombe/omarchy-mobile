@@ -12317,6 +12317,44 @@ Fastboot after the timer, A was selected, and exact D1 stock Android booted
 with the original VBMeta digest and enforcing SELinux. The new backup is now
 stale for any subsequent powered trial because stock A booted afterward.
 
+###### Offline v32 RAM-system init library correction
+
+The v31 manifest described the factory vendor-ramdisk `system/bin/init`, while
+the Composer payload switches to a different `system/bin/init` in its RAM
+`system.erofs`. The factory init is 2,424,416 bytes, SHA-256
+`45644996808cad6067535b982f53ed8e24b4ac0d5c7b4eab3ef791f6808990c4`;
+the RAM-system init is 2,788,368 bytes, SHA-256
+`454d8301d12cba4252860facfdd1d44d230bbc2daad2f6107c5a1c27c440beb4`.
+Reading their ELF `DT_NEEDED` entries and transitive library dependencies
+shows that the RAM-system init directly needs `libutils.so`. This agrees with
+v31's retained `vendor_init` denials. Its closure also names
+`libvndksupport.so`, which is absent from the factory outer root but present
+as a 51,512-byte `system_lib_file` in the RAM-system EROFS. That file's
+presence does not prove that the runtime linker namespace can reach it.
+
+The v32 diagnostic adds the exact factory outer-root `libutils.so` (168,896
+bytes, SHA-256
+`88eb13c184bc540a6cfc6f9b0e465c807e2979b4fc9a806d7c66c7a8848d8ba7`)
+to the guarded labeled EROFS and bind list. The installed stock A system copy
+has different bytes, so it was not substituted. The public manifest now has
+30 factory libraries; the two linker configs bring the guarded bind count to
+32. The v32 runtime still checks source labels, sizes and bound inodes, and
+the helper checks source and target hashes and read-only EROFS bind mounts.
+The storage guard, timed return and other four boot images are unchanged.
+
+The private five-image RAM payload is 130,996,629 bytes, SHA-256
+`8fc743a857b6c4b8e994aee430622a84d58674a154b5c7c3f14a1d49ab885031`,
+below the 150 MB receiver limit. The signed `init_boot.img` is SHA-256
+`649d949bd2704d9dd44c05a5b2826a4945a14e7b86b2af6baa73a9b5d80a5543`.
+Offline checks passed: exact D1 vendor-ramdisk member hashes, EROFS labels
+and extraction, 30-entry C and shell guard correspondence, static AArch64
+build with warnings as errors, shell syntax and ShellCheck, four-member CPIO
+delta, LZ4 and init-ramdisk round trips, AVB verification, all five image
+hashes, and saved D1 slot B capacities and matching bootloaders. These checks
+do not establish init or Composer startup. **v32 has not booted.** Another
+trial needs separate approval and a fresh, independently verified
+nine-partition NV backup after the latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
