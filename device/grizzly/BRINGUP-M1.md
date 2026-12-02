@@ -12712,6 +12712,38 @@ At this checkpoint v38 has not booted. It needs separate approval and a
 fresh, independently verified nine-partition NV backup after the v37
 return to stock A.
 
+###### Attended v38 exec security-return trial
+
+On 2026-12-02 the owner approved one v38 slot B boot. Exact healthy D1
+stock A, matching bootloaders, the checked five-image rescue and v38
+bundles, and both full 64 MiB `vendor_boot_b` readbacks passed. The rescue
+saved all nine read-only, unmounted NV partitions privately on the Mac;
+phone-side and independent Mac verification passed all 3,392,151,552
+bytes, hashes, sizes and permissions. Android stayed off between backup
+and v38. The USB sender verified the unchanged 130,996,629-byte RAM
+payload.
+
+Direct `console-ramoops-0` shows the NV read-only guard completing for
+five parents and nine targets. The exec trace remained intact through
+12,156 records and five init execs. `/system/bin/servicemanager` opened
+successfully (`alloc_bprm` returned `bprm`), then its exec returned
+`-13` (`EACCES`). For that same attempt,
+`security_bprm_creds_for_exec` returned `-13` once; there were zero
+`security_bprm_check`, `security_bprm_creds_from_file` and interpreter
+`open_exec` returns. Stock init logged the service failure at 35.560 s.
+The 120.005 s return reported `outer_binds_verified=1`. The retained
+DropBox tail agrees with ramoops on these results but omits the early
+NV-guard lines. No Composer modeset or scanout was established.
+
+This identifies the first rejecting generic LSM stage, not the exact
+hook or policy rule inside it. The owner caught Fastboot after the timer,
+A was selected, and exact D1 stock Android completed boot with the
+original VBMeta digest and enforcing SELinux. The new backup is stale
+for another powered trial because stock A booted afterward. Inspect the
+RAM payload's `servicemanager` file label, stock D1's transition policy,
+and the exact kernel's hook path offline before changing a label or
+relaxing any policy.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
