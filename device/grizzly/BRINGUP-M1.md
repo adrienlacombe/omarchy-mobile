@@ -12294,6 +12294,29 @@ measurement. **No v31 reboot or flash has occurred.** A trial requires
 separate approval and a fresh, independently verified nine-partition NV
 backup after the latest stock A boot.
 
+###### Attended v31 exact factory init library trial
+
+On 2026-12-02, the owner approved one v31 slot B boot. Exact healthy D1
+stock A, the previously measured matching B bootloader, five image capacities
+and hashes passed preflight. The rescue copied all nine read-only, unmounted
+NV partitions to private Mac storage; the phone and an independent Mac pass
+verified all 3,392,151,552 bytes, SHA-256 digests, sizes and permissions.
+Android remained off between that backup and v31. Both five-image B stages
+passed, including full 64 MiB `vendor_boot_b` readbacks. The v31 sender
+transferred and verified the 130,935,886-byte Composer payload.
+
+The newest `SYSTEM_LAST_KMSG` entry retained only 119.182–120.032 seconds
+because the early console wrapped. Its timed-return marker reads
+`outer_binds_verified=1`; the v31 runtime emits that only after all 29
+factory init-library and two linker-config source sizes, labels and bound
+inodes pass. The retained tail contains 120 `vendor_init` `{ read }` denials
+for outer-root `libutils.so` (`tcontext=u:object_r:rootfs:s0`) and no retained
+`libfs_mgr.so` denial. It does **not** show whether earlier service startup,
+`storageproxyd`, a Composer modeset or scanout occurred. The owner caught
+Fastboot after the timer, A was selected, and exact D1 stock Android booted
+with the original VBMeta digest and enforcing SELinux. The new backup is now
+stale for any subsequent powered trial because stock A booted afterward.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
