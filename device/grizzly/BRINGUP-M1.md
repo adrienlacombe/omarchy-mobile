@@ -12509,9 +12509,38 @@ v34. The private v35 `init_boot.img` is SHA-256
 `b1c07d343fae4392a2f7eb70bd462429c3887555bcf75aa4fadfab15a6273af9`.
 Shell syntax and ShellCheck, CPIO/LZ4 and init-ramdisk round trips, AVB
 verification, all five image hashes and saved D1 slot B capacities passed
-offline. **v35 has not booted.** A trial requires separate approval and a
-fresh, independently verified nine-partition NV backup after the latest
-stock A boot.
+offline. The attended result follows.
+
+###### Attended v35 corrected bootstrap mount-check trial
+
+On 2026-12-02, the owner approved one v35 slot B boot. Exact healthy D1
+stock A, matching bootloaders, five image capacities and hashes passed
+preflight. The rescue copied all nine read-only, unmounted NV partitions to
+private Mac storage. Phone-side and independent Mac verification passed all
+3,392,151,552 bytes, SHA-256 digests, sizes and permissions. Android stayed
+off between backup and v35. Both five-image B stages and full 64 MiB
+`vendor_boot_b` readbacks passed; the receiver verified the unchanged
+130,996,629-byte RAM payload.
+
+The latest retained `SYSTEM_LAST_KMSG` entry reports
+`outer_binds_verified=1` at the 120.006 s return, which means the corrected
+bootstrap mount check and all 32 guarded outer binds passed. Stock init
+started `logd` at 36.131 s and tried `servicemanager` at 36.141 s. Its child
+reported `cannot execv('/system/bin/servicemanager'): Permission denied` at
+36.145 s and exited 127. The intact exec trace again records the first
+failed init exec as that path with `ret=-13` (`EACCES`), and no failed stock-init
+exec in its capture window. Retaining the exact stock bootstrap linker alone
+therefore did not fix the v32 `servicemanager` failure. The trace's later
+namespace read shows the source `/system/etc/ld.config.txt` labeled
+`system_file` while the outer bound copy is `system_linker_config_file`;
+whether that difference causes this exec failure is unproven. There is no
+Composer modeset or scanout evidence.
+
+The owner caught Fastboot after the timer, A was selected, and exact D1
+stock Android completed boot with the original VBMeta digest and enforcing
+SELinux. The new backup is stale for another powered trial because stock A
+booted afterward. The next offline check should inspect the exec-time mount
+and SELinux path before changing another fixture.
 
 ###### Attended stock D1 BE trace
 
