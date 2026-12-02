@@ -89,6 +89,22 @@ def main():
         assert early.returncode == 0, early.stderr
         assert "security returns creds_for_exec=1/-13 check=0/0 creds_from_file=0/0" in early.stdout
 
+        # Correlate only the first failed service exec; a denied AVC within
+        # its SELinux hook must remain distinct from earlier init activity.
+        denied_lsm = early_security.replace(
+            "# entries-in-buffer/entries-written: 5/5",
+            "# entries-in-buffer/entries-written: 9/9").replace(
+            "init-103 [000] d..1. 36.105: creds_result:",
+            "init-103 [000] d..1. 36.102: transition_result: result=0\n"
+            "init-103 [000] d..1. 36.103: nnp_result: result=0\n"
+            "init-103 [000] d..1. 36.104: avc_result: result=-13\n"
+            "init-103 [000] d..1. 36.104: selinux_result: result=-13\n"
+            "init-103 [000] d..1. 36.105: creds_result:")
+        lsm = replay(binary, directory, "denied-lsm", denied_lsm)
+        assert lsm.returncode == 0, lsm.stderr
+        assert "SELinux returns hook=1/-13 transition=1/0 nnp_nosuid=1/0 avc=1/-13" in lsm.stdout
+        assert "0xffff800012340000" not in lsm.stdout
+
         main_denied = replay(binary, directory, "main-denied", MAIN_DENIED)
         assert main_denied.returncode == 0, main_denied.stderr
         assert "first failed init executable open path=/system/bin/servicemanager errno=-13" in main_denied.stdout
