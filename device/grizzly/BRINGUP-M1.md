@@ -12677,6 +12677,41 @@ because stock A booted afterward. The next offline diagnostic should
 identify the first failing return in the post-`alloc_bprm`, pre-interpreter
 exec path without changing SELinux or mounts.
 
+###### Offline v38 exec security-return trace
+
+The v37 `alloc_bprm` result excludes failure while opening the main
+`servicemanager` executable. In the 6.12 exec path,
+`security_bprm_creds_for_exec` runs before `exec_binprm`;
+`security_bprm_check` runs during binary-handler search; and
+`security_bprm_creds_from_file` can run from `begin_new_exec`. The exact
+decompressed D1 boot kernel contains all three function names in its
+readable symbol strings. This does not prove that the names remain
+available to kprobes at runtime.
+
+v38 adds guarded return probes for those three security functions to the
+v37 trace. For the first failed init exec, it reports each call count and
+return value alongside the main executable and interpreter-open results.
+It prints no kernel pointers, argument vectors or environment values. The
+probe guard requires one symbol of each name and stops before stock init
+if registration fails. The NV read-only guard, unchanged Composer RAM
+payload, 120-second return, outer-bind check and disabled DSI host and PHY
+TX reads remain in place. A negative security return can identify the
+first rejecting stage; zero calls or nonnegative returns leave that stage
+unresolved and must not be interpreted as a permission grant for the
+whole exec.
+
+The three symbol names were checked against the exact D1 kernel image.
+Static AArch64 compilation with warnings as errors, ShellCheck and trace
+replay of normal and early-denial paths passed. The v37 CPIO was repacked
+with only the collector and trace-arm script changed; the unchanged
+130,996,629-byte RAM payload, CPIO/LZ4 round trips, AVB verification,
+five image hashes and saved D1 B capacities passed offline. The private
+v38 `init_boot.img` is SHA-256
+`53cc600746d4118d3514c8238532ece36bec5074393f8051164177e70932eec6`.
+At this checkpoint v38 has not booted. It needs separate approval and a
+fresh, independently verified nine-partition NV backup after the v37
+return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

@@ -66,6 +66,29 @@ def main():
         assert "first failed init executable open path=/system/bin/servicemanager result=bprm" in service.stdout
         assert "first failed init interpreter open path=/system/bin/bootstrap/linker64 errno=-13" in service.stdout
 
+        security_stages = SERVICE.replace(
+            "# entries-in-buffer/entries-written: 6/6",
+            "# entries-in-buffer/entries-written: 9/9").replace(
+            "init-102 [000] d.... 36.101: interpreter_enter:",
+            "init-102 [000] d..1. 36.100: creds_result: result=0\n"
+            "init-102 [000] d..1. 36.100: check_result: result=0\n"
+            "init-102 [000] d..1. 36.100: file_creds_result: result=-13\n"
+            "init-102 [000] d.... 36.101: interpreter_enter:")
+        staged = replay(binary, directory, "security-stages", security_stages)
+        assert staged.returncode == 0, staged.stderr
+        assert "security returns creds_for_exec=1/0 check=1/0 creds_from_file=1/-13" in staged.stdout
+
+        early_security = MAIN_DENIED.replace(
+            "# entries-in-buffer/entries-written: 4/4",
+            "# entries-in-buffer/entries-written: 5/5").replace(
+            "result=-13\ninit-103 [000] d..1. 36.110: exit:",
+            "result=0xffff800012340000\n"
+            "init-103 [000] d..1. 36.105: creds_result: result=-13\n"
+            "init-103 [000] d..1. 36.110: exit:")
+        early = replay(binary, directory, "early-security", early_security)
+        assert early.returncode == 0, early.stderr
+        assert "security returns creds_for_exec=1/-13 check=0/0 creds_from_file=0/0" in early.stdout
+
         main_denied = replay(binary, directory, "main-denied", MAIN_DENIED)
         assert main_denied.returncode == 0, main_denied.stderr
         assert "first failed init executable open path=/system/bin/servicemanager errno=-13" in main_denied.stdout
