@@ -12880,6 +12880,48 @@ exec-time task SID, inode SID, or loaded policy result. Do not grant
 `execute_no_trans` as a workaround. Resolve the exec-time SID and policy
 selection before changing the fixture.
 
+###### Offline v41 parent and child transition input trace
+
+The v40 AVC arguments identify the denied operation but leave the
+default-transition inputs unexplained. In the matching kernel,
+`security_compute_sid` uses the source and file SIDs to look up a type
+transition; without a matching rule it retains the source type for a
+process. [AOSP init's service-start source](https://android.googlesource.com/platform/system/core/+/refs/heads/main/init/service.cpp)
+computes a service context
+from its own `getcon` and `getfilecon` view before forking, while its
+child can enter a selected mount namespace before `execve`. That is a
+source model, not proof of the exact D1 binary's branch or of a
+namespace mismatch. A different file inode/SID in the child is one
+testable explanation for the successful parent start and failed child
+exec. The saved late PID 1 file-label check does not settle it.
+
+v41 adds read-only entry probes for the numeric inputs to
+`security_transition_sid_user` in PID 1 and
+`security_transition_sid` during the child exec. The collector retains
+the four most recent PID 1 queries at each init exec and reports them
+as candidates, without assigning one to `servicemanager` without
+timing or context evidence. It pairs the child transition entry with
+its return and keeps the v40 AVC tuples. The exact D1 kernel symbol
+guard refuses the handoff if either new symbol is absent or ambiguous;
+no new MMIO, policy write, or SELinux permission is introduced.
+
+The AArch64 static build passed with warnings as errors; replay covered
+the parent/child input separation, paired AVCs, missing AVC arguments
+and trace loss. ShellCheck and CPIO/LZ4 and init-ramdisk round trips
+passed. The private v41 archive changes exactly the collector and
+trace-arm script from v40. AVB verified, all five image hashes matched,
+and the saved D1 B partition sizes were sufficient. The saved Fastboot
+capture does not measure slot B's bootloader version, so the slot
+checker correctly holds any staging without the separately confirmed
+bootloader match. The other four boot images and the
+130,996,629-byte RAM payload are byte-identical to v40; private v41
+`init_boot.img` is SHA-256
+`4b2b963be8e0f25f0b4582eecc929b7ad95433cd3862021753ef22e68478a931`.
+The NV read-only guard, timed return, masked frame-start IRQ, and
+disabled DSI0 host and PHY TX reads remain in place. v41 has not booted.
+A new attended trial requires approval and a fresh independently
+verified nine-partition NV backup after the v40 stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

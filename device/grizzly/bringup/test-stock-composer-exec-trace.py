@@ -3,6 +3,8 @@
 """Replay bounded stock-init exec traces without touching a phone."""
 
 from pathlib import Path
+import os
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -50,8 +52,13 @@ def main():
     with TemporaryDirectory() as temporary:
         directory = Path(temporary)
         binary = directory / "collector"
-        subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
-                        "-DTRACE_REPLAY", SOURCE, "-o", binary], check=True)
+        prebuilt = os.environ.get("TRACE_REPLAY_BINARY")
+        if prebuilt:
+            shutil.copyfile(prebuilt, binary)
+            binary.chmod(0o700)
+        else:
+            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                            "-DTRACE_REPLAY", SOURCE, "-o", binary], check=True)
         good = replay(binary, directory, "good", GOOD)
         assert good.returncode == 0, good.stderr
         assert "first failed init exec tid=101 path=/system/bin/init ret=-2" in good.stdout
@@ -104,6 +111,27 @@ def main():
         assert lsm.returncode == 0, lsm.stderr
         assert "SELinux returns hook=1/-13 transition=1/0 nnp_nosuid=1/0 avc=1/-13" in lsm.stdout
         assert "0xffff800012340000" not in lsm.stdout
+
+        # The parent computes a service context before forking. Preserve
+        # its recent numeric inputs separately from the child exec lookup.
+        transition = """\
+# tracer: nop
+# entries-in-buffer/entries-written: 8/8
+init-1 [000] d.... 36.090: parent_transition: ssid=0x63 tsid=0x1e tclass=0x2
+init-1 [000] d.... 36.099: parent_transition: ssid=0x63 tsid=0x1d tclass=0x2
+init-103 [000] d.... 36.100: enter: filename="/system/bin/servicemanager"
+init-103 [000] d.... 36.101: main_enter: filename="/system/bin/servicemanager"
+init-103 [000] d..1. 36.102: main_exit: result=0xffff800012340000
+init-103 [000] d.... 36.103: kernel_transition: ssid=0x63 tsid=0x1d tclass=0x2
+init-103 [000] d..1. 36.104: transition_result: result=0
+init-103 [000] d..1. 36.110: exit: result=-13
+"""
+        sid = replay(binary, directory, "transition", transition)
+        assert sid.returncode == 0, sid.stderr
+        assert "default transition count=1 ssid=99 tsid=29 tclass=2 paired=1" in sid.stdout
+        assert "preceding PID1 transition queries=2" in sid.stdout
+        assert "preceding PID1 query 1 ssid=99 tsid=30 tclass=2" in sid.stdout
+        assert "preceding PID1 query 2 ssid=99 tsid=29 tclass=2" in sid.stdout
 
         # A successful transition check followed by a denied entrypoint
         # check must retain both numeric AVC tuples and their return order.

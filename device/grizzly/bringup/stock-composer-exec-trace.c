@@ -34,6 +34,7 @@
 #define MAX_ATTEMPTS 64
 #define MAX_TARGET_ATTEMPTS 64
 #define MAX_AVC_CALLS 16
+#define MAX_PARENT_QUERIES 4
 
 struct stage_result {
     unsigned int count;
@@ -44,6 +45,10 @@ struct avc_call {
     unsigned int ssid, tsid, tclass, requested;
     long result;
     bool returned;
+};
+
+struct transition_args {
+    unsigned int ssid, tsid, tclass;
 };
 
 struct attempt {
@@ -59,6 +64,10 @@ struct attempt {
     struct stage_result creds;
     struct stage_result selinux;
     struct stage_result transition;
+    struct transition_args kernel_transition;
+    unsigned int kernel_transition_count;
+    struct transition_args parent_queries[MAX_PARENT_QUERIES];
+    unsigned int parent_query_count;
     struct stage_result nnp;
     struct stage_result avc;
     struct avc_call avc_calls[MAX_AVC_CALLS];
@@ -186,6 +195,8 @@ static bool capture(FILE *trace)
 {
     struct attempt attempts[MAX_ATTEMPTS] = { 0 };
     struct attempt target[MAX_TARGET_ATTEMPTS] = { 0 };
+    struct transition_args parent_queries[MAX_PARENT_QUERIES] = { 0 };
+    unsigned int parent_query_count = 0;
     char line[1024], report[320];
     unsigned int present = 0, written = 0, headers = 0, records = 0;
     int count = 0, failed = -1, target_count = 0, target_failed = -1;
@@ -205,7 +216,25 @@ static bool capture(FILE *trace)
         records++;
         if (!parse_record(line, &tid, event, &data))
             continue;
-        if (!strcmp(event, "enter")) {
+        if (!strcmp(event, "parent_transition")) {
+            struct transition_args query;
+            if (!parse_uint_field(data, "ssid=", &query.ssid) ||
+                !parse_uint_field(data, "tsid=", &query.tsid) ||
+                !parse_uint_field(data, "tclass=", &query.tclass) ||
+                !query.ssid || !query.tsid || !query.tclass ||
+                query.tclass > 0xffff)
+                goto fail;
+            /* PID 1 computes the service context before forking. Other
+             * init children must not be mistaken for that parent query. */
+            if (tid == 1) {
+                if (parent_query_count == MAX_PARENT_QUERIES) {
+                    memmove(parent_queries, parent_queries + 1,
+                            sizeof(parent_queries[0]) * (MAX_PARENT_QUERIES - 1));
+                    parent_query_count--;
+                }
+                parent_queries[parent_query_count++] = query;
+            }
+        } else if (!strcmp(event, "enter")) {
             char path[192];
             if (!parse_path(data, path))
                 goto fail;
@@ -213,6 +242,8 @@ static bool capture(FILE *trace)
                 struct attempt *entry = &attempts[count];
                 strcpy(entry->path, path);
                 entry->tid = tid;
+                memcpy(entry->parent_queries, parent_queries, sizeof(parent_queries));
+                entry->parent_query_count = parent_query_count;
                 count++;
             }
             if (stock_init_path(path) && target_count < MAX_TARGET_ATTEMPTS) {
@@ -266,6 +297,23 @@ static bool capture(FILE *trace)
                     goto fail;
                 entry->main_pending = false;
                 entry->main_returned = true;
+                break;
+            }
+        } else if (!strcmp(event, "kernel_transition")) {
+            struct transition_args query;
+            if (!parse_uint_field(data, "ssid=", &query.ssid) ||
+                !parse_uint_field(data, "tsid=", &query.tsid) ||
+                !parse_uint_field(data, "tclass=", &query.tclass) ||
+                !query.ssid || !query.tsid || !query.tclass ||
+                query.tclass > 0xffff)
+                goto fail;
+            for (int j = count - 1; j >= 0; j--) {
+                struct attempt *entry = &attempts[j];
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                if (!entry->kernel_transition_count)
+                    entry->kernel_transition = query;
+                entry->kernel_transition_count++;
                 break;
             }
         } else if (!strcmp(event, "avc_args")) {
@@ -390,6 +438,24 @@ static bool capture(FILE *trace)
         snprintf(report, sizeof(report), "first failed init exec tid=%d path=%s ret=%ld",
                  entry->tid, entry->path, entry->result);
         trace_log(report);
+        snprintf(report, sizeof(report),
+                 "first failed init default transition count=%u ssid=%u tsid=%u tclass=%u paired=%d",
+                 entry->kernel_transition_count,
+                 entry->kernel_transition.ssid, entry->kernel_transition.tsid,
+                 entry->kernel_transition.tclass,
+                 entry->kernel_transition_count == 1 && entry->transition.count == 1);
+        trace_log(report);
+        snprintf(report, sizeof(report),
+                 "first failed init preceding PID1 transition queries=%u (newest last; service association unproven)",
+                 entry->parent_query_count);
+        trace_log(report);
+        for (unsigned int i = 0; i < entry->parent_query_count; i++) {
+            const struct transition_args *query = &entry->parent_queries[i];
+            snprintf(report, sizeof(report),
+                     "first failed init preceding PID1 query %u ssid=%u tsid=%u tclass=%u",
+                     i + 1, query->ssid, query->tsid, query->tclass);
+            trace_log(report);
+        }
         if (entry->main_returned) {
             if (entry->main_result >= -4095 && entry->main_result < 0)
                 snprintf(report, sizeof(report), "first failed init executable open path=%s errno=%ld",
