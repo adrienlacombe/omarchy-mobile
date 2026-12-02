@@ -12485,8 +12485,33 @@ reached. Do not treat this boot as a result for the v32 `EACCES` hypothesis.
 The owner caught Fastboot after the timer, A was selected, and exact D1
 stock Android completed boot with the original VBMeta digest and enforcing
 SELinux. The new backup is stale for another powered trial because stock A
-booted afterward. The next offline diagnostic should report the mount-test
-counters while keeping the same refusal condition.
+booted afterward. The offline follow-up below identifies why the mount test
+could not run.
+
+###### Offline v35 bootstrap mount-check correction
+
+The v34 mount guard invokes the fixture's BusyBox awk with `-v system=...`.
+`system` is an awk built-in function name. Running the exact ARM64 BusyBox
+extracted from v34's CPIO in an ARM64 container returns `Unexpected token`
+for that invocation; `-v system_mount=...` succeeds. This explains v34's
+mount-step refusal before the code could evaluate the actual mount state.
+The fixture's earlier per-partition EROFS check used `target`, so it did not
+hit this parser collision. The v35 shell change renames only that awk
+variable to `system_mount`; it retains all file, hash, label, mode and mount
+refusal predicates. With the exact fixture BusyBox, the extracted source
+predicate accepts a synthetic single read-only EROFS mount and rejects
+`nosuid`, `noexec`, writable, wrong-filesystem, duplicate-system and
+linker-bind cases.
+
+Only the shell helper CPIO member changed from v34. The static runtime,
+other four images and 130,996,629-byte RAM payload are byte-identical to
+v34. The private v35 `init_boot.img` is SHA-256
+`b1c07d343fae4392a2f7eb70bd462429c3887555bcf75aa4fadfab15a6273af9`.
+Shell syntax and ShellCheck, CPIO/LZ4 and init-ramdisk round trips, AVB
+verification, all five image hashes and saved D1 slot B capacities passed
+offline. **v35 has not booted.** A trial requires separate approval and a
+fresh, independently verified nine-partition NV backup after the latest
+stock A boot.
 
 ###### Attended stock D1 BE trace
 

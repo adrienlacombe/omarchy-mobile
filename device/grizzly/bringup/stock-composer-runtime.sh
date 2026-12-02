@@ -340,8 +340,8 @@ stock_composer_bootstrap_linker() (
         stock_inventory_log "Composer bootstrap linker guard refused step=metadata code=$guard_result"
         return 1
     fi
-    if ! "$bb" awk -v system="$composer_root/system" -v linker="$target" '
-            $5 == system {
+    if ! "$bb" awk -v system_mount="$composer_root/system" -v linker="$target" '
+            $5 == system_mount {
                 system_count++
                 split($6, flags, ",")
                 for (i in flags) {
