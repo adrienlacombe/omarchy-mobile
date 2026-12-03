@@ -13060,6 +13060,35 @@ kernel loaded; the retained log begins after that selection. A follow-up
 can hash the live loaded policy through a guarded read-only path in the
 fixture and decode the exec-time SID separately.
 
+###### Offline v43 SID 29 conversion trace
+
+v43 adds a return probe on the exact D1 kernel's
+`security_context_to_sid_core`. Its arguments provide the original
+context string and the output SID after conversion. Tracefs retains only
+successful conversions to SID 29, and the collector reports the string
+only if every captured conversion agrees. It reports `unavailable` if
+the SID was created by another path, no conversion was captured, or
+the strings conflict. The runtime symbol and probe-registration guards
+refuse handoff if this probe is unavailable. The probe does not call
+SELinux functions, write policy, or inspect new MMIO. The v42 parent,
+child, AVC, and namespace reports remain. The NV guard, 120-second
+return, masked frame-start IRQ, and disabled DSI0 host and PHY TX reads
+are unchanged.
+
+The exact D1 kernel image contains the target symbol once. The AArch64
+static collector compiled with warnings as errors, and replay passed
+including a SID 29 event from a non-init thread, conflicting strings,
+and the existing loss checks. ShellCheck and shell parsing passed. The
+private v43 CPIO changes only the collector and trace-arm script from
+v42; CPIO/LZ4 and init-ramdisk round trips, AVB verification, all five
+image hashes, and the saved slot B size check passed. The other four
+boot images and RAM payload are byte-identical to v42. The private v43
+`init_boot.img` is SHA-256
+`b37616044cc1a0fdf5e6a8fee62fa7a1aee86d1d969a2fb41db8373e6e3c9117`.
+v43 has not booted. The saved Fastboot capture is an offline input, not
+an attended staging approval; obtain a fresh nine-partition NV backup
+after the v42 stock A boot and separate approval before a trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

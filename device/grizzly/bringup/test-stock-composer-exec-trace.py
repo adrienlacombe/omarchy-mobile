@@ -116,7 +116,8 @@ def main():
         # its recent numeric inputs separately from the child exec lookup.
         transition = """\
 # tracer: nop
-# entries-in-buffer/entries-written: 12/12
+# entries-in-buffer/entries-written: 13/13
+kworker-45 [000] d.... 36.080: sid_context: context="u:object_r:unexpected_file:s0" sid=29 result=0
 init-1 [000] d.... 36.088: parent_context: context="u:r:init:s0"
 init-1 [000] d.... 36.089: parent_context: context="u:object_r:logd_exec:s0"
 init-1 [000] d.... 36.090: parent_transition: ssid=0x63 tsid=0x1e tclass=0x2
@@ -138,12 +139,23 @@ init-103 [000] d..1. 36.110: exit: result=-13
         assert "preceding PID1 query 2 ssid=99 tsid=29 tclass=2" in sid.stdout
         assert "preceding PID1 context 1 source=u:r:init:s0 target=u:object_r:logd_exec:s0" in sid.stdout
         assert "preceding PID1 context 2 source=u:r:init:s0 target=u:object_r:servicemanager_exec:s0" in sid.stdout
+        assert "SID 29 conversion count=1 context=u:object_r:unexpected_file:s0 consistent=1" in sid.stdout
+
+        conflicting = transition.replace(
+            "# entries-in-buffer/entries-written: 13/13",
+            "# entries-in-buffer/entries-written: 14/14").replace(
+            'init-1 [000] d.... 36.088: parent_context:',
+            'kworker-45 [000] d.... 36.081: sid_context: context="u:object_r:other_file:s0" sid=29 result=0\n'
+            'init-1 [000] d.... 36.088: parent_context:')
+        mismatch = replay(binary, directory, "conflicting-sid29", conflicting)
+        assert mismatch.returncode == 0, mismatch.stderr
+        assert "SID 29 conversion count=2 context=unavailable consistent=0" in mismatch.stdout
 
         # A query without two immediately preceding conversions remains
         # unattributed; do not carry the earlier service's context forward.
         partial = transition.replace(
-            "# entries-in-buffer/entries-written: 12/12",
-            "# entries-in-buffer/entries-written: 11/11").replace(
+            "# entries-in-buffer/entries-written: 13/13",
+            "# entries-in-buffer/entries-written: 12/12").replace(
             'init-1 [000] d.... 36.098: parent_context: context="u:object_r:servicemanager_exec:s0"\n', "")
         unmatched = replay(binary, directory, "partial-parent-context", partial)
         assert unmatched.returncode == 0, unmatched.stderr
