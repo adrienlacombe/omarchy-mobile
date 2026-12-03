@@ -12998,9 +12998,56 @@ other four images passed offline checks. The private v42 `init_boot.img`
 is SHA-256
 `01ff92bec9d58ace6c1a7f874de00e19223c54cd9316ce38d560da7f57f1a420`.
 The NV guard, 120-second return, masked frame-start IRQ, and disabled
-DSI0 host and PHY TX reads remain in place. v42 has not booted. Before
-any attended trial, take a fresh, independently verified nine-partition
-NV backup after the v41 return to stock A and obtain separate approval.
+DSI0 host and PHY TX reads remain in place. Before any attended trial,
+take a fresh, independently verified nine-partition NV backup after the
+previous return to stock A and obtain separate approval.
+
+###### Attended v42 PID 1 context-input trace
+
+On 2026-12-03, the rescue saved a fresh nine-partition NV backup. Its
+phone-side verification and an independent Mac SHA-256 check passed for
+all nine images; the backup and checksums remain private. Android stayed
+off between that backup and the single v42 slot B boot. All five staged
+images passed hash and partition checks, including a full 64 MiB
+`vendor_boot_b` readback. The USB sender verified the unchanged
+130,996,629-byte RAM Composer payload. The collector reported 95,581
+intact trace records and five init execs, and the fixture requested its
+warm return at 120 seconds. Fastboot selected stock A; Android then
+completed boot with the same D1 fingerprint, VBMeta digest, and
+enforcing SELinux as preflight.
+
+The first failed exec was `/system/bin/servicemanager` with `-13`. The
+two preceding PID 1 `security_transition_sid_user` queries used source
+SID 99 and target SIDs 610 and 618, both for process class 2. v42's
+new context probes pair them with `u:r:init:s0` to
+`u:object_r:logd_exec:s0` and `u:r:init:s0` to
+`u:object_r:servicemanager_exec:s0`, respectively. The ordering is
+consistent with PID 1 preparing the servicemanager context, but the
+probe still does not prove which query produced that service's launch
+context. The child `security_transition_sid` query used source SID 99,
+file SID 29 and process class 2. Its executable opened; the SELinux
+hook returned `-13` after the transition lookup returned zero. Both AVC
+calls were complete: SID 99 to SID 29, file class 7, `read | open`
+allowed and `execute_no_trans` denied. No interpreter open was recorded.
+
+The late PID 1 root inspection again found the read-only, executable
+EROFS `servicemanager` inode labeled `servicemanager_exec`; it cannot
+identify the file label seen by the child at exec time. The saved
+`SYSTEM_LAST_KMSG` begins after early boot, so the NV guard's early
+messages cannot be replayed independently from this capture. The
+verified rescue, completed fixture payload handoff, intact collector
+report, and timed return have separate evidence. The log also contains
+a scheduler deadline warning at 38.682 seconds and a
+`hsios_gpio_ref_clk` timeout during the 120-second restart; neither
+explains the earlier exec denial. No modeset or first scanout was
+reached.
+
+The parent context probes show that PID 1 sees the expected
+`servicemanager_exec` label when it computes a candidate transition.
+They do not decode child file SID 29. Decode the child's source, file,
+and computed process SIDs at the failed exec and identify the loaded
+fixture policy before changing any SELinux rule. Do not grant
+`execute_no_trans` as a workaround.
 
 ###### Attended stock D1 BE trace
 
