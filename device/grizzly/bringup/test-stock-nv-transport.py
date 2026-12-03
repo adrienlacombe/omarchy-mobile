@@ -4,8 +4,11 @@
 
 from pathlib import Path
 from contextlib import ExitStack
+from contextlib import redirect_stderr
+from io import StringIO
 import runpy
 import socket
+from tempfile import TemporaryDirectory
 import threading
 import time
 import unittest
@@ -18,6 +21,21 @@ SYNC_REPLY = b"NV1 ERR LABEL\n" * 3
 
 
 class SerialRecoveryTest(unittest.TestCase):
+    def test_initial_failure_reports_stage_without_private_exception_text(self):
+        def discovery_failure(*_args):
+            raise OSError("private device path and identifier")
+
+        report = StringIO()
+        with TemporaryDirectory() as directory, \
+             mock.patch.object(TRANSPORT["runpy"], "run_path",
+                               return_value={"wait_for_port": discovery_failure}), \
+             redirect_stderr(report):
+            with self.assertRaises(OSError):
+                TRANSPORT["serve"](str(Path(directory).resolve() / "bridge.sock"),
+                                   None, 1)
+        self.assertIn("stage=discovery class=OSError", report.getvalue())
+        self.assertNotIn("private device", report.getvalue())
+
     def test_discards_stale_binary_reply_before_three_markers(self):
         with ExitStack() as stack:
             host, phone = socket.socketpair()

@@ -399,11 +399,26 @@ def serve(name, requested, wait, observe=None):
             raise TransportError("local endpoint already exists")
         observation = files.enter_context(checker["open_observation"](observe)) if observe else None
         def connect(timeout):
-            port = checker["wait_for_port"](requested, timeout, observation)
-            fd = serial.enter_context(open_serial(port, checker["configure_tty"]))
-            drain_serial(fd)
-            request = parse_request(b"NV1 PROBE\n")
-            return fd, check_probe(serial_reply(fd, request, time.monotonic() + TIMEOUTS[b"PROBE"]))
+            stage = "discovery"
+            try:
+                port = checker["wait_for_port"](requested, timeout, observation)
+                stage = "serial-open"
+                fd = serial.enter_context(open_serial(port, checker["configure_tty"]))
+                stage = "serial-drain"
+                drain_serial(fd)
+                stage = "probe-exchange"
+                request = parse_request(b"NV1 PROBE\n")
+                reply = serial_reply(fd, request, time.monotonic() + TIMEOUTS[b"PROBE"])
+                stage = "probe-validation"
+                return fd, check_probe(reply)
+            except (OSError, ValueError, TransportError, termios.error,
+                    subprocess.SubprocessError) as error:
+                # The public terminal gets only a fixed stage and exception class.
+                # Keep device paths, identifiers, and reply bytes in the private
+                # observation file or the phone's retained kernel log.
+                print(f"Grizzly NV initial connect failed stage={stage} "
+                      f"class={type(error).__name__}", file=sys.stderr, flush=True)
+                raise
 
         fd, inventory = connect(wait)
         deadline = time.monotonic() + 1200
