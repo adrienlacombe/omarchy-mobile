@@ -134,7 +134,8 @@ static bool parse_record(char *line, int *tid, char event[40], char **data)
     end = comm + strlen(comm);
     while (end > comm && isspace((unsigned char)end[-1]))
         *--end = '\0';
-    return strcmp(comm, "init") == 0 || !strcmp(event, "sid_context");
+    return strcmp(comm, "init") == 0 || !strcmp(event, "sid_context") ||
+           !strcmp(event, "sidtab_context");
 }
 
 static bool parse_path(const char *data, char path[192])
@@ -222,6 +223,9 @@ static bool capture(FILE *trace)
     unsigned int parent_query_count = 0;
     unsigned int sid29_count = 0;
     bool sid29_conflict = false;
+    unsigned int sidtab29_count = 0, sidtab_user = 0, sidtab_role = 0;
+    unsigned int sidtab_type = 0, sidtab_len = 0;
+    bool sidtab_conflict = false;
     char line[1024], report[320];
     unsigned int present = 0, written = 0, headers = 0, records = 0;
     int count = 0, failed = -1, target_count = 0, target_failed = -1;
@@ -254,6 +258,26 @@ static bool capture(FILE *trace)
             else if (strcmp(sid29_context, context))
                 sid29_conflict = true;
             sid29_count++;
+        } else if (!strcmp(event, "sidtab_context")) {
+            unsigned int user, role, type, len, sid;
+            long result;
+            if (!parse_uint_field(data, "user=", &user) ||
+                !parse_uint_field(data, "role=", &role) ||
+                !parse_uint_field(data, "type=", &type) ||
+                !parse_uint_field(data, "len=", &len) ||
+                !parse_uint_field(data, "sid=", &sid) || sid != 29 ||
+                !parse_result(data, &result) || result)
+                goto fail;
+            if (!sidtab29_count) {
+                sidtab_user = user;
+                sidtab_role = role;
+                sidtab_type = type;
+                sidtab_len = len;
+            } else if (sidtab_user != user || sidtab_role != role ||
+                       sidtab_type != type || sidtab_len != len) {
+                sidtab_conflict = true;
+            }
+            sidtab29_count++;
         } else if (!strcmp(event, "parent_context")) {
             char context[96];
             if (tid != 1)
@@ -485,7 +509,15 @@ static bool capture(FILE *trace)
     }
     if (ferror(trace) || headers != 1 || present != written || records != present)
         goto fail;
+    bool sidtab_valid = sidtab29_count && !sidtab_conflict && !sidtab_len &&
+                        sidtab_user && sidtab_role && sidtab_type;
     snprintf(report, sizeof(report), "trace intact records=%u init_execs=%d", records, count);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "SID 29 sidtab count=%u user=%u role=%u type=%u len=%u consistent=%d",
+             sidtab29_count, sidtab_valid ? sidtab_user : 0,
+             sidtab_valid ? sidtab_role : 0, sidtab_valid ? sidtab_type : 0,
+             sidtab29_count ? sidtab_len : 0, !sidtab_conflict);
     trace_log(report);
     snprintf(report, sizeof(report),
              "SID 29 conversion count=%u context=%s consistent=%d",

@@ -13168,6 +13168,38 @@ Android booted with the same slot, D1 fingerprint, VBMeta digest, and
 enforcing SELinux as preflight. A further trial needs a new approval
 and a fresh backup after this stock A boot.
 
+###### Offline v44 SID table context-ID trace
+
+The v43 trace retained zero `security_context_to_sid_core` conversions to
+SID 29. v44 also probes `sidtab_context_to_sid` on return, retaining only
+successful results whose output SID is 29. Its collector accepts those
+events from any thread and reports the context's numeric user, role, type,
+and string length only when all captured values are consistent, nonzero
+where required, and the length is zero. Otherwise it reports zero IDs;
+zero captured events leave the context unavailable. This is a passive
+read of the existing SELinux lookup, not a policy change or a decoded
+context string. The exact D1 kernel image contains the probe symbol once.
+The first four `struct context` fields and offsets follow the 6.12
+mainline source; the exact vendor D1 structure layout has not been
+independently verified. Probe registration is guarded at runtime, but
+the numeric IDs still need validation against the exact D1 policy before
+they can identify a label or justify a policy change.
+
+The existing init-exec, parent-context, AVC, and interpreter probes remain.
+The NV guard, 120-second return, masked frame-start IRQ, and disabled
+DSI0 host and PHY TX reads are unchanged. The static AArch64 collector
+built with warnings as errors; replay passed for a SID 29 event from a
+non-init thread, conflicting numeric IDs, and the existing loss checks.
+Shell parsing, ShellCheck, five image hashes, AVB verification, CPIO/LZ4
+and init-ramdisk round trips, and the saved healthy-A slot B size check
+passed. The private v44 CPIO changes only the collector and trace-arm
+script from v43. The other four boot images and the RAM payload are
+byte-identical to v43. Its private `init_boot.img` SHA-256 is
+`16d76c51e20730359c8ffed1c08a661406a618df52216b005ce660026316e4c0`.
+v44 has not booted. A new attended trial requires separate approval and
+a fresh independently verified nine-partition NV backup after the v43
+stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
