@@ -12895,6 +12895,19 @@ namespace mismatch. A different file inode/SID in the child is one
 testable explanation for the successful parent start and failed child
 exec. The saved late PID 1 file-label check does not settle it.
 
+An independent offline conversion of the exact D1
+`vendor/etc/selinux/precompiled_sepolicy` (SHA-256
+`4e8b5b357ec380f708357da1a96d2554ae57f2187d992a6fefe95a854646770b`,
+policy version 30) with [pinned libsepol](https://github.com/SELinuxProject/selinux/commit/aa67f3a15d6a396ccf106adc61d5e7cb6acf9f39)
+confirmed three rules in the compiled binary: `init` may execute
+`servicemanager_exec`,
+`servicemanager` has its entrypoint permission, and
+`(typetransition init servicemanager_exec process servicemanager)` exists.
+The factory binary therefore contains the transition. This does not
+show that the fixture loaded that binary or identify the child's exec-time
+source and file SIDs. Keep the v41 parent/child input trace and do not add
+`execute_no_trans`.
+
 v41 adds read-only entry probes for the numeric inputs to
 `security_transition_sid_user` in PID 1 and
 `security_transition_sid` during the child exec. The collector retains
