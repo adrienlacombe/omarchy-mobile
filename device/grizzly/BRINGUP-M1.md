@@ -13135,6 +13135,39 @@ size check passed. The other four images are byte-identical. The new
 This diagnostic has not booted. Obtain separate approval and a fresh
 independently verified nine-partition backup before booting v43.
 
+###### Attended v43 SID 29 trace
+
+On 2026-12-03, the separately approved diagnostic rescue booted once
+on slot B after live healthy-A and five-image checks, including a full
+64 MiB `vendor_boot_b` readback. Its restricted reader connected over
+USB, and the Mac saved all nine NV partitions privately. The reader's
+phone-side SHA-256 replies matched each copied image; a separate Mac
+`shasum -c` passed all nine. The manifest lists all targets read-only
+and unmounted, and their measured total is 3,392,151,552 bytes. The
+reader acknowledged `DONE` and returned to Fastboot with stock A
+selected. Android stayed off between the backup and the fixture trial.
+
+The single v43 boot then passed the five-image staging and full
+`vendor_boot_b` readback checks. Its USB sender verified the unchanged
+130,996,629-byte RAM Composer payload. The collector reported 95,591
+intact trace records and five init execs, but zero captured conversions
+to SID 29; it correctly reported `context=unavailable`. The first
+failed init exec was again `/system/bin/servicemanager` with `-13`.
+Its executable opened, the SELinux transition lookup returned zero,
+and the complete AVC pair allowed read/open but denied
+`execute_no_trans` from source SID 99 to file SID 29. The two
+preceding PID 1 context-input queries still targeted `logd_exec` and
+`servicemanager_exec`, but this trace does not identify SID 29. No
+interpreter open, modeset, or first scanout was captured.
+
+The retained `SYSTEM_LAST_KMSG` starts after the early NV guard and
+ends before the timed-restart marker. The verified backup and payload
+handoff, the collector's intact-record report, and the attended
+Fastboot return are separate evidence. After stock A was selected,
+Android booted with the same slot, D1 fingerprint, VBMeta digest, and
+enforcing SELinux as preflight. A further trial needs a new approval
+and a fresh backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
