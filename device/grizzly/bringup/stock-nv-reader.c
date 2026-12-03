@@ -71,6 +71,22 @@ static const struct {
 static const struct entry *targets[TARGET_COUNT];
 static const struct entry *parents[5];
 
+/* Fixed stage names only: never put requests, partition data, or paths in kmsg. */
+static void reader_note(const char *stage, int error)
+{
+    char line[128];
+    int fd = open("/dev/kmsg", O_WRONLY | O_CLOEXEC | O_NOFOLLOW);
+    int length;
+
+    if (fd < 0)
+        return;
+    length = snprintf(line, sizeof(line), "<6>grizzly-nv-reader: stage=%s errno=%d\n",
+                      stage, error);
+    if (length > 0 && (size_t)length < sizeof(line))
+        (void)write(fd, line, (size_t)length);
+    (void)close(fd);
+}
+
 static bool decimal(const char *value, uint64_t *result)
 {
     uint64_t number = 0;
@@ -542,8 +558,10 @@ static int read_request(char request[REQUEST_SIZE], bool initial)
     struct timespec deadline = {0};
 
     if (initial) {
-        if (clock_gettime(CLOCK_MONOTONIC, &deadline))
+        if (clock_gettime(CLOCK_MONOTONIC, &deadline)) {
+            reader_note("clock-failed", errno);
             return -1;
+        }
         deadline.tv_sec += INITIAL_HOST_WAIT_SECONDS;
     }
 
@@ -562,27 +580,41 @@ static int read_request(char request[REQUEST_SIZE], bool initial)
             struct timespec now;
             struct timespec pause = {.tv_nsec = 100000000};
 
-            if (clock_gettime(CLOCK_MONOTONIC, &now) ||
-                now.tv_sec > deadline.tv_sec ||
-                (now.tv_sec == deadline.tv_sec &&
-                 now.tv_nsec >= deadline.tv_nsec))
+            if (clock_gettime(CLOCK_MONOTONIC, &now)) {
+                reader_note("clock-failed", errno);
                 return -1;
+            }
+            if (now.tv_sec > deadline.tv_sec ||
+                (now.tv_sec == deadline.tv_sec &&
+                 now.tv_nsec >= deadline.tv_nsec)) {
+                reader_note("initial-host-timeout", 0);
+                return -1;
+            }
             while (nanosleep(&pause, &pause)) {
-                if (errno != EINTR)
+                if (errno != EINTR) {
+                    reader_note("retry-sleep-failed", errno);
                     return -1;
+                }
             }
             continue;
         }
-        if (count <= 0)
+        if (count <= 0) {
+            reader_note(count ? "request-read-failed" :
+                        used ? "request-eof-partial" : "request-eof-empty",
+                        count ? errno : 0);
             return -1;
+        }
         if (ch == '\n') {
             request[used] = '\0';
             return 0;
         }
-        if (ch < 0x20 || ch > 0x7e)
+        if (ch < 0x20 || ch > 0x7e) {
+            reader_note("request-byte-invalid", 0);
             return -1;
+        }
         request[used++] = ch;
     }
+    reader_note("request-too-long", 0);
     return -1;
 }
 
@@ -708,6 +740,7 @@ static bool serial_loop(int runtime)
     char *word[5];
     bool initial = true;
 
+    reader_note("awaiting-probe", 0);
     while (!read_request(request, initial)) {
         initial = false;
         int count = split(request, word, sizeof(word) / sizeof(word[0]));
@@ -724,11 +757,15 @@ static bool serial_loop(int runtime)
             return send_reply(NULL, 0);
         if (count == 2 && !strcmp(word[1], "PROBE")) {
             if (!inventory_live()) {
+                reader_note("probe-guard-failed", 0);
                 send_error("GUARD");
                 break;
             }
-            if (!probe_reply() || !mark_host_probed())
+            if (!probe_reply() || !mark_host_probed()) {
+                reader_note("probe-reply-failed", errno);
                 break;
+            }
+            reader_note("probe-acknowledged", 0);
             continue;
         }
         hash = count == 3 && !strcmp(word[1], "SHA256");
@@ -755,6 +792,7 @@ static bool serial_loop(int runtime)
         if (!data_request(runtime, targets[index], hash, offset, (size_t)length))
             break;
     }
+    reader_note("serial-loop-ended", 0);
     return false;
 }
 
@@ -764,15 +802,32 @@ int main(int argc, char **argv)
     bool finished;
 
     (void)argv;
-    if (argc != 1 || !isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO) ||
-        !load_snapshot())
+    reader_note("started", 0);
+    if (argc != 1 || !isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO)) {
+        reader_note("tty-check-failed", 0);
         return 1;
+    }
+    if (!load_snapshot()) {
+        reader_note("snapshot-check-failed", errno);
+        return 1;
+    }
     runtime = open(RUNTIME, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (runtime < 0)
+    if (runtime < 0) {
+        reader_note("runtime-open-failed", errno);
         return 1;
-    finished = trusted_ram_file(runtime, 0700, true) &&
-               inventory_live() && serial_loop(runtime);
-    if (close(runtime))
+    }
+    if (!trusted_ram_file(runtime, 0700, true)) {
+        reader_note("runtime-check-failed", errno);
+        finished = false;
+    } else if (!inventory_live()) {
+        reader_note("inventory-check-failed", errno);
+        finished = false;
+    } else {
+        finished = serial_loop(runtime);
+    }
+    if (close(runtime)) {
+        reader_note("runtime-close-failed", errno);
         return 1;
+    }
     return finished ? 0 : 1;
 }

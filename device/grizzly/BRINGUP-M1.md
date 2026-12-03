@@ -13111,6 +13111,30 @@ and enforcing SELinux. Preserve the private USB observations and kernel
 log. Diagnose the reader exit before another backup attempt; a new
 rescue or v43 boot needs separate approval and a fresh verified backup.
 
+###### Offline rescue failure-stage diagnostic after the v43 gate
+
+The guarded reader now writes fixed stage and numeric error markers to
+`/dev/kmsg` at entry, each preflight gate, the first host request, and
+the PROBE acknowledgment. Read failures distinguish an empty disconnect,
+a partial request, an invalid byte, and the bounded initial host timeout.
+It writes no request text, partition content, device path, or identifier.
+The macOS bridge also reports the fixed stage and exception class of an
+initial connection failure without displaying the device path or reply.
+Neither change relaxes the NV guard, the 180-second no-host return, the
+request protocol, or the read-only access rules.
+
+The static AArch64 reader compiled twice with identical SHA-256
+`366d3c2d855cf8a23539f7b9eb15b1060b12e712736bccabb573c35d062cc424`.
+The initial EOF/EIO framing regression and host transport tests passed.
+The private rescue CPIO changes only `grizzly-inventory/nv-reader` from
+the last checked rescue. Its CPIO/LZ4 and init-ramdisk round trips,
+AVB verification, all five image hashes, and the saved healthy-A slot
+size check passed. The other four images are byte-identical. The new
+`init_boot.img` SHA-256 is
+`538beb9e0f51f3f69c8f683a62ae93dc5a84d79d778e6be89ebc301b088c7240`.
+This diagnostic has not booted. Obtain separate approval and a fresh
+independently verified nine-partition backup before booting v43.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
