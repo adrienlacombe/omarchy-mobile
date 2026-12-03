@@ -141,6 +141,30 @@ init-103 [000] d..1. 36.110: exit: result=-13
         assert "preceding PID1 context 2 source=u:r:init:s0 target=u:object_r:servicemanager_exec:s0" in sid.stdout
         assert "SID 29 conversion count=1 context=u:object_r:unexpected_file:s0 consistent=1" in sid.stdout
 
+        # A sidtab insertion can assign SID 29 without going through the
+        # string conversion hook. Keep its numeric policy IDs separate.
+        sidtab_trace = transition.replace(
+            "# entries-in-buffer/entries-written: 13/13",
+            "# entries-in-buffer/entries-written: 14/14").replace(
+            'init-1 [000] d.... 36.088: parent_context:',
+            'kworker-45 [000] d..1. 36.081: sidtab_context: '
+            'user=1 role=2 type=327 len=0 sid=29 result=0\n'
+            'init-1 [000] d.... 36.088: parent_context:')
+        sidtab = replay(binary, directory, "sidtab-ids", sidtab_trace)
+        assert sidtab.returncode == 0, sidtab.stderr
+        assert "SID 29 sidtab count=1 user=1 role=2 type=327 len=0 consistent=1" in sidtab.stdout
+
+        sidtab_conflict = sidtab_trace.replace(
+            "# entries-in-buffer/entries-written: 14/14",
+            "# entries-in-buffer/entries-written: 15/15").replace(
+            'init-1 [000] d.... 36.088: parent_context:',
+            'kworker-45 [000] d..1. 36.082: sidtab_context: '
+            'user=1 role=2 type=328 len=0 sid=29 result=0\n'
+            'init-1 [000] d.... 36.088: parent_context:')
+        conflict = replay(binary, directory, "sidtab-conflict", sidtab_conflict)
+        assert conflict.returncode == 0, conflict.stderr
+        assert "SID 29 sidtab count=2 user=0 role=0 type=0 len=0 consistent=0" in conflict.stdout
+
         conflicting = transition.replace(
             "# entries-in-buffer/entries-written: 13/13",
             "# entries-in-buffer/entries-written: 14/14").replace(
