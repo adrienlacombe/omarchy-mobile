@@ -13089,6 +13089,28 @@ v43 has not booted. The saved Fastboot capture is an offline input, not
 an attended staging approval; obtain a fresh nine-partition NV backup
 after the v42 stock A boot and separate approval before a trial.
 
+###### Attended v43 backup gate stopped before the fixture
+
+On 2026-12-03, a separately approved v43 attempt started from
+boot-complete stock A with the same D1 fingerprint, VBMeta digest, and
+enforcing SELinux as the preceding trial. The unchanged backup rescue's
+five images passed staging and full 64 MiB `vendor_boot_b` readback.
+Its retained `SYSTEM_LAST_KMSG` confirms the NV guard changed all nine
+target partitions to read-only and found them unmounted before USB
+setup. The UDC reached configured high-speed state, but the restricted
+reader exchange exited with status 15. The Mac observed one verified
+ACM callout; its first probe failed and a same-boot host reconnection
+found no reader. The retained log does not identify which step inside
+the restricted reader failed. No NV image was copied or verified, so
+the v43 fixture was neither staged nor booted.
+
+With no acknowledged host probe, the rescue requested its 180-second
+warm return. The Mac confirmed Fastboot, selected stock A, and Android
+completed boot with the same preflight slot, fingerprint, VBMeta digest,
+and enforcing SELinux. Preserve the private USB observations and kernel
+log. Diagnose the reader exit before another backup attempt; a new
+rescue or v43 boot needs separate approval and a fresh verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
