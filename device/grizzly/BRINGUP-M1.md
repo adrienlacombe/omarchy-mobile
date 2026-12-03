@@ -12931,9 +12931,48 @@ bootloader match. The other four boot images and the
 `init_boot.img` is SHA-256
 `4b2b963be8e0f25f0b4582eecc929b7ad95433cd3862021753ef22e68478a931`.
 The NV read-only guard, timed return, masked frame-start IRQ, and
-disabled DSI0 host and PHY TX reads remain in place. v41 has not booted.
-A new attended trial requires approval and a fresh independently
-verified nine-partition NV backup after the v40 stock A boot.
+disabled DSI0 host and PHY TX reads remain in place.
+
+###### Attended v41 transition-input trace
+
+On 2026-12-03, an attended rescue saved a fresh nine-partition NV
+backup and both phone-side and independent Mac verification passed for
+all nine images. Android stayed off between the verified backup and the
+single v41 slot B boot. The five staged images passed hash and partition
+readback checks, including the full 64 MiB `vendor_boot_b`; the USB
+sender verified the 130,996,629-byte RAM Composer payload. The collector
+armed before stock init, retained 95,319 intact records and five init
+execs, and the fixture requested its warm return at 120 seconds.
+Fastboot selected stock A. Android completed boot with the same D1
+fingerprint and VBMeta digest as preflight and enforcing SELinux.
+
+The first failed exec was `/system/bin/servicemanager` with `-13`.
+Its executable opened, and the paired child `security_transition_sid`
+query used source SID 99, file SID 29 and process class 2. The two
+preceding PID 1 `security_transition_sid_user` queries used source SID
+99 with target SIDs 610 and 618, also for process class 2; the probe
+cannot associate either parent query with this service. The child's
+SELinux hook returned `-13` after the transition lookup returned zero.
+Both AVC calls were captured without loss: SID 99 to SID 29, file class
+7, `read | open` allowed and `execute_no_trans` denied. There was no
+interpreter open. A late PID 1 root inspection again found the
+read-only, executable EROFS `servicemanager` inode labeled
+`servicemanager_exec`; it does not identify the inode or label used at
+exec time. The saved DropBox `SYSTEM_LAST_KMSG` begins after early boot
+for this trial, so it cannot independently replay the fixture's early
+NV guard output; the fresh rescue verification and fixture's completed
+payload handoff passed their own checks. No modeset or first scanout
+was reached.
+
+The child and parent used the same source SID but observed different
+target SID numbers. This supports investigating their file-context
+views or the parent query association. It does not prove a namespace
+mismatch: SID 29 has not been decoded to a context at exec time, and
+the loaded fixture policy has not been compared with the factory
+precompiled policy. The next diagnostic should decode the child source,
+file and computed process SIDs at the failed exec, associate the PID 1
+service query by path, and identify the loaded policy before changing
+any SELinux rule. Do not grant `execute_no_trans` as a workaround.
 
 ###### Attended stock D1 BE trace
 
