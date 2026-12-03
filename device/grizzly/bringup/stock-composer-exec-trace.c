@@ -51,6 +51,11 @@ struct transition_args {
     unsigned int ssid, tsid, tclass;
 };
 
+struct parent_query {
+    struct transition_args args;
+    char source[96], target[96];
+};
+
 struct attempt {
     int tid;
     char path[192];
@@ -66,7 +71,7 @@ struct attempt {
     struct stage_result transition;
     struct transition_args kernel_transition;
     unsigned int kernel_transition_count;
-    struct transition_args parent_queries[MAX_PARENT_QUERIES];
+    struct parent_query parent_queries[MAX_PARENT_QUERIES];
     unsigned int parent_query_count;
     struct stage_result nnp;
     struct stage_result avc;
@@ -191,11 +196,28 @@ static bool parse_uint_field(const char *data, const char *name, unsigned int *v
     return true;
 }
 
+static bool parse_context(const char *data, char context[96])
+{
+    const char *field = strstr(data, "context="), *start, *end;
+    if (!field || !(start = strchr(field, '"')) ||
+        !(end = strchr(++start, '"')) || start == end ||
+        (size_t)(end - start) >= 96 || strncmp(start, "u:", 2))
+        return false;
+    for (const char *ch = start; ch < end; ch++)
+        if (!(isalnum((unsigned char)*ch) || *ch == ':' || *ch == '_'))
+            return false;
+    memcpy(context, start, (size_t)(end - start));
+    context[end - start] = '\0';
+    return true;
+}
+
 static bool capture(FILE *trace)
 {
     struct attempt attempts[MAX_ATTEMPTS] = { 0 };
     struct attempt target[MAX_TARGET_ATTEMPTS] = { 0 };
-    struct transition_args parent_queries[MAX_PARENT_QUERIES] = { 0 };
+    struct parent_query parent_queries[MAX_PARENT_QUERIES] = { 0 };
+    char parent_contexts[2][96] = { 0 };
+    unsigned int parent_context_count = 0;
     unsigned int parent_query_count = 0;
     char line[1024], report[320];
     unsigned int present = 0, written = 0, headers = 0, records = 0;
@@ -216,7 +238,18 @@ static bool capture(FILE *trace)
         records++;
         if (!parse_record(line, &tid, event, &data))
             continue;
-        if (!strcmp(event, "parent_transition")) {
+        if (!strcmp(event, "parent_context")) {
+            char context[96];
+            if (tid != 1)
+                continue;
+            if (!parse_context(data, context))
+                goto fail;
+            if (parent_context_count == 2) {
+                memcpy(parent_contexts[0], parent_contexts[1], sizeof(parent_contexts[0]));
+                parent_context_count--;
+            }
+            strcpy(parent_contexts[parent_context_count++], context);
+        } else if (!strcmp(event, "parent_transition")) {
             struct transition_args query;
             if (!parse_uint_field(data, "ssid=", &query.ssid) ||
                 !parse_uint_field(data, "tsid=", &query.tsid) ||
@@ -232,7 +265,14 @@ static bool capture(FILE *trace)
                             sizeof(parent_queries[0]) * (MAX_PARENT_QUERIES - 1));
                     parent_query_count--;
                 }
-                parent_queries[parent_query_count++] = query;
+                struct parent_query *entry = &parent_queries[parent_query_count++];
+                memset(entry, 0, sizeof(*entry));
+                entry->args = query;
+                if (parent_context_count == 2) {
+                    strcpy(entry->source, parent_contexts[0]);
+                    strcpy(entry->target, parent_contexts[1]);
+                }
+                parent_context_count = 0;
             }
         } else if (!strcmp(event, "enter")) {
             char path[192];
@@ -450,10 +490,15 @@ static bool capture(FILE *trace)
                  entry->parent_query_count);
         trace_log(report);
         for (unsigned int i = 0; i < entry->parent_query_count; i++) {
-            const struct transition_args *query = &entry->parent_queries[i];
+            const struct parent_query *query = &entry->parent_queries[i];
             snprintf(report, sizeof(report),
                      "first failed init preceding PID1 query %u ssid=%u tsid=%u tclass=%u",
-                     i + 1, query->ssid, query->tsid, query->tclass);
+                     i + 1, query->args.ssid, query->args.tsid, query->args.tclass);
+            trace_log(report);
+            snprintf(report, sizeof(report),
+                     "first failed init preceding PID1 context %u source=%s target=%s",
+                     i + 1, query->source[0] ? query->source : "unavailable",
+                     query->target[0] ? query->target : "unavailable");
             trace_log(report);
         }
         if (entry->main_returned) {

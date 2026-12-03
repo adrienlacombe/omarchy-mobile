@@ -9,7 +9,7 @@ stock_composer_trace_cleanup() {
         printf '0\n' > "$composer_instance/tracing_on" || :
         "$bb" rmdir "$composer_instance" || :
     fi
-    for probe in enter exit main_enter main_exit creds_result selinux_result parent_transition kernel_transition transition_result nnp_result avc_args avc_result check_result file_creds_result interpreter_enter interpreter_exit; do
+    for probe in enter exit main_enter main_exit creds_result selinux_result parent_context parent_transition kernel_transition transition_result nnp_result avc_args avc_result check_result file_creds_result interpreter_enter interpreter_exit; do
         printf '%s\n' "-:grizzly_exec/$probe" >> "$composer_tracefs/kprobe_events" || :
     done
     "$bb" umount "$composer_tracefs"
@@ -25,6 +25,7 @@ stock_composer_trace_arm() {
                $3 == "open_exec" { interpreter++ }
                $3 == "security_bprm_creds_for_exec" { creds++ }
                $3 == "selinux_bprm_creds_for_exec" { selinux++ }
+               $3 == "security_context_str_to_sid" { parent_context++ }
                $3 == "security_transition_sid_user" { parent_transition++ }
                $3 == "security_transition_sid" { transition++ }
                $3 == "check_nnp_nosuid" { nnp++ }
@@ -32,7 +33,8 @@ stock_composer_trace_arm() {
                $3 == "security_bprm_check" { check++ }
                $3 == "security_bprm_creds_from_file" { file_creds++ }
                END { exit (exec != 1 || main != 1 || interpreter != 1 ||
-                            creds != 1 || selinux != 1 || parent_transition != 1 || transition != 1 ||
+                            creds != 1 || selinux != 1 || parent_context != 1 ||
+                            parent_transition != 1 || transition != 1 ||
                             nnp != 1 || avc != 1 || check != 1 || file_creds != 1) }' /proc/kallsyms || return 1
     "$bb" mkdir -m 0700 "$composer_tracefs" &&
         "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
@@ -51,6 +53,7 @@ stock_composer_trace_arm() {
            printf '%s\n' 'r32:grizzly_exec/main_exit alloc_bprm result=$retval:s64' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/creds_result security_bprm_creds_for_exec result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/selinux_result selinux_bprm_creds_for_exec result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'p:grizzly_exec/parent_context security_context_str_to_sid context=+0(%x0):string' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/parent_transition security_transition_sid_user ssid=%x0:x32 tsid=%x1:x32 tclass=%x2:x16' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/kernel_transition security_transition_sid ssid=%x0:x32 tsid=%x1:x32 tclass=%x2:x16' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/transition_result security_transition_sid result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
@@ -67,6 +70,8 @@ stock_composer_trace_arm() {
            printf '1\n' > "$composer_instance/events/grizzly_exec/main_exit/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/creds_result/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/selinux_result/enable" &&
+           printf '%s\n' 'common_pid == 1' > "$composer_instance/events/grizzly_exec/parent_context/filter" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/parent_context/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/parent_transition/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/kernel_transition/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/transition_result/enable" &&
@@ -81,7 +86,7 @@ stock_composer_trace_arm() {
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec, SELinux transition arguments, AVC arguments and interpreter-open trace armed before stock init'
+    stock_inventory_log 'Composer init exec, PID1 context inputs, SELinux transition arguments, AVC arguments and interpreter-open trace armed before stock init'
 }
 
 stock_composer_trace_start() {
