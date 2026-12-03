@@ -134,7 +134,7 @@ static bool parse_record(char *line, int *tid, char event[40], char **data)
     end = comm + strlen(comm);
     while (end > comm && isspace((unsigned char)end[-1]))
         *--end = '\0';
-    return strcmp(comm, "init") == 0;
+    return strcmp(comm, "init") == 0 || !strcmp(event, "sid_context");
 }
 
 static bool parse_path(const char *data, char path[192])
@@ -217,8 +217,11 @@ static bool capture(FILE *trace)
     struct attempt target[MAX_TARGET_ATTEMPTS] = { 0 };
     struct parent_query parent_queries[MAX_PARENT_QUERIES] = { 0 };
     char parent_contexts[2][96] = { 0 };
+    char sid29_context[96] = { 0 };
     unsigned int parent_context_count = 0;
     unsigned int parent_query_count = 0;
+    unsigned int sid29_count = 0;
+    bool sid29_conflict = false;
     char line[1024], report[320];
     unsigned int present = 0, written = 0, headers = 0, records = 0;
     int count = 0, failed = -1, target_count = 0, target_failed = -1;
@@ -238,7 +241,20 @@ static bool capture(FILE *trace)
         records++;
         if (!parse_record(line, &tid, event, &data))
             continue;
-        if (!strcmp(event, "parent_context")) {
+        if (!strcmp(event, "sid_context")) {
+            char context[96];
+            unsigned int sid;
+            long result;
+            if (!parse_uint_field(data, "sid=", &sid) || sid != 29 ||
+                !parse_result(data, &result) || result ||
+                !parse_context(data, context))
+                goto fail;
+            if (!sid29_count)
+                strcpy(sid29_context, context);
+            else if (strcmp(sid29_context, context))
+                sid29_conflict = true;
+            sid29_count++;
+        } else if (!strcmp(event, "parent_context")) {
             char context[96];
             if (tid != 1)
                 continue;
@@ -470,6 +486,12 @@ static bool capture(FILE *trace)
     if (ferror(trace) || headers != 1 || present != written || records != present)
         goto fail;
     snprintf(report, sizeof(report), "trace intact records=%u init_execs=%d", records, count);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "SID 29 conversion count=%u context=%s consistent=%d",
+             sid29_count,
+             sid29_count && !sid29_conflict ? sid29_context : "unavailable",
+             !sid29_conflict);
     trace_log(report);
     if (failed < 0) {
         trace_log("no failed init exec in capture window");
