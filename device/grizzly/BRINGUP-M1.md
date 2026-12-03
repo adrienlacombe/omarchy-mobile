@@ -12969,10 +12969,38 @@ target SID numbers. This supports investigating their file-context
 views or the parent query association. It does not prove a namespace
 mismatch: SID 29 has not been decoded to a context at exec time, and
 the loaded fixture policy has not been compared with the factory
-precompiled policy. The next diagnostic should decode the child source,
-file and computed process SIDs at the failed exec, associate the PID 1
-service query by path, and identify the loaded policy before changing
-any SELinux rule. Do not grant `execute_no_trans` as a workaround.
+precompiled policy. Follow-up diagnostics should associate the PID 1
+service query, decode the child source, file and computed process SIDs
+at the failed exec, and identify the loaded policy before changing any
+SELinux rule. Do not grant `execute_no_trans` as a workaround.
+
+###### Offline v42 PID 1 context-input trace
+
+v42 addresses the parent-query association first. The exact stock D1
+kernel symbol guard now also requires `security_context_str_to_sid`.
+The saved D1 factory kernel image contains that symbol name once; the
+runtime guard still requires one live `/proc/kallsyms` match.
+An entry probe records the context strings converted by PID 1 immediately
+before each `security_transition_sid_user` call; a tracefs filter limits
+this event to PID 1. The collector stores at most the two most recent
+strings for each query, clears them after that query, and prints
+`unavailable` if only one was captured. They remain ordered candidates,
+not an assertion that the later service exec used either context.
+The child transition and AVC probes are unchanged. v42 adds no policy
+rule or permission, display MMIO, or IRQ action.
+
+The AArch64 static collector compiled with warnings as errors; replay
+checked complete and partial parent-context pairs and preserved the
+trace-loss checks. ShellCheck passed. The private v42 CPIO changes only
+the collector and its trace-arm script from v41; CPIO/LZ4 and init-ramdisk
+round trips, AVB verification, all five image hashes, and the unchanged
+other four images passed offline checks. The private v42 `init_boot.img`
+is SHA-256
+`01ff92bec9d58ace6c1a7f874de00e19223c54cd9316ce38d560da7f57f1a420`.
+The NV guard, 120-second return, masked frame-start IRQ, and disabled
+DSI0 host and PHY TX reads remain in place. v42 has not booted. Before
+any attended trial, take a fresh, independently verified nine-partition
+NV backup after the v41 return to stock A and obtain separate approval.
 
 ###### Attended stock D1 BE trace
 

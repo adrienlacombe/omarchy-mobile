@@ -116,8 +116,12 @@ def main():
         # its recent numeric inputs separately from the child exec lookup.
         transition = """\
 # tracer: nop
-# entries-in-buffer/entries-written: 8/8
+# entries-in-buffer/entries-written: 12/12
+init-1 [000] d.... 36.088: parent_context: context="u:r:init:s0"
+init-1 [000] d.... 36.089: parent_context: context="u:object_r:logd_exec:s0"
 init-1 [000] d.... 36.090: parent_transition: ssid=0x63 tsid=0x1e tclass=0x2
+init-1 [000] d.... 36.097: parent_context: context="u:r:init:s0"
+init-1 [000] d.... 36.098: parent_context: context="u:object_r:servicemanager_exec:s0"
 init-1 [000] d.... 36.099: parent_transition: ssid=0x63 tsid=0x1d tclass=0x2
 init-103 [000] d.... 36.100: enter: filename="/system/bin/servicemanager"
 init-103 [000] d.... 36.101: main_enter: filename="/system/bin/servicemanager"
@@ -132,6 +136,35 @@ init-103 [000] d..1. 36.110: exit: result=-13
         assert "preceding PID1 transition queries=2" in sid.stdout
         assert "preceding PID1 query 1 ssid=99 tsid=30 tclass=2" in sid.stdout
         assert "preceding PID1 query 2 ssid=99 tsid=29 tclass=2" in sid.stdout
+        assert "preceding PID1 context 1 source=u:r:init:s0 target=u:object_r:logd_exec:s0" in sid.stdout
+        assert "preceding PID1 context 2 source=u:r:init:s0 target=u:object_r:servicemanager_exec:s0" in sid.stdout
+
+        # A query without two immediately preceding conversions remains
+        # unattributed; do not carry the earlier service's context forward.
+        partial = transition.replace(
+            "# entries-in-buffer/entries-written: 12/12",
+            "# entries-in-buffer/entries-written: 11/11").replace(
+            'init-1 [000] d.... 36.098: parent_context: context="u:object_r:servicemanager_exec:s0"\n', "")
+        unmatched = replay(binary, directory, "partial-parent-context", partial)
+        assert unmatched.returncode == 0, unmatched.stderr
+        assert "preceding PID1 context 2 source=unavailable target=unavailable" in unmatched.stdout
+
+        # A fifth query evicts the oldest slot. The reused slot must not
+        # inherit its earlier context if the new query has none.
+        prefix = "".join(
+            f'init-1 [000] d.... 36.{i:03d}: parent_context: context="u:r:init:s0"\n'
+            f'init-1 [000] d.... 36.{i:03d}: parent_context: context="u:object_r:service_{i}_exec:s0"\n'
+            f'init-1 [000] d.... 36.{i:03d}: parent_transition: ssid=0x63 tsid=0x{i + 30:x} tclass=0x2\n'
+            for i in range(4)
+        )
+        rollover = (
+            "# tracer: nop\n# entries-in-buffer/entries-written: 15/15\n" + prefix +
+            "init-1 [000] d.... 36.090: parent_transition: ssid=0x63 tsid=0x40 tclass=0x2\n"
+            'init-103 [000] d.... 36.100: enter: filename="/system/bin/servicemanager"\n'
+            'init-103 [000] d..1. 36.110: exit: result=-13\n')
+        reused = replay(binary, directory, "parent-window-rollover", rollover)
+        assert reused.returncode == 0, reused.stderr
+        assert "preceding PID1 context 4 source=unavailable target=unavailable" in reused.stdout
 
         # A successful transition check followed by a denied entrypoint
         # check must retain both numeric AVC tuples and their return order.
