@@ -13049,6 +13049,17 @@ and computed process SIDs at the failed exec and identify the loaded
 fixture policy before changing any SELinux rule. Do not grant
 `execute_no_trans` as a workaround.
 
+An offline extraction of the unchanged v42 RAM payload found that its
+vendor EROFS `precompiled_sepolicy` is byte-identical to the verified D1
+factory policy (SHA-256
+`4e8b5b357ec380f708357da1a96d2554ae57f2187d992a6fefe95a854646770b`).
+The system, system_ext, and product policy identity files and their
+vendor sidecars also match the factory copies. This supports stock
+precompiled-policy selection but does not prove which policy the v42
+kernel loaded; the retained log begins after that selection. A follow-up
+can hash the live loaded policy through a guarded read-only path in the
+fixture and decode the exec-time SID separately.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
