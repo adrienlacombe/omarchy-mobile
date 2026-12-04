@@ -13374,6 +13374,59 @@ Stock A booted with the same slot, D1 fingerprint, VBMeta digest, and
 enforcing SELinux as preflight. A further trial needs new approval and
 a fresh backup after this stock A boot.
 
+###### Offline v47 child executable and namespace trace
+
+v46's successful `setns(15, CLONE_NEWNS)` did not prove that the target
+namespace differed from the child's previous one. The later PID 1 FD
+scan also could not identify FD 15 at the syscall time. In the
+[Android 16 init source](https://android.googlesource.com/platform/system/core/+/android16-release/init/service.cpp),
+`servicemanager` is explicitly assigned the default mount namespace;
+the child enters namespaces before exec. This is a source model, not
+proof of the exact D1 binary's branch or the child executable inode.
+
+The exact factory D1 kernel Image SHA-256 is
+`1b9514dd3e43a4a2d86f07787dc6334cea41d3918467316a62ab5e3596f4e4c3`.
+Its embedded BTF was parsed to completion, and
+[`check-stock-composer-btf.py`](bringup/check-stock-composer-btf.py)
+verified the offsets used in v47, including the previously checked
+`struct kprobe` offsets. The relevant byte offsets are
+`task_struct.nsproxy=2384`, `nsproxy.mnt_ns=24`,
+`mnt_namespace.ns=0`, `ns_common.inum=16`,
+`linux_binprm.file=64`, `file.f_inode=40`,
+`inode.i_sb=40`, `inode.i_ino=64`,
+`super_block.s_dev=16`, and `super_block.s_magic=96`.
+The [kernel's kprobe fetch syntax](https://www.kernel.org/doc/html/latest/trace/kprobetrace.html)
+supports nested kernel dereferences and `$current`.
+
+v47 samples the current mount namespace ID before and after the
+existing `setns` call. At `security_bprm_creds_for_exec` entry, it
+samples the child executable's namespace ID, filesystem device,
+inode, and filesystem magic. The collector pairs these samples by
+init TID with the first failed exec; a missing or inconsistent sample
+is reported without an inode inference. A changed namespace is
+reported only for a successful `setns` return with distinct nonzero
+IDs. This distinguishes a different child mount view from a call that
+rejoins the same namespace. The inode and filesystem type can then
+be compared with the late PID 1 EROFS `servicemanager` observation;
+the raw kernel `s_dev` must be decoded before comparing it with a
+userspace `stat` device number. These samples do not independently
+identify an SELinux label.
+
+The static AArch64 collector compiled with warnings as errors. Replay
+passed distinct and same namespace IDs, unrelated TID exclusion,
+child inode sampling, conflicting inode rejection, and the existing
+loss checks. The BTF check, ShellCheck, shell syntax, five image
+hashes, AVB, CPIO/LZ4 and init-ramdisk round trips, and the saved
+healthy-A slot B size check passed. The private v47 CPIO changes only
+the collector and trace-arm script from v46; the other four images
+and 130,996,629-byte RAM payload are byte-identical to v46. Its
+private `init_boot.img` SHA-256 is
+`67bd331e0bb2aaafdcc10a8802a047453a7ec471ab23b0ac52bf78fb876cbef6`.
+The NV guard, 120-second return, masked frame-start IRQ, and disabled
+DSI0 host and PHY TX reads remain. Kprobe registration and the live
+child identity are untested. No reboot or flash was done for v47;
+its trial needs a new approval and fresh nine-partition NV backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

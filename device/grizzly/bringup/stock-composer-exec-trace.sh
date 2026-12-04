@@ -9,7 +9,7 @@ stock_composer_trace_cleanup() {
         printf '0\n' > "$composer_instance/tracing_on" || :
         "$bb" rmdir "$composer_instance" || :
     fi
-    for probe in enter exit main_enter main_exit creds_result selinux_result parent_context sid_context sidtab_context setns_enter setns_result parent_transition kernel_transition transition_result nnp_result avc_args avc_result check_result file_creds_result interpreter_enter interpreter_exit; do
+    for probe in enter exit main_enter main_exit creds_file creds_result selinux_result parent_context sid_context sidtab_context setns_enter setns_result parent_transition kernel_transition transition_result nnp_result avc_args avc_result check_result file_creds_result interpreter_enter interpreter_exit; do
         printf '%s\n' "-:grizzly_exec/$probe" >> "$composer_tracefs/kprobe_events" || :
     done
     "$bb" umount "$composer_tracefs"
@@ -54,13 +54,18 @@ stock_composer_trace_arm() {
            printf '%s\n' 'r32:grizzly_exec/exit do_execveat_common result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/main_enter alloc_bprm filename=+0(+0(%x1)):string' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/main_exit alloc_bprm result=$retval:s64' >> "$composer_tracefs/kprobe_events" &&
+           # Offsets come from the exact D1 factory Image BTF: binprm.file=64,
+           # file.f_inode=40, inode.{i_sb,i_ino}=40,64,
+           # super_block.{s_dev,s_magic}=16,96, task.nsproxy=2384,
+           # nsproxy.mnt_ns=24, ns_common.inum=16. Fetch failures fail closed.
+           printf '%s\n' 'p:grizzly_exec/creds_file security_bprm_creds_for_exec ns=+16(+24(+2384($current))):u32 dev=+16(+40(+40(+64(%x0)))):x32 ino=+64(+40(+64(%x0))):u64 magic=+96(+40(+40(+64(%x0)))):x64' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/creds_result security_bprm_creds_for_exec result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/selinux_result selinux_bprm_creds_for_exec result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/parent_context security_context_str_to_sid context=+0(%x0):string' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/sid_context security_context_to_sid_core context=+0($arg1):string sid=+0($arg3):u32 result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/sidtab_context sidtab_context_to_sid user=+0($arg2):u32 role=+4($arg2):u32 type=+8($arg2):u32 len=+12($arg2):u32 sid=+0($arg3):u32 result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
-           printf '%s\n' 'p:grizzly_exec/setns_enter __arm64_sys_setns fd=+0($arg1):u32 nstype=+8($arg1):u32' >> "$composer_tracefs/kprobe_events" &&
-           printf '%s\n' 'r32:grizzly_exec/setns_result __arm64_sys_setns result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'p:grizzly_exec/setns_enter __arm64_sys_setns fd=+0($arg1):u32 nstype=+8($arg1):u32 before=+16(+24(+2384($current))):u32' >> "$composer_tracefs/kprobe_events" &&
+           printf '%s\n' 'r32:grizzly_exec/setns_result __arm64_sys_setns result=$retval:s32 after=+16(+24(+2384($current))):u32' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/parent_transition security_transition_sid_user ssid=%x0:x32 tsid=%x1:x32 tclass=%x2:x16' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'p:grizzly_exec/kernel_transition security_transition_sid ssid=%x0:x32 tsid=%x1:x32 tclass=%x2:x16' >> "$composer_tracefs/kprobe_events" &&
            printf '%s\n' 'r32:grizzly_exec/transition_result security_transition_sid result=$retval:s32' >> "$composer_tracefs/kprobe_events" &&
@@ -75,6 +80,7 @@ stock_composer_trace_arm() {
            printf '1\n' > "$composer_instance/events/grizzly_exec/exit/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/main_enter/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/main_exit/enable" &&
+           printf '1\n' > "$composer_instance/events/grizzly_exec/creds_file/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/creds_result/enable" &&
            printf '1\n' > "$composer_instance/events/grizzly_exec/selinux_result/enable" &&
            printf '%s\n' 'common_pid == 1' > "$composer_instance/events/grizzly_exec/parent_context/filter" &&
@@ -99,7 +105,7 @@ stock_composer_trace_arm() {
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec, PID1 context inputs, SID29/SID618 sidtab IDs, setns arguments/returns, SELinux transition arguments, AVC arguments and interpreter-open trace armed before stock init'
+    stock_inventory_log 'Composer init exec, child inode and namespace, PID1 context inputs, SID29/SID618 sidtab IDs, setns arguments/returns, SELinux transition arguments, AVC arguments and interpreter-open trace armed before stock init'
 }
 
 stock_composer_trace_start() {
