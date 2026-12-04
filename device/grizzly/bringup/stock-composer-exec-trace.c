@@ -61,6 +61,7 @@ struct sidtab_sample {
 struct setns_event {
     int tid;
     unsigned int fd, nstype, before, after;
+    unsigned int switch_count;
     long result;
     unsigned int record;
     bool returned;
@@ -83,7 +84,7 @@ struct attempt {
     bool main_pending;
     bool main_returned;
     struct stage_result creds;
-    unsigned int file_samples, file_ns, file_dev;
+    unsigned int file_samples, file_dev;
     unsigned long long file_ino, file_magic;
     bool file_conflict;
     struct stage_result selinux;
@@ -281,21 +282,36 @@ static bool capture(FILE *trace)
         if (!parse_record(line, &tid, event, &data))
             continue;
         if (!strcmp(event, "setns_enter")) {
-            unsigned int fd, nstype, before;
+            unsigned int fd, nstype;
             if (!parse_uint_field(data, "fd=", &fd) ||
                 !parse_uint_field(data, "nstype=", &nstype) ||
-                !parse_uint_field(data, "before=", &before) || !before ||
                 fd > INT_MAX || setns_count == MAX_SETNS_EVENTS)
                 goto fail;
             setns_events[setns_count++] = (struct setns_event) {
-                .tid = tid, .fd = fd, .nstype = nstype, .before = before,
+                .tid = tid, .fd = fd, .nstype = nstype,
                 .record = records
             };
+        } else if (!strcmp(event, "ns_switch")) {
+            unsigned int before, after;
+            if (!parse_uint_field(data, "before=", &before) ||
+                !parse_uint_field(data, "after=", &after))
+                goto fail;
+            /* The same kernel helper also runs outside setns. Attribute
+             * only a call inside this TID's open syscall interval. */
+            for (int j = (int)setns_count - 1; j >= 0; j--) {
+                struct setns_event *entry = &setns_events[j];
+                if (entry->tid != tid || entry->returned)
+                    continue;
+                if (!entry->switch_count) {
+                    entry->before = before;
+                    entry->after = after;
+                }
+                entry->switch_count++;
+                break;
+            }
         } else if (!strcmp(event, "setns_result")) {
             long result;
-            unsigned int after;
-            if (!parse_result(data, &result) ||
-                !parse_uint_field(data, "after=", &after) || !after)
+            if (!parse_result(data, &result))
                 goto fail;
             int open = -1;
             for (int j = (int)setns_count - 1; j >= 0; j--)
@@ -306,7 +322,6 @@ static bool capture(FILE *trace)
             if (open < 0)
                 goto fail;
             setns_events[open].result = result;
-            setns_events[open].after = after;
             setns_events[open].returned = true;
         } else if (!strcmp(event, "sid_context")) {
             char context[96];
@@ -450,10 +465,9 @@ static bool capture(FILE *trace)
                 break;
             }
         } else if (!strcmp(event, "creds_file")) {
-            unsigned int ns, dev;
+            unsigned int dev;
             unsigned long long ino, magic;
-            if (!parse_uint_field(data, "ns=", &ns) || !ns ||
-                !parse_uint_field(data, "dev=", &dev) ||
+            if (!parse_uint_field(data, "dev=", &dev) ||
                 !parse_ull_field(data, "ino=", &ino) || !ino ||
                 !parse_ull_field(data, "magic=", &magic) || !magic)
                 goto fail;
@@ -462,11 +476,10 @@ static bool capture(FILE *trace)
                 if (entry->tid != tid || entry->returned)
                     continue;
                 if (!entry->file_samples) {
-                    entry->file_ns = ns;
                     entry->file_dev = dev;
                     entry->file_ino = ino;
                     entry->file_magic = magic;
-                } else if (entry->file_ns != ns || entry->file_dev != dev ||
+                } else if (entry->file_dev != dev ||
                            entry->file_ino != ino || entry->file_magic != magic) {
                     entry->file_conflict = true;
                 }
@@ -635,7 +648,7 @@ static bool capture(FILE *trace)
         unsigned int matching_setns = 0;
         long first_setns_result = 0;
         unsigned int first_setns_fd = 0, first_setns_type = 0;
-        unsigned int first_ns_before = 0, first_ns_after = 0;
+        unsigned int first_ns_before = 0, first_ns_after = 0, first_switch_count = 0;
         bool mount_switch = false;
         for (unsigned int i = 0; i < setns_count; i++) {
             if (setns_events[i].tid != entry->tid ||
@@ -648,6 +661,7 @@ static bool capture(FILE *trace)
                 first_setns_type = setns_events[i].nstype;
                 first_ns_before = setns_events[i].before;
                 first_ns_after = setns_events[i].after;
+                first_switch_count = setns_events[i].switch_count;
             }
             if (!setns_events[i].result && setns_events[i].nstype == CLONE_NEWNS)
                 mount_switch = true;
@@ -659,15 +673,16 @@ static bool capture(FILE *trace)
                  first_setns_result, mount_switch);
         trace_log(report);
         snprintf(report, sizeof(report),
-                 "first failed init namespace before=%u after=%u changed=%d",
-                 first_ns_before, first_ns_after,
-                 matching_setns && !first_setns_result && first_ns_before &&
+                 "first failed init namespace before=%u after=%u switch_count=%u available=%d changed=%d",
+                 first_ns_before, first_ns_after, first_switch_count,
+                 matching_setns && !first_setns_result && first_switch_count == 1 &&
+                 first_ns_before && first_ns_after,
+                 matching_setns && !first_setns_result && first_switch_count == 1 && first_ns_before &&
                  first_ns_after && first_ns_before != first_ns_after);
         trace_log(report);
         snprintf(report, sizeof(report),
-                 "first failed init executable identity samples=%u consistent=%d ns=%u dev=0x%x ino=%llu fs_magic=0x%llx",
+                 "first failed init executable identity samples=%u consistent=%d dev=0x%x ino=%llu fs_magic=0x%llx",
                  entry->file_samples, !entry->file_conflict,
-                 entry->file_samples && !entry->file_conflict ? entry->file_ns : 0,
                  entry->file_samples && !entry->file_conflict ? entry->file_dev : 0,
                  entry->file_samples && !entry->file_conflict ? entry->file_ino : 0ULL,
                  entry->file_samples && !entry->file_conflict ? entry->file_magic : 0ULL);

@@ -13395,37 +13395,47 @@ verified the offsets used in v47, including the previously checked
 `linux_binprm.file=64`, `file.f_inode=40`,
 `inode.i_sb=40`, `inode.i_ino=64`,
 `super_block.s_dev=16`, and `super_block.s_magic=96`.
-The [kernel's kprobe fetch syntax](https://www.kernel.org/doc/html/latest/trace/kprobetrace.html)
-supports nested kernel dereferences and `$current`.
+The first offline v47 image used `$current` in three dynamic kprobe
+fetches. Although [current kernel documentation](https://www.kernel.org/doc/html/latest/trace/kprobetrace.html)
+describes that syntax, the **exact D1 stock Image rejects it** with
+`Invalid $-variable specified` in a QEMU boot. That image was never
+used on the Pixel and is superseded by the corrected fixture below.
 
-v47 samples the current mount namespace ID before and after the
-existing `setns` call. At `security_bprm_creds_for_exec` entry, it
-samples the child executable's namespace ID, filesystem device,
-inode, and filesystem magic. The collector pairs these samples by
-init TID with the first failed exec; a missing or inconsistent sample
-is reported without an inode inference. A changed namespace is
-reported only for a successful `setns` return with distinct nonzero
-IDs. This distinguishes a different child mount view from a call that
-rejoins the same namespace. The inode and filesystem type can then
-be compared with the late PID 1 EROFS `servicemanager` observation;
-the raw kernel `s_dev` must be decoded before comparing it with a
-userspace `stat` device number. These samples do not independently
-identify an SELinux label.
+The corrected trace samples the child executable's filesystem device,
+inode, and filesystem magic at `security_bprm_creds_for_exec` entry.
+It also samples the old and new mount namespace IDs at
+`switch_task_namespaces`, using its task and new-nsproxy arguments,
+and pairs that event with `setns` entry and return from the same init
+TID before the failed exec. A changed namespace is reported only for
+a successful `setns` return, exactly one switch event, and distinct
+nonzero IDs. A missing or ambiguous switch is reported as unavailable;
+the result alone never implies a changed mount view. File identity is
+reported only if all samples for that exec agree. Its inode and
+filesystem type can then be compared with the late PID 1 EROFS
+`servicemanager` observation; the raw kernel `s_dev` must be decoded
+before comparing it with a userspace `stat` device number. These
+samples do not independently identify an SELinux label.
 
 The static AArch64 collector compiled with warnings as errors. Replay
 passed distinct and same namespace IDs, unrelated TID exclusion,
-child inode sampling, conflicting inode rejection, and the existing
-loss checks. The BTF check, ShellCheck, shell syntax, five image
+missing and ambiguous switch handling, child inode sampling,
+conflicting inode rejection, and the existing loss checks. The exact
+stock Image accepted registration of all corrected probe definitions
+in offline QEMU. That virtual machine rejected enabling even a baseline
+`security_bprm_creds_for_exec` probe, so QEMU establishes registration
+syntax only; the arm path still needs an attended D1 check. The BTF
+check, ShellCheck, shell syntax, five image
 hashes, AVB, CPIO/LZ4 and init-ramdisk round trips, and the saved
-healthy-A slot B size check passed. The private v47 CPIO changes only
-the collector and trace-arm script from v46; the other four images
-and 130,996,629-byte RAM payload are byte-identical to v46. Its
-private `init_boot.img` SHA-256 is
-`67bd331e0bb2aaafdcc10a8802a047453a7ec471ab23b0ac52bf78fb876cbef6`.
-The NV guard, 120-second return, masked frame-start IRQ, and disabled
-DSI0 host and PHY TX reads remain. Kprobe registration and the live
-child identity are untested. No reboot or flash was done for v47;
-its trial needs a new approval and fresh nine-partition NV backup.
+healthy-A slot B size check passed. The private corrected v47 CPIO
+changes only the collector and trace-arm script from v46; the other
+four images and 130,996,629-byte RAM payload are byte-identical to
+v46. Its private `init_boot.img` SHA-256 is
+`fcf3d72cbbce6da2da40d73c81fe3e0ab4205bc4bfa419596d4a0aa77d2700b9`.
+The NV guard, 120-second return, masked
+frame-start IRQ, and disabled DSI0 host and PHY TX reads remain.
+The live child identity remains untested. No reboot or flash was done
+for v47; its trial needs a new approval and fresh nine-partition NV
+backup.
 
 ###### Attended stock D1 BE trace
 

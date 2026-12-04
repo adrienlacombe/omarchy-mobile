@@ -176,52 +176,70 @@ init-103 [000] d..1. 36.110: exit: result=-13
 
         setns_trace = sidtab_correlated.replace(
             "# entries-in-buffer/entries-written: 15/15",
-            "# entries-in-buffer/entries-written: 19/19").replace(
+            "# entries-in-buffer/entries-written: 21/21").replace(
             'init-103 [000] d.... 36.100: enter:',
-            'init-102 [000] d..1. 36.098: setns_enter: fd=5 nstype=131072 before=100\n'
-            'init-102 [000] d..1. 36.099: setns_result: result=0 after=100\n'
-            'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=131072 before=100\n'
-            'init-103 [000] d..1. 36.099: setns_result: result=0 after=101\n'
+            'init-102 [000] d..1. 36.098: setns_enter: fd=5 nstype=131072\n'
+            'init-102 [000] d..1. 36.098: ns_switch: before=100 after=100\n'
+            'init-102 [000] d..1. 36.099: setns_result: result=0\n'
+            'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=131072\n'
+            'init-103 [000] d..1. 36.098: ns_switch: before=100 after=101\n'
+            'init-103 [000] d..1. 36.099: setns_result: result=0\n'
             'init-103 [000] d.... 36.100: enter:')
         setns = replay(binary, directory, "setns-correlated", setns_trace)
         assert setns.returncode == 0, setns.stderr
         assert "first failed init pre-exec setns calls=1 first_fd=6 first_nstype=0x20000 first_result=0 mount_switch=1" in setns.stdout
-        assert "first failed init namespace before=100 after=101 changed=1" in setns.stdout
+        assert "first failed init namespace before=100 after=101 switch_count=1 available=1 changed=1" in setns.stdout
         unspecified_type = setns_trace.replace(
             'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=131072',
             'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=0')
         unspecified = replay(binary, directory, "setns-unspecified-type", unspecified_type)
         assert unspecified.returncode == 0, unspecified.stderr
         assert "first_nstype=0x0 first_result=0 mount_switch=0" in unspecified.stdout
-        same_namespace = setns_trace.replace('result=0 after=101', 'result=0 after=100')
+        same_namespace = setns_trace.replace('ns_switch: before=100 after=101', 'ns_switch: before=100 after=100')
         same = replay(binary, directory, "setns-same-namespace", same_namespace)
         assert same.returncode == 0, same.stderr
-        assert "first failed init namespace before=100 after=100 changed=0" in same.stdout
+        assert "first failed init namespace before=100 after=100 switch_count=1 available=1 changed=0" in same.stdout
+        no_switch = setns_trace.replace(
+            "# entries-in-buffer/entries-written: 21/21",
+            "# entries-in-buffer/entries-written: 20/20").replace(
+            'init-103 [000] d..1. 36.098: ns_switch: before=100 after=101\n', '')
+        missing = replay(binary, directory, "setns-no-switch", no_switch)
+        assert missing.returncode == 0, missing.stderr
+        assert "first failed init namespace before=0 after=0 switch_count=0 available=0 changed=0" in missing.stdout
+        duplicate_switch = setns_trace.replace(
+            "# entries-in-buffer/entries-written: 21/21",
+            "# entries-in-buffer/entries-written: 22/22").replace(
+            'init-103 [000] d..1. 36.099: setns_result: result=0\n',
+            'init-103 [000] d..1. 36.098: ns_switch: before=101 after=102\n'
+            'init-103 [000] d..1. 36.099: setns_result: result=0\n')
+        duplicate = replay(binary, directory, "setns-ambiguous-switch", duplicate_switch)
+        assert duplicate.returncode == 0, duplicate.stderr
+        assert "first failed init namespace before=100 after=101 switch_count=2 available=0 changed=0" in duplicate.stdout
         file_trace = setns_trace.replace(
-            "# entries-in-buffer/entries-written: 19/19",
-            "# entries-in-buffer/entries-written: 21/21").replace(
+            "# entries-in-buffer/entries-written: 21/21",
+            "# entries-in-buffer/entries-written: 23/23").replace(
             'init-103 [000] d.... 36.103: kernel_transition:',
-            'init-102 [000] d.... 36.102: creds_file: ns=100 dev=0x4 ino=20 magic=0x1021994\n'
-            'init-103 [000] d.... 36.102: creds_file: ns=101 dev=0x7 ino=341 magic=0xe0f5e1e2\n'
+            'init-102 [000] d.... 36.102: creds_file: dev=0x4 ino=20 magic=0x1021994\n'
+            'init-103 [000] d.... 36.102: creds_file: dev=0x7 ino=341 magic=0xe0f5e1e2\n'
             'init-103 [000] d.... 36.103: kernel_transition:')
         file_sample = replay(binary, directory, "child-executable-identity", file_trace)
         assert file_sample.returncode == 0, file_sample.stderr
-        assert "first failed init executable identity samples=1 consistent=1 ns=101 dev=0x7 ino=341 fs_magic=0xe0f5e1e2" in file_sample.stdout
+        assert "first failed init executable identity samples=1 consistent=1 dev=0x7 ino=341 fs_magic=0xe0f5e1e2" in file_sample.stdout
         file_conflict_trace = file_trace.replace(
-            "# entries-in-buffer/entries-written: 21/21",
-            "# entries-in-buffer/entries-written: 22/22").replace(
+            "# entries-in-buffer/entries-written: 23/23",
+            "# entries-in-buffer/entries-written: 24/24").replace(
             'init-103 [000] d.... 36.103: kernel_transition:',
-            'init-103 [000] d.... 36.102: creds_file: ns=101 dev=0x8 ino=342 magic=0xe0f5e1e2\n'
+            'init-103 [000] d.... 36.102: creds_file: dev=0x8 ino=342 magic=0xe0f5e1e2\n'
             'init-103 [000] d.... 36.103: kernel_transition:')
         file_conflict = replay(binary, directory, "child-executable-conflict", file_conflict_trace)
         assert file_conflict.returncode == 0, file_conflict.stderr
-        assert "first failed init executable identity samples=2 consistent=0 ns=0 dev=0x0 ino=0 fs_magic=0x0" in file_conflict.stdout
+        assert "first failed init executable identity samples=2 consistent=0 dev=0x0 ino=0 fs_magic=0x0" in file_conflict.stdout
         late_setns_trace = setns_trace.replace(
-            "# entries-in-buffer/entries-written: 19/19",
-            "# entries-in-buffer/entries-written: 21/21").replace(
+            "# entries-in-buffer/entries-written: 21/21",
+            "# entries-in-buffer/entries-written: 23/23").replace(
             'init-103 [000] d..1. 36.110: exit:',
-            'init-103 [000] d..1. 36.108: setns_enter: fd=7 nstype=0 before=101\n'
-            'init-103 [000] d..1. 36.109: setns_result: result=-22 after=101\n'
+            'init-103 [000] d..1. 36.108: setns_enter: fd=7 nstype=0\n'
+            'init-103 [000] d..1. 36.109: setns_result: result=-22\n'
             'init-103 [000] d..1. 36.110: exit:')
         late_setns = replay(binary, directory, "setns-after-enter", late_setns_trace)
         assert late_setns.returncode == 0, late_setns.stderr
