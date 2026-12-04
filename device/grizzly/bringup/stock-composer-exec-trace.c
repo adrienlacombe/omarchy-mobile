@@ -60,8 +60,10 @@ struct sidtab_sample {
 
 struct setns_event {
     int tid;
+    unsigned int fd, nstype;
     long result;
     unsigned int record;
+    bool returned;
 };
 
 struct parent_query {
@@ -259,13 +261,29 @@ static bool capture(FILE *trace)
         records++;
         if (!parse_record(line, &tid, event, &data))
             continue;
-        if (!strcmp(event, "setns_result")) {
-            long result;
-            if (!parse_result(data, &result) || setns_count == MAX_SETNS_EVENTS)
+        if (!strcmp(event, "setns_enter")) {
+            unsigned int fd, nstype;
+            if (!parse_uint_field(data, "fd=", &fd) ||
+                !parse_uint_field(data, "nstype=", &nstype) ||
+                fd > INT_MAX || setns_count == MAX_SETNS_EVENTS)
                 goto fail;
             setns_events[setns_count++] = (struct setns_event) {
-                .tid = tid, .result = result, .record = records
+                .tid = tid, .fd = fd, .nstype = nstype, .record = records
             };
+        } else if (!strcmp(event, "setns_result")) {
+            long result;
+            if (!parse_result(data, &result))
+                goto fail;
+            int open = -1;
+            for (int j = (int)setns_count - 1; j >= 0; j--)
+                if (setns_events[j].tid == tid && !setns_events[j].returned) {
+                    open = j;
+                    break;
+                }
+            if (open < 0)
+                goto fail;
+            setns_events[open].result = result;
+            setns_events[open].returned = true;
         } else if (!strcmp(event, "sid_context")) {
             char context[96];
             unsigned int sid;
@@ -568,17 +586,26 @@ static bool capture(FILE *trace)
         trace_log(report);
         unsigned int matching_setns = 0;
         long first_setns_result = 0;
+        unsigned int first_setns_fd = 0, first_setns_type = 0;
+        bool mount_switch = false;
         for (unsigned int i = 0; i < setns_count; i++) {
             if (setns_events[i].tid != entry->tid ||
-                setns_events[i].record >= entry->enter_record)
+                setns_events[i].record >= entry->enter_record ||
+                !setns_events[i].returned)
                 continue;
-            if (!matching_setns)
+            if (!matching_setns) {
                 first_setns_result = setns_events[i].result;
+                first_setns_fd = setns_events[i].fd;
+                first_setns_type = setns_events[i].nstype;
+            }
+            if (!setns_events[i].result && setns_events[i].nstype == CLONE_NEWNS)
+                mount_switch = true;
             matching_setns++;
         }
         snprintf(report, sizeof(report),
-                 "first failed init pre-exec setns returns=%u first_result=%ld (namespace kind not captured)",
-                 matching_setns, first_setns_result);
+                 "first failed init pre-exec setns calls=%u first_fd=%u first_nstype=0x%x first_result=%ld mount_switch=%d",
+                 matching_setns, first_setns_fd, first_setns_type,
+                 first_setns_result, mount_switch);
         trace_log(report);
         snprintf(report, sizeof(report),
                  "first failed init default transition count=%u ssid=%u tsid=%u tclass=%u paired=%d",
