@@ -13274,6 +13274,44 @@ and 130,996,629-byte RAM payload are byte-identical to v44. Its private
 This is an offline handoff, not an attended v45 boot. A new approval and
 fresh nine-partition NV backup are required after the v44 stock A boot.
 
+###### Attended v45 SID lookup and namespace trace
+
+On 2026-12-04 the separately approved rescue staged five checked images
+on B and passed the full 64 MiB `vendor_boot_b` readback. Its guarded
+reader copied all nine NV partitions privately (3,392,151,552 bytes).
+The phone-side manifest and separate Mac SHA-256 pass verified all nine;
+the inventory recorded each partition read-only and unmounted. The reader
+acknowledged `DONE`, returned to Fastboot, and stock A was selected.
+Android remained off between the rescue and v45.
+
+The one v45 boot passed five-image staging and full `vendor_boot_b`
+readback. Its USB sender verified all 130,996,629 payload bytes. The
+latest retained `SYSTEM_LAST_KMSG` reports 95,586 intact trace records
+and five init execs. SID 29 had one consistent sidtab return with
+`user=1 role=1 type=341 len=0`, from TID 1, **not** from the first
+failed init child. SID 618 had two consistent returns with
+`user=1 role=1 type=1571 len=0`, also from TID 1. Under the read-only
+parse of the exact factory policy and the still-unverified D1 `struct
+context` layout, these map to `rootfs` and `servicemanager_exec`
+respectively. SID 618 cross-checks the numeric interpretation but does
+not establish what inode the child opened.
+
+The first failed child, TID 10998, called `setns` successfully once before
+its `/system/bin/servicemanager` exec returned `-13`. The return probe
+did not capture the namespace type, target, or child mount view. Its
+default transition used file SID 29, and the complete AVC pair again
+allowed read/open and denied `execute_no_trans`; no interpreter open
+occurred. Together with the parent-only SID 29 insertion, this supports
+testing a parent-versus-child mount-view difference next. It does not
+prove that `setns` caused the label difference or justify a policy allow.
+
+The retained log includes the 120-second warm return but starts after
+the early NV guard; the verified rescue backup and attended Fastboot
+return supply separate guard and recovery evidence. Stock A was selected
+and booted with the same slot, D1 fingerprint, VBMeta digest, and
+enforcing SELinux as preflight. Another powered trial needs new approval
+and a fresh backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
