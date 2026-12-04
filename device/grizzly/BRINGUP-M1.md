@@ -13340,6 +13340,40 @@ The NV guard, 120-second return, masked frame-start IRQ, and disabled
 DSI0 host and PHY TX reads remain. No reboot or flash was done for v46;
 its trial needs a new approval and fresh nine-partition NV backup.
 
+###### Attended v46 `setns` argument trace
+
+On 2026-12-04 the separately approved rescue staged five checked images
+on B and passed full 64 MiB `vendor_boot_b` readback. Its guarded reader
+copied all nine NV partitions privately (3,392,151,552 bytes). The
+phone-side manifest and independent Mac SHA-256 pass verified all nine;
+the inventory recorded every target read-only and unmounted. The reader
+acknowledged `DONE`, returned to Fastboot, and stock A was selected.
+Android remained off between the rescue and v46.
+
+The single v46 boot passed five-image staging and full `vendor_boot_b`
+readback. The USB sender verified all 130,996,629 payload bytes. The
+latest retained `SYSTEM_LAST_KMSG` has 95,606 intact records and five
+init execs. SID 29 again had one consistent sidtab return from TID 1;
+SID 618 had two consistent returns from TID 1. The first failed init
+child was TID 11009, whose `/system/bin/servicemanager` exec returned
+`-13`. Before its exec entry, it made one paired `setns` call with
+`fd=15`, `nstype=0x20000` (`CLONE_NEWNS`) and return 0. This verifies a
+successful mount-namespace `setns` request under the ARM64 syscall
+argument layout described above. It does not show whether FD 15 named a
+different mount namespace from the child's previous one.
+
+The child's default transition used file SID 29. The complete AVC pair
+again allowed read/open but denied `execute_no_trans`; no interpreter
+open occurred. The parent had queried `servicemanager_exec` (SID 618)
+shortly before this child, but the trace still does not identify the
+child's actual executable inode. Do not add a policy allow based on the
+parent query or the conditional SID 29 type mapping. The retained log
+includes the 120-second return but begins after the early NV guard;
+the verified backup and attended Fastboot return are separate evidence.
+Stock A booted with the same slot, D1 fingerprint, VBMeta digest, and
+enforcing SELinux as preflight. A further trial needs new approval and
+a fresh backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
