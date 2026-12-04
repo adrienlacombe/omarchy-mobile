@@ -12,8 +12,10 @@ IMAGE_SHA256 = "1b9514dd3e43a4a2d86f07787dc6334cea41d3918467316a62ab5e3596f4e4c3
 FIELDS = {
     "kprobe": {"offset": 56, "pre_handler": 64},
     "linux_binprm": {"file": 64},
-    "file": {"f_inode": 40},
-    "inode": {"i_sb": 40, "i_ino": 64},
+    "file": {"f_inode": 40, "f_path": 64},
+    "path": {"mnt": 0},
+    "mount": {"mnt": 32, "mnt_ns": 272, "mnt_id": 332},
+    "inode": {"i_sb": 40, "i_ino": 64, "i_size": 80},
     "super_block": {"s_dev": 16, "s_magic": 96},
     "task_struct": {"nsproxy": 2384},
     "nsproxy": {"mnt_ns": 24},

@@ -13517,6 +13517,39 @@ at exec time. The next passive diagnostic should capture that view
 while the child executes before changing mounts or policy. No phone
 operation was performed for this reconciliation.
 
+###### Offline v48 child mount-view diagnostic
+
+The v48 fixture keeps the corrected v47 passive exec trace and adds
+the failed child's executable size and mount ID/namespace at
+`security_bprm_creds_for_exec`. It also counts a plain
+`switch_task_namespaces` probe separately from the pointer-fetching
+namespace probe. This should distinguish the 120,680-byte vendor
+ramdisk `servicemanager` from the 137,144-byte EROFS copy and show
+whether the namespace helper runs during the successful `setns` call.
+It does not change mounts, policy, stock init, or the Composer payload.
+
+The exact D1 factory `Image` SHA-256
+`1b9514dd3e43a4a2d86f07787dc6334cea41d3918467316a62ab5e3596f4e4c3`
+passed the BTF offset check for `file.f_path`, `mount.mnt_ns`,
+`mount.mnt_id` and `inode.i_size`. The exact Image in QEMU accepted
+registration of the new file, mount and plain namespace probes. QEMU
+could not enable even the unchanged baseline exec probe, so this is a
+registration check, not a live trace. The collector's replay and loss
+checks passed in an AArch64 Debian container; ShellCheck passed. If a
+probe cannot arm on the phone, the fixture's guard refuses to start
+stock init and the timed return remains available.
+
+The private v48 package was built from the verified corrected v47
+image, with only `trace-collector` and `stock-composer-trace.sh`
+replaced in the added inventory CPIO. The 130,996,629-byte RAM
+Composer payload, other four images, NV guard, and 120-second return
+are retained. The new `init_boot.img` SHA-256 is
+`f5589ae0966dba2309bf96e65d58c67fb029a91ad762a2d0499e0c0d4795ed29`;
+its AVB signature, CPIO roundtrip, image manifest and size checks
+passed offline. No phone operation was performed for v48. A trial
+requires separate approval and a fresh verified nine-partition NV
+backup after the v47 return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

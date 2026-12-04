@@ -188,7 +188,7 @@ init-103 [000] d..1. 36.110: exit: result=-13
         setns = replay(binary, directory, "setns-correlated", setns_trace)
         assert setns.returncode == 0, setns.stderr
         assert "first failed init pre-exec setns calls=1 first_fd=6 first_nstype=0x20000 first_result=0 mount_switch=1" in setns.stdout
-        assert "first failed init namespace before=100 after=101 switch_count=1 available=1 changed=1" in setns.stdout
+        assert "first failed init namespace before=100 after=101 switch_count=1 switch_seen=0 available=1 changed=1" in setns.stdout
         unspecified_type = setns_trace.replace(
             'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=131072',
             'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=0')
@@ -198,14 +198,14 @@ init-103 [000] d..1. 36.110: exit: result=-13
         same_namespace = setns_trace.replace('ns_switch: before=100 after=101', 'ns_switch: before=100 after=100')
         same = replay(binary, directory, "setns-same-namespace", same_namespace)
         assert same.returncode == 0, same.stderr
-        assert "first failed init namespace before=100 after=100 switch_count=1 available=1 changed=0" in same.stdout
+        assert "first failed init namespace before=100 after=100 switch_count=1 switch_seen=0 available=1 changed=0" in same.stdout
         no_switch = setns_trace.replace(
             "# entries-in-buffer/entries-written: 21/21",
             "# entries-in-buffer/entries-written: 20/20").replace(
             'init-103 [000] d..1. 36.098: ns_switch: before=100 after=101\n', '')
         missing = replay(binary, directory, "setns-no-switch", no_switch)
         assert missing.returncode == 0, missing.stderr
-        assert "first failed init namespace before=0 after=0 switch_count=0 available=0 changed=0" in missing.stdout
+        assert "first failed init namespace before=0 after=0 switch_count=0 switch_seen=0 available=0 changed=0" in missing.stdout
         duplicate_switch = setns_trace.replace(
             "# entries-in-buffer/entries-written: 21/21",
             "# entries-in-buffer/entries-written: 22/22").replace(
@@ -214,26 +214,44 @@ init-103 [000] d..1. 36.110: exit: result=-13
             'init-103 [000] d..1. 36.099: setns_result: result=0\n')
         duplicate = replay(binary, directory, "setns-ambiguous-switch", duplicate_switch)
         assert duplicate.returncode == 0, duplicate.stderr
-        assert "first failed init namespace before=100 after=101 switch_count=2 available=0 changed=0" in duplicate.stdout
+        assert "first failed init namespace before=100 after=101 switch_count=2 switch_seen=0 available=0 changed=0" in duplicate.stdout
+        raw_switch_trace = setns_trace.replace(
+            "# entries-in-buffer/entries-written: 21/21",
+            "# entries-in-buffer/entries-written: 22/22").replace(
+            'init-103 [000] d..1. 36.098: ns_switch: before=100 after=101\n',
+            'init-103 [000] d..1. 36.098: ns_switch_seen: (switch_task_namespaces+0x0/0x80)\n'
+            'init-103 [000] d..1. 36.098: ns_switch: before=100 after=101\n')
+        raw_switch = replay(binary, directory, "setns-raw-switch", raw_switch_trace)
+        assert raw_switch.returncode == 0, raw_switch.stderr
+        assert "first failed init namespace before=100 after=101 switch_count=1 switch_seen=1 available=1 changed=1" in raw_switch.stdout
         file_trace = setns_trace.replace(
             "# entries-in-buffer/entries-written: 21/21",
-            "# entries-in-buffer/entries-written: 23/23").replace(
+            "# entries-in-buffer/entries-written: 24/24").replace(
             'init-103 [000] d.... 36.103: kernel_transition:',
-            'init-102 [000] d.... 36.102: creds_file: dev=0x4 ino=20 magic=0x1021994\n'
-            'init-103 [000] d.... 36.102: creds_file: dev=0x7 ino=341 magic=0xe0f5e1e2\n'
+            'init-102 [000] d.... 36.102: creds_file: dev=0x4 ino=20 magic=0x1021994 size=120680\n'
+            'init-103 [000] d.... 36.102: creds_file: dev=0x7 ino=341 magic=0xe0f5e1e2 size=137144\n'
+            'init-103 [000] d.... 36.102: creds_mount: id=16 ns=4026531840\n'
             'init-103 [000] d.... 36.103: kernel_transition:')
         file_sample = replay(binary, directory, "child-executable-identity", file_trace)
         assert file_sample.returncode == 0, file_sample.stderr
-        assert "first failed init executable identity samples=1 consistent=1 dev=0x7 ino=341 fs_magic=0xe0f5e1e2" in file_sample.stdout
+        assert "first failed init executable identity samples=1 consistent=1 dev=0x7 ino=341 fs_magic=0xe0f5e1e2 size=137144" in file_sample.stdout
+        assert "first failed init executable mount samples=1 available=1 id=16 namespace=4026531840" in file_sample.stdout
         file_conflict_trace = file_trace.replace(
-            "# entries-in-buffer/entries-written: 23/23",
-            "# entries-in-buffer/entries-written: 24/24").replace(
+            "# entries-in-buffer/entries-written: 24/24",
+            "# entries-in-buffer/entries-written: 25/25").replace(
             'init-103 [000] d.... 36.103: kernel_transition:',
-            'init-103 [000] d.... 36.102: creds_file: dev=0x8 ino=342 magic=0xe0f5e1e2\n'
+            'init-103 [000] d.... 36.102: creds_file: dev=0x8 ino=342 magic=0xe0f5e1e2 size=137145\n'
             'init-103 [000] d.... 36.103: kernel_transition:')
         file_conflict = replay(binary, directory, "child-executable-conflict", file_conflict_trace)
         assert file_conflict.returncode == 0, file_conflict.stderr
-        assert "first failed init executable identity samples=2 consistent=0 dev=0x0 ino=0 fs_magic=0x0" in file_conflict.stdout
+        assert "first failed init executable identity samples=2 consistent=0 dev=0x0 ino=0 fs_magic=0x0 size=0" in file_conflict.stdout
+        missing_mount_trace = file_trace.replace(
+            "# entries-in-buffer/entries-written: 24/24",
+            "# entries-in-buffer/entries-written: 23/23").replace(
+            'init-103 [000] d.... 36.102: creds_mount: id=16 ns=4026531840\n', '')
+        missing_mount = replay(binary, directory, "child-mount-unavailable", missing_mount_trace)
+        assert missing_mount.returncode == 0, missing_mount.stderr
+        assert "first failed init executable mount samples=0 available=0 id=0 namespace=0" in missing_mount.stdout
         late_setns_trace = setns_trace.replace(
             "# entries-in-buffer/entries-written: 21/21",
             "# entries-in-buffer/entries-written: 23/23").replace(
