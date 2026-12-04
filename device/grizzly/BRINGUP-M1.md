@@ -13196,9 +13196,47 @@ passed. The private v44 CPIO changes only the collector and trace-arm
 script from v43. The other four boot images and the RAM payload are
 byte-identical to v43. Its private `init_boot.img` SHA-256 is
 `16d76c51e20730359c8ffed1c08a661406a618df52216b005ce660026316e4c0`.
-v44 has not booted. A new attended trial requires separate approval and
-a fresh independently verified nine-partition NV backup after the v43
-stock A boot.
+This was the offline handoff state before the separately approved trial.
+
+###### Attended v44 SID table trace
+
+On 2026-12-04, a separately approved diagnostic rescue staged five checked
+images on slot B after live healthy-A preflight and full 64 MiB
+`vendor_boot_b` readback. Its guarded reader copied all nine NV partitions
+privately (3,392,151,552 bytes). The phone-side SHA-256 replies matched
+each image, a separate Mac checksum pass verified all nine, and the
+manifest recorded every target read-only and unmounted. The reader
+acknowledged `DONE` and returned to Fastboot with stock A selected.
+Android stayed off between the backup and v44.
+
+The single v44 boot passed the five-image staging and full
+`vendor_boot_b` readback checks. Its USB sender verified all
+130,996,629 payload bytes. The latest retained `SYSTEM_LAST_KMSG` reports
+95,582 intact trace records and five init execs. It captured one
+consistent SID 29 `sidtab_context_to_sid` result:
+`user=1 role=1 type=341 len=0`. A read-only parse of the exact D1
+factory `precompiled_sepolicy` (SHA-256
+`4e8b5b357ec380f708357da1a96d2554ae57f2187d992a6fefe95a854646770b`)
+maps those numeric IDs to `u:object_r:rootfs` before the MLS suffix.
+This mapping assumes the D1 kernel's `struct context` offsets match the
+6.12 source model and that the fixture loaded this exact compiled policy;
+neither condition was independently proved by this trace.
+
+The first failed init exec remains `/system/bin/servicemanager` with
+`-13`. Its executable opened, the default process transition from source
+SID 99 to file SID 29 completed, and the AVC pair allowed read/open but
+denied `execute_no_trans`. The two preceding PID 1 context-input queries
+targeted `logd_exec` and `servicemanager_exec`; their association with the
+child's actual inode is unproved. The numeric result makes a child-visible
+`rootfs` label a concrete hypothesis to check against the child's mount
+view and file inode, not a basis to grant `execute_no_trans`.
+
+The retained kernel log starts after the early NV guard but includes the
+120-second warm return. The backup verification and attended Fastboot
+return supply separate evidence for the guard and recovery. Stock A was
+selected, and Android booted with the same slot, D1 fingerprint, VBMeta
+digest, and enforcing SELinux as preflight. A further trial needs new
+approval and a fresh backup after this stock A boot.
 
 ###### Attended stock D1 BE trace
 
