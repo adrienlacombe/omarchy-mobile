@@ -13437,6 +13437,54 @@ The live child identity remains untested. No reboot or flash was done
 for v47; its trial needs a new approval and fresh nine-partition NV
 backup.
 
+###### Attended v47 child executable and namespace trace
+
+On 2026-12-04 the rescue saved all nine NV partitions read-only and
+unmounted (3,392,151,552 bytes). The phone-side hashes and independent
+Mac verification both passed. The corrected v47 image was then staged
+on B with five-image checks and a matching full 64 MiB `vendor_boot_b`
+readback. Android stayed off between the backup and this one fixture
+boot. The USB sender transferred and verified the complete
+130,996,629-byte RAM Composer payload. The earlier, invalid `$current`
+v47 image was never booted.
+
+The retained `SYSTEM_LAST_KMSG` contains 96,948 intact trace records
+and five init execs. The first failed child, TID 11207, tried
+`/system/bin/servicemanager` and received `-13`. Its paired
+`setns(15, CLONE_NEWNS)` returned 0 before exec. The new
+`switch_task_namespaces` probe produced no event in that child's open
+`setns` interval, so the trace reports `switch_count=0`,
+`available=0`, and **does not establish which mount namespace the child
+entered**. The first failed exec has one consistent `bprm->file`
+sample: kernel `s_dev=0x2`, inode 576, and `s_magic=0x01021994`
+(`TMPFS_MAGIC`). The late PID 1 view of the same pathname instead
+resolved to inode 341 on read-only EROFS with
+`u:object_r:servicemanager_exec:s0`; it was not a byte-for-byte
+same-time check of the child's path. Do not compare the raw kernel
+`s_dev` with userspace `stat.st_dev` without decoding their formats.
+
+The child's default transition used SID 29; the exact D1 policy parser
+conditionally maps its numeric type to `rootfs`. Its complete AVC pair
+allowed read/open and denied `execute_no_trans` (`-13`), with no
+interpreter open. PID 1 had previously queried
+`servicemanager_exec` (SID 618), but the trace does not prove that
+query selected the child's executable. The fixture's added CPIO and
+the retained factory init-ramdisk prefix contain no
+`system/bin/servicemanager` member. The RAM-root shell does not copy
+that binary into rootfs. These offline checks narrow the source of the
+tmpfs inode but do not prove the child's mount view or the reason the
+file was selected; a policy allow remains unjustified.
+
+The retained kernel log begins after the early NV guard markers. The
+fresh backup, checked staging, complete USB transfer, attended timed
+Fastboot return, and stock A postflight are separate evidence. Stock A
+booted with the same slot, exact D1 fingerprint, VBMeta digest, and
+enforcing SELinux as preflight. The [rescue](https://github.com/derekross/omamobile/pull/1002#issuecomment-7408485094)
+and [v47 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-7408485547)
+were reported on PR #1002 the same day. Another powered trial needs
+separate approval and a fresh nine-partition NV backup after this
+stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
