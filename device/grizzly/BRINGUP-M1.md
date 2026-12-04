@@ -13312,6 +13312,34 @@ and booted with the same slot, D1 fingerprint, VBMeta digest, and
 enforcing SELinux as preflight. Another powered trial needs new approval
 and a fresh backup after this stock A boot.
 
+###### Offline v46 `setns` argument trace
+
+v45 established that PID 1 inserted SID 29 and that the first failed
+child had one successful `setns` return before exec, but did not identify
+the namespace. v46 adds a read-only entry probe for
+`__arm64_sys_setns`, paired by TID with the existing return probe. It
+reads the `fd` and `nstype` syscall arguments from the first two ARM64
+`pt_regs` slots and reports them only for the failed child before its
+exec entry. A zero return with `nstype == CLONE_NEWNS` reports a mount
+namespace switch; a zero flag or any other value remains an observed
+argument without a namespace inference. The
+[ARM64 syscall wrapper](https://android.googlesource.com/kernel/common/+/f42039d10b0f1d0075568df1d64df31f5cc90e92/arch/arm64/include/asm/syscall_wrapper.h)
+and [register prefix](https://android.googlesource.com/kernel/common/+/9c39d5ab450f7181775957000f4aff33bfef9f7b/arch/arm64/include/asm/ptrace.h)
+are the source model; the exact D1 vendor `pt_regs` layout has not been
+independently checked. Probe registration remains guarded.
+
+The static AArch64 collector built with warnings as errors; replay passed
+same-TID pairing, unrelated-TID exclusion, post-exec-entry exclusion and
+the existing loss checks. Shell parsing, ShellCheck, five image hashes,
+AVB, CPIO/LZ4 and init-ramdisk round trips, and the saved healthy-A slot B
+size check passed. The private v46 CPIO changes only the collector and
+trace-arm script from v45; the other four images and RAM payload are
+byte-identical to v45. Its private `init_boot.img` SHA-256 is
+`a0d4aff95e78599827bb3d664f4a1695fccb5b011e9710c7308db01ca9c0a667`.
+The NV guard, 120-second return, masked frame-start IRQ, and disabled
+DSI0 host and PHY TX reads remain. No reboot or flash was done for v46;
+its trial needs a new approval and fresh nine-partition NV backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

@@ -176,23 +176,32 @@ init-103 [000] d..1. 36.110: exit: result=-13
 
         setns_trace = sidtab_correlated.replace(
             "# entries-in-buffer/entries-written: 15/15",
-            "# entries-in-buffer/entries-written: 17/17").replace(
+            "# entries-in-buffer/entries-written: 19/19").replace(
             'init-103 [000] d.... 36.100: enter:',
+            'init-102 [000] d..1. 36.098: setns_enter: fd=5 nstype=131072\n'
             'init-102 [000] d..1. 36.099: setns_result: result=0\n'
+            'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=131072\n'
             'init-103 [000] d..1. 36.099: setns_result: result=0\n'
             'init-103 [000] d.... 36.100: enter:')
         setns = replay(binary, directory, "setns-correlated", setns_trace)
         assert setns.returncode == 0, setns.stderr
-        assert "first failed init pre-exec setns returns=1 first_result=0" in setns.stdout
+        assert "first failed init pre-exec setns calls=1 first_fd=6 first_nstype=0x20000 first_result=0 mount_switch=1" in setns.stdout
+        unspecified_type = setns_trace.replace(
+            'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=131072',
+            'init-103 [000] d..1. 36.098: setns_enter: fd=6 nstype=0')
+        unspecified = replay(binary, directory, "setns-unspecified-type", unspecified_type)
+        assert unspecified.returncode == 0, unspecified.stderr
+        assert "first_nstype=0x0 first_result=0 mount_switch=0" in unspecified.stdout
         late_setns_trace = setns_trace.replace(
-            "# entries-in-buffer/entries-written: 17/17",
-            "# entries-in-buffer/entries-written: 18/18").replace(
+            "# entries-in-buffer/entries-written: 19/19",
+            "# entries-in-buffer/entries-written: 21/21").replace(
             'init-103 [000] d..1. 36.110: exit:',
+            'init-103 [000] d..1. 36.108: setns_enter: fd=7 nstype=0\n'
             'init-103 [000] d..1. 36.109: setns_result: result=-22\n'
             'init-103 [000] d..1. 36.110: exit:')
         late_setns = replay(binary, directory, "setns-after-enter", late_setns_trace)
         assert late_setns.returncode == 0, late_setns.stderr
-        assert "first failed init pre-exec setns returns=1 first_result=0" in late_setns.stdout
+        assert "first failed init pre-exec setns calls=1 first_fd=6 first_nstype=0x20000 first_result=0 mount_switch=1" in late_setns.stdout
 
         sidtab_conflict = sidtab_trace.replace(
             "# entries-in-buffer/entries-written: 14/14",
