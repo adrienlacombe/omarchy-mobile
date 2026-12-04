@@ -13471,9 +13471,10 @@ interpreter open. PID 1 had previously queried
 query selected the child's executable. The fixture's added CPIO and
 the retained factory init-ramdisk prefix contain no
 `system/bin/servicemanager` member. The RAM-root shell does not copy
-that binary into rootfs. These offline checks narrow the source of the
-tmpfs inode but do not prove the child's mount view or the reason the
-file was selected; a policy allow remains unjustified.
+that binary into rootfs. The vendor-ramdisk reconciliation below
+identifies a matching outer-root source. It still does not prove the
+child's mount view or why that source was selected; a policy allow
+remains unjustified.
 
 The retained kernel log begins after the early NV guard markers. The
 fresh backup, checked staging, complete USB transfer, attended timed
@@ -13484,6 +13485,37 @@ and [v47 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-74
 were reported on PR #1002 the same day. Another powered trial needs
 separate approval and a fresh nine-partition NV backup after this
 stock A boot.
+
+###### Offline v47 vendor-ramdisk inode reconciliation
+
+The retained v47 `vendor_boot.img` has SHA-256
+`43e5eb394fc4490c26e9c87f9dee7c7d4fde51920260b6340a588b51ae087f23`.
+Its first vendor ramdisk contains `system/bin/servicemanager`, an
+executable 120,680-byte file with SHA-256
+`5d081f13014847e2e44c063a033b062bd7f0d98f76d1a9b972289e79bf792bbc`.
+That member is absent from both the factory init-ramdisk prefix and
+the fixture's added CPIO. The RAM system EROFS has a different
+`/bin/servicemanager`: inode 341 and size 137,144 bytes. These are
+distinct file sources with the same pathname once different mounts
+are considered.
+
+The first vendor ramdisk's CPIO order predicts its unpacked rootfs
+inodes in this boot. Four previously observed outer-root files have
+the same difference of 207 between the live inode and their CPIO
+ordinal: `/linkerconfig/ld.config.txt` (266 versus 59),
+`/system/etc/ld.config.txt` (653 versus 446),
+`/system/lib64/libbase.so` (681 versus 474), and
+`/system/lib64/libcutils.so` (690 versus 483).
+`system/bin/servicemanager` is CPIO member 369, which predicts
+rootfs inode **576**. V47 measured exactly inode 576 with
+`TMPFS_MAGIC` for the failed child's `bprm->file`. This strongly
+identifies the child executable as the vendor-ramdisk rootfs copy,
+consistent with the conditional SID 29 `rootfs` mapping. The parent
+had queried `servicemanager_exec`, and the late PID 1 path resolved to
+the EROFS copy, but neither result measures the child's mount or root
+at exec time. The next passive diagnostic should capture that view
+while the child executes before changing mounts or policy. No phone
+operation was performed for this reconciliation.
 
 ###### Attended stock D1 BE trace
 
