@@ -153,6 +153,46 @@ init-103 [000] d..1. 36.110: exit: result=-13
         sidtab = replay(binary, directory, "sidtab-ids", sidtab_trace)
         assert sidtab.returncode == 0, sidtab.stderr
         assert "SID 29 sidtab count=1 user=1 role=2 type=327 len=0 consistent=1" in sidtab.stdout
+        assert "tid=45 single_tid=1 first_failed_tid_match=0" in sidtab.stdout
+
+        # A known parent-side file SID can cross-check the numeric policy
+        # layout, while the SID 29 TID shows whether the lookup was in the
+        # same child as the failing executable open.
+        sidtab_correlated = transition.replace(
+            "# entries-in-buffer/entries-written: 13/13",
+            "# entries-in-buffer/entries-written: 15/15").replace(
+            'init-103 [000] d.... 36.100: enter:',
+            'init-1 [000] d..1. 36.099: sidtab_context: '
+            'user=1 role=1 type=1571 len=0 sid=618 result=0\n'
+            'init-103 [000] d.... 36.100: enter:').replace(
+            'init-103 [000] d.... 36.103: kernel_transition:',
+            'init-103 [000] d..1. 36.102: sidtab_context: '
+            'user=1 role=1 type=341 len=0 sid=29 result=0\n'
+            'init-103 [000] d.... 36.103: kernel_transition:')
+        correlated = replay(binary, directory, "sidtab-correlated", sidtab_correlated)
+        assert correlated.returncode == 0, correlated.stderr
+        assert "SID 29 sidtab count=1 user=1 role=1 type=341 len=0 consistent=1 tid=103 single_tid=1 first_failed_tid_match=1" in correlated.stdout
+        assert "SID 618 sidtab count=1 user=1 role=1 type=1571 len=0 consistent=1 tid=1 single_tid=1 first_failed_tid_match=0" in correlated.stdout
+
+        setns_trace = sidtab_correlated.replace(
+            "# entries-in-buffer/entries-written: 15/15",
+            "# entries-in-buffer/entries-written: 17/17").replace(
+            'init-103 [000] d.... 36.100: enter:',
+            'init-102 [000] d..1. 36.099: setns_result: result=0\n'
+            'init-103 [000] d..1. 36.099: setns_result: result=0\n'
+            'init-103 [000] d.... 36.100: enter:')
+        setns = replay(binary, directory, "setns-correlated", setns_trace)
+        assert setns.returncode == 0, setns.stderr
+        assert "first failed init pre-exec setns returns=1 first_result=0" in setns.stdout
+        late_setns_trace = setns_trace.replace(
+            "# entries-in-buffer/entries-written: 17/17",
+            "# entries-in-buffer/entries-written: 18/18").replace(
+            'init-103 [000] d..1. 36.110: exit:',
+            'init-103 [000] d..1. 36.109: setns_result: result=-22\n'
+            'init-103 [000] d..1. 36.110: exit:')
+        late_setns = replay(binary, directory, "setns-after-enter", late_setns_trace)
+        assert late_setns.returncode == 0, late_setns.stderr
+        assert "first failed init pre-exec setns returns=1 first_result=0" in late_setns.stdout
 
         sidtab_conflict = sidtab_trace.replace(
             "# entries-in-buffer/entries-written: 14/14",
