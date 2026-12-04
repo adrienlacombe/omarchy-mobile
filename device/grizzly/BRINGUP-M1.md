@@ -13238,6 +13238,42 @@ selected, and Android booted with the same slot, D1 fingerprint, VBMeta
 digest, and enforcing SELinux as preflight. A further trial needs new
 approval and a fresh backup after this stock A boot.
 
+###### Offline v45 SID lookup and namespace correlation
+
+The v44 numeric `rootfs` mapping needs a thread-level check. In AOSP init,
+the [parent computes a service's executable context before forking](https://android.googlesource.com/platform/system/core/+/android16-release/init/service.cpp),
+while the [child enters its selected mount namespace before exec](https://android.googlesource.com/platform/system/core/+/android16-release/init/service_utils.cpp).
+That source is
+only a model for D1: the saved trace has not proved which child inode or
+mount view supplied SID 29. v45 keeps the v44 probes and records the TID
+of each successful `sidtab_context_to_sid` return for SID 29 and SID 618.
+It prints numeric IDs only for a consistent, nonempty sample; a single-TID
+flag and match against the first failed init exec make cross-thread results
+explicit. SID 618 is a proposed cross-check because v44's parent query
+reported it for `servicemanager_exec`; the exact factory policy maps its
+numeric type 1571 to that label under the same unverified D1 structure
+layout assumption. A zero or conflicting sample remains inconclusive.
+
+The fixture also traces `__arm64_sys_setns` returns from init threads and
+counts only same-TID returns before the failed child's exec entry. The
+return probe does not identify the namespace kind or prove which inode was
+opened. No `setns` event is evidence only that none was captured by this
+trace. The exact D1 Image contains the symbol once. The existing NV guard,
+120-second timed return, masked frame-start IRQ, and disabled DSI0 host and
+PHY TX reads remain in place. No SELinux allow rule was added.
+
+The static AArch64 collector built with warnings as errors. Synthetic
+replay passed the SID29 child-TID, SID618 parent-TID, pre-exec `setns`,
+unrelated-TID, and loss checks. Shell parsing, ShellCheck, five image
+hashes, AVB verification, CPIO/LZ4 and init-ramdisk round trips, and the
+saved healthy-A slot B size check passed. The private v45 CPIO changes
+only the collector and trace-arm script from v44; the other four images
+and 130,996,629-byte RAM payload are byte-identical to v44. Its private
+`init_boot.img` SHA-256 is
+`dd1fcd693b432a8780915208b29f4f23a06cb4e4384d93688df18cdae627d47b`.
+This is an offline handoff, not an attended v45 boot. A new approval and
+fresh nine-partition NV backup are required after the v44 stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

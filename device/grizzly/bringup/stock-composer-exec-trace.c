@@ -35,6 +35,7 @@
 #define MAX_TARGET_ATTEMPTS 64
 #define MAX_AVC_CALLS 16
 #define MAX_PARENT_QUERIES 4
+#define MAX_SETNS_EVENTS 64
 
 struct stage_result {
     unsigned int count;
@@ -51,6 +52,18 @@ struct transition_args {
     unsigned int ssid, tsid, tclass;
 };
 
+struct sidtab_sample {
+    unsigned int sid, count, user, role, type, len;
+    int tid;
+    bool conflict, tid_conflict;
+};
+
+struct setns_event {
+    int tid;
+    long result;
+    unsigned int record;
+};
+
 struct parent_query {
     struct transition_args args;
     char source[96], target[96];
@@ -58,6 +71,7 @@ struct parent_query {
 
 struct attempt {
     int tid;
+    unsigned int enter_record;
     char path[192];
     long result;
     bool returned;
@@ -223,9 +237,9 @@ static bool capture(FILE *trace)
     unsigned int parent_query_count = 0;
     unsigned int sid29_count = 0;
     bool sid29_conflict = false;
-    unsigned int sidtab29_count = 0, sidtab_user = 0, sidtab_role = 0;
-    unsigned int sidtab_type = 0, sidtab_len = 0;
-    bool sidtab_conflict = false;
+    struct sidtab_sample sidtab[] = { { .sid = 29 }, { .sid = 618 } };
+    struct setns_event setns_events[MAX_SETNS_EVENTS] = { 0 };
+    unsigned int setns_count = 0;
     char line[1024], report[320];
     unsigned int present = 0, written = 0, headers = 0, records = 0;
     int count = 0, failed = -1, target_count = 0, target_failed = -1;
@@ -245,7 +259,14 @@ static bool capture(FILE *trace)
         records++;
         if (!parse_record(line, &tid, event, &data))
             continue;
-        if (!strcmp(event, "sid_context")) {
+        if (!strcmp(event, "setns_result")) {
+            long result;
+            if (!parse_result(data, &result) || setns_count == MAX_SETNS_EVENTS)
+                goto fail;
+            setns_events[setns_count++] = (struct setns_event) {
+                .tid = tid, .result = result, .record = records
+            };
+        } else if (!strcmp(event, "sid_context")) {
             char context[96];
             unsigned int sid;
             long result;
@@ -265,19 +286,25 @@ static bool capture(FILE *trace)
                 !parse_uint_field(data, "role=", &role) ||
                 !parse_uint_field(data, "type=", &type) ||
                 !parse_uint_field(data, "len=", &len) ||
-                !parse_uint_field(data, "sid=", &sid) || sid != 29 ||
+                !parse_uint_field(data, "sid=", &sid) ||
+                (sid != 29 && sid != 618) ||
                 !parse_result(data, &result) || result)
                 goto fail;
-            if (!sidtab29_count) {
-                sidtab_user = user;
-                sidtab_role = role;
-                sidtab_type = type;
-                sidtab_len = len;
-            } else if (sidtab_user != user || sidtab_role != role ||
-                       sidtab_type != type || sidtab_len != len) {
-                sidtab_conflict = true;
+            struct sidtab_sample *sample = &sidtab[sid == 29 ? 0 : 1];
+            if (!sample->count) {
+                sample->user = user;
+                sample->role = role;
+                sample->type = type;
+                sample->len = len;
+                sample->tid = tid;
+            } else {
+                if (sample->user != user || sample->role != role ||
+                    sample->type != type || sample->len != len)
+                    sample->conflict = true;
+                if (sample->tid != tid)
+                    sample->tid_conflict = true;
             }
-            sidtab29_count++;
+            sample->count++;
         } else if (!strcmp(event, "parent_context")) {
             char context[96];
             if (tid != 1)
@@ -322,6 +349,7 @@ static bool capture(FILE *trace)
                 struct attempt *entry = &attempts[count];
                 strcpy(entry->path, path);
                 entry->tid = tid;
+                entry->enter_record = records;
                 memcpy(entry->parent_queries, parent_queries, sizeof(parent_queries));
                 entry->parent_query_count = parent_query_count;
                 count++;
@@ -509,16 +537,22 @@ static bool capture(FILE *trace)
     }
     if (ferror(trace) || headers != 1 || present != written || records != present)
         goto fail;
-    bool sidtab_valid = sidtab29_count && !sidtab_conflict && !sidtab_len &&
-                        sidtab_user && sidtab_role && sidtab_type;
     snprintf(report, sizeof(report), "trace intact records=%u init_execs=%d", records, count);
     trace_log(report);
-    snprintf(report, sizeof(report),
-             "SID 29 sidtab count=%u user=%u role=%u type=%u len=%u consistent=%d",
-             sidtab29_count, sidtab_valid ? sidtab_user : 0,
-             sidtab_valid ? sidtab_role : 0, sidtab_valid ? sidtab_type : 0,
-             sidtab29_count ? sidtab_len : 0, !sidtab_conflict);
-    trace_log(report);
+    for (unsigned int i = 0; i < sizeof(sidtab) / sizeof(sidtab[0]); i++) {
+        const struct sidtab_sample *sample = &sidtab[i];
+        bool valid = sample->count && !sample->conflict && !sample->len &&
+                     sample->user && sample->role && sample->type;
+        bool single_tid = sample->count && !sample->tid_conflict;
+        snprintf(report, sizeof(report),
+                 "SID %u sidtab count=%u user=%u role=%u type=%u len=%u consistent=%d tid=%d single_tid=%d first_failed_tid_match=%d",
+                 sample->sid, sample->count, valid ? sample->user : 0,
+                 valid ? sample->role : 0, valid ? sample->type : 0,
+                 sample->count ? sample->len : 0, !sample->conflict,
+                 single_tid ? sample->tid : 0, single_tid,
+                 failed >= 0 && single_tid && sample->tid == attempts[failed].tid);
+        trace_log(report);
+    }
     snprintf(report, sizeof(report),
              "SID 29 conversion count=%u context=%s consistent=%d",
              sid29_count,
@@ -531,6 +565,20 @@ static bool capture(FILE *trace)
         struct attempt *entry = &attempts[failed];
         snprintf(report, sizeof(report), "first failed init exec tid=%d path=%s ret=%ld",
                  entry->tid, entry->path, entry->result);
+        trace_log(report);
+        unsigned int matching_setns = 0;
+        long first_setns_result = 0;
+        for (unsigned int i = 0; i < setns_count; i++) {
+            if (setns_events[i].tid != entry->tid ||
+                setns_events[i].record >= entry->enter_record)
+                continue;
+            if (!matching_setns)
+                first_setns_result = setns_events[i].result;
+            matching_setns++;
+        }
+        snprintf(report, sizeof(report),
+                 "first failed init pre-exec setns returns=%u first_result=%ld (namespace kind not captured)",
+                 matching_setns, first_setns_result);
         trace_log(report);
         snprintf(report, sizeof(report),
                  "first failed init default transition count=%u ssid=%u tsid=%u tclass=%u paired=%d",
