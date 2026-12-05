@@ -13589,6 +13589,40 @@ and [v48 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-74
 were reported on PR #1002 the same day. A further powered trial needs
 separate approval and a new verified NV backup after this stock A boot.
 
+###### Offline v49 Composer mount-root correction
+
+The v48 child selected the vendor-ramdisk `servicemanager` inode after a
+successful `setns(CLONE_NEWNS)`. A plain `chroot` leaves that mount
+namespace's root on the outer ramdisk. An isolated privileged Linux test
+reproduced the failure: the child saw the inner file and its child mount
+before `setns`, then saw the outer file and lost the child mount. Moving
+the already verified RAM-root self-bind mount onto `/` before `chroot`
+kept the inner file and child mount visible after the same call. This is
+evidence for the proposed fix, not a D1 hardware result.
+
+The v49 runtime now moves the prepared mount onto `/` immediately before
+the restricted stock-init exec. The independent return process opens the
+outer inventory directory before the move and checks its bind marker
+through that dirfd after the deadline. The isolated test also confirmed
+that an already-running process retains access to its outer root after
+the move. The existing NV recheck, trace collector, USB payload check,
+120-second warm return and host-read restrictions remain in the image.
+Only `grizzly-composer/runtime` changed in the private CPIO; the other
+four boot images are byte-identical to v48. The AArch64 static runtime
+compiled with `-Wall -Wextra -Werror`, the CPIO round trip and AVB
+verification passed. v49 has **not** booted on the Pixel.
+
+| Step | Expect / pass | Stop and rollback |
+| --- | --- | --- |
+| Offline image and live Fastboot preflight, after separate approval | Five-image hashes, AVB and the full `vendor_boot_b` readback match the checked private v49 set; stock A recovery is available. | On any mismatch, leave stock A selected and do not boot B. |
+| Fresh read-only rescue backup | All nine NV partitions remain unmounted and read-only; phone-side and independent Mac hashes, sizes and inventory verify. Keep Android off afterward. | On any failure, return to stock A; do not boot v49. |
+| One attended v49 B boot | The USB payload verifies; trace shows the child selecting the RAM-root `servicemanager` inode after `setns`, with no outer-root exec denial. The independent 120-second return still reports its bind marker. | On missing payload, unexpected write, missed timer or missing trace, hold Volume Down for Fastboot, select A and investigate privately. |
+| Recovery | Fastboot reports stock A selected and stock D1 boots with its baseline fingerprint, VBMeta and enforcing SELinux. | Stop further trials if stock A does not return. |
+
+No v49 phone operation is authorized by this offline build. The next
+trial requires separate approval and a fresh verified nine-partition
+NV backup after the v48 return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
