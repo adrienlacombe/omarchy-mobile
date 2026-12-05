@@ -13623,6 +13623,33 @@ No v49 phone operation is authorized by this offline build. The next
 trial requires separate approval and a fresh verified nine-partition
 NV backup after the v48 return to stock A.
 
+###### Attended v49 Composer mount-root trial
+
+On 2026-12-05, the guarded rescue saved all nine NV partitions
+read-only and unmounted (3,392,151,552 bytes). Phone-side hashes and
+independent Mac SHA-256, inventory, size and permission checks passed.
+Android stayed off between the backup and the single v49 slot B boot.
+All five images passed the live Fastboot preflight, and the full 64 MiB
+`vendor_boot_b` readback matched. The USB sender transferred and
+verified all 130,996,629 bytes of the RAM Composer payload.
+
+The retained `SYSTEM_LAST_KMSG` begins with `[[TRUNCATED]]`, so it does
+not establish the entire early sequence. Its intact tail shows stock
+init start `logd` and `servicemanager` at about 37.85 s. Unlike v48,
+`servicemanager` entered `u:r:servicemanager:s0`, reached its Binder
+open, and reported `EACCES` on `/dev/binder`. The matching AVC denies
+`read` on a `tmpfs`-labeled `binder` **symlink**. This supports the
+mount-root correction's effect on service exec and identifies the next
+blocker; it does not establish a successful display modeset.
+
+The 120-second warm return logged `outer_binds_verified=1`. Fastboot
+returned, stock A was selected, and stock D1 completed boot with the
+same preflight fingerprint and VBMeta digest and enforcing SELinux.
+The [backup rescue](https://github.com/derekross/omamobile/pull/1002#issuecomment-7443440199)
+and [v49 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-7443441466)
+were reported on PR #1002 the same day. A further powered trial needs
+separate approval and a new verified NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
