@@ -13550,6 +13550,45 @@ passed offline. No phone operation was performed for v48. A trial
 requires separate approval and a fresh verified nine-partition NV
 backup after the v47 return to stock A.
 
+###### Attended v48 child mount-view trial
+
+On 2026-12-05, the guarded rescue saved all nine NV partitions
+read-only and unmounted (3,392,151,552 bytes). Phone-side hashes and
+independent Mac SHA-256, inventory, size and permission checks passed.
+Android stayed off between the backup and the single v48 slot B boot.
+All five images passed the live Fastboot preflight, and the full 64 MiB
+`vendor_boot_b` readback matched. The USB sender transferred and
+verified all 130,996,629 bytes of the RAM Composer payload.
+
+The retained `SYSTEM_LAST_KMSG` reports 98,282 intact trace records
+and five init execs. The first failing child, TID 11008, attempted
+`/system/bin/servicemanager` and received `-13`. Its successful
+`setns(15, CLONE_NEWNS)` preceded exec, but neither the plain
+`switch_task_namespaces` entry probe nor the pointer-fetching probe
+recorded an event in that interval. The before/after namespace IDs
+remain unavailable; the zero probe count does not prove that `setns`
+left the child in its prior namespace.
+
+The child's `bprm->file` is tmpfs `s_dev=0x2`, inode 576,
+**size 120,680 bytes**. Its mount sample reports mount ID 1 and
+namespace 4026531841. This agrees with the exact vendor ramdisk's
+`system/bin/servicemanager` member and rules out the 137,144-byte
+EROFS copy as the executable selected for this failure. The SELinux
+AVC again denied `execute_no_trans` before any interpreter open.
+PID 1's earlier `servicemanager_exec` query still does not identify
+the child's file. A mount-root change is a plausible explanation,
+including the mechanism proposed in [the contributor's offline
+analysis](https://github.com/derekross/omamobile/pull/1002#issuecomment-7433976303),
+but this trace does not establish which kernel path selected mount 1.
+
+The 120-second warm return fired with `outer_binds_verified=1`.
+Fastboot returned, stock A was selected, and stock D1 completed boot
+with the same preflight fingerprint and VBMeta digest and enforcing
+SELinux. The [backup rescue](https://github.com/derekross/omamobile/pull/1002#issuecomment-7442962361)
+and [v48 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-7442963921)
+were reported on PR #1002 the same day. A further powered trial needs
+separate approval and a new verified NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
