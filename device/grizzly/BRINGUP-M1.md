@@ -13752,8 +13752,24 @@ booted on the Pixel.**
 | One attended v51 B boot | USB payload verifies; the two DRM inode labels survive the bind and no `tmpfs` AVC for `card0` or `renderD128` appears. Record Composer startup and any modeset or fence evidence separately. The timed return still reports its marker. | On unexpected write, missing payload, timer, or device-label check, catch Fastboot, select A, and inspect the private log. |
 | Recovery | Fastboot reports stock A selected, then stock D1 boots with its baseline fingerprint, VBMeta, and enforcing SELinux. | Stop further trials if stock A does not return. |
 
-A v51 phone trial needs separate approval and a fresh verified
-nine-partition NV backup after the v50 return to stock A.
+###### Attended v51 labeled DRM device trial
+
+On 2026-12-05, the guarded rescue saved all nine NV partitions read-only
+and unmounted. Phone-side SHA-256 checks and an independent Mac pass
+verified every image and size. Android remained off between the rescue
+and the single v51 slot B boot. The five staged images passed the live
+preflight and full 64 MiB `vendor_boot_b` readback.
+
+The stock D1 UFS driver timed out while setting lane attribute `0x1560`
+to 2 (`-110`). The UIC trace captured the request and a late interrupt,
+but the NV inventory remained incomplete. No verified USB Composer
+endpoint appeared, so no payload transferred and the DRM inode-label
+bind was not exercised. This is an inconclusive label trial. The
+120-second timed return fired, Fastboot returned, and stock A booted
+with the expected D1 fingerprint, VBMeta digest, and enforcing SELinux.
+The backup and retained log remain private on the Mac. A repeat trial
+requires separate approval and a fresh verified NV backup after this
+stock A boot.
 
 ###### Attended stock D1 BE trace
 
