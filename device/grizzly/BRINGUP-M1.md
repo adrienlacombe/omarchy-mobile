@@ -13761,10 +13761,14 @@ and the single v51 slot B boot. The five staged images passed the live
 preflight and full 64 MiB `vendor_boot_b` readback.
 
 The stock D1 UFS driver timed out while setting lane attribute `0x1560`
-to 2 (`-110`). The UIC trace captured the request and a late interrupt,
-but the NV inventory remained incomplete. No verified USB Composer
-endpoint appeared, so no payload transferred and the DRM inode-label
-bind was not exercised. This is an inconclusive label trial. The
+to 2 (`-110`). The bounded UIC trace recorded dispatch and send at
+2.698683–2.698691 seconds, the `-110` wait result at 3.200027 seconds,
+and an interrupt with `IS=0x400`, `IE=0x470`, `cmd=0` at 3.574296 seconds.
+It retained all four selected rows with seven probes and no missed
+probe or loss. No reply row identified that later interrupt as the
+timed-out command. The NV inventory remained incomplete. No verified
+USB Composer endpoint appeared, so no payload transferred and the DRM
+inode-label bind was not exercised. This is an inconclusive label trial. The
 120-second timed return fired, Fastboot returned, and stock A booted
 with the expected D1 fingerprint, VBMeta digest, and enforcing SELinux.
 The backup and retained log remain private on the Mac. A repeat trial
