@@ -13650,6 +13650,38 @@ and [v49 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-74
 were reported on PR #1002 the same day. A further powered trial needs
 separate approval and a new verified NV backup after this stock A boot.
 
+###### Offline v50 Binder device view
+
+The v49 AVC identifies `/dev/binder` as a tmpfs symlink. The saved
+exact D1 SELinux policy instead assigns `binder_device`,
+`hwbinder_device` and `vndbinder_device` to the corresponding binderfs
+character inodes; `servicemanager` is in the domain set allowed to
+open `binder_device`. The v50 runtime keeps the same private binderfs
+instance and `BINDER_CTL_ADD` calls, but bind-mounts each verified
+character inode directly onto a new regular-file mountpoint in the
+private `/dev`. It checks that the result is a character device with
+the source device, inode and `rdev`. It creates no block device.
+
+A privileged Linux test confirmed that binding a character inode onto
+a regular-file mountpoint preserves its device and inode identity.
+That test does not establish D1's SELinux outcome; the next attended
+trace must check the actual Binder open and subsequent service state.
+The AArch64 static runtime compiled with `-Wall -Wextra -Werror`.
+Only `grizzly-composer/runtime` changed in the private v50 CPIO; the
+other four boot images and the RAM Composer payload are byte-identical
+to v49. The CPIO round trip, AVB verification and five image hashes
+passed offline. v50 has **not** booted on the Pixel.
+
+| Step | Expect / pass | Stop and rollback |
+| --- | --- | --- |
+| Separate approval and live preflight | Exact stock A baseline, five checked images, AVB and full `vendor_boot_b` readback match the private v50 set. | Leave stock A selected on any mismatch. |
+| Fresh guarded rescue | All nine NV partitions remain read-only and unmounted; phone-side and independent Mac verification pass. Keep Android off until the trial. | On any failure, return to stock A; do not boot v50. |
+| One attended v50 B boot | USB payload verifies; no `tmpfs` symlink AVC for `/dev/binder`; record whether `servicemanager` opens Binder and what service starts next. The 120-second return still reports its marker. | On unexpected write, missing payload, timer or Binder trace, hold Volume Down for Fastboot, select A and inspect the private log. |
+| Recovery | Fastboot reports stock A selected and stock D1 boots with its baseline fingerprint, VBMeta and enforcing SELinux. | Stop further trials if stock A does not return. |
+
+A v50 phone trial requires separate approval and a fresh verified
+nine-partition NV backup after the v49 return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

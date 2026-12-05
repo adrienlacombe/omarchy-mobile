@@ -328,27 +328,39 @@ static int add_binders(void)
 	static const char *const names[] = { "binder", "hwbinder", "vndbinder" };
 	int control = open(ROOT "/dev/binderfs/binder-control", O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
 	struct binderfs_device device;
-	struct stat st;
-	char path[sizeof(ROOT) + 48], target[48];
+	struct stat source_st, target_st;
+	char source[sizeof(ROOT) + 48], target[sizeof(ROOT) + 48];
 	unsigned int i;
 
 	if (control < 0)
 		return 1;
 	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-		snprintf(path, sizeof(path), ROOT "/dev/binderfs/%s", names[i]);
-		if (lstat(path, &st) < 0) {
+		int placeholder;
+
+		snprintf(source, sizeof(source), ROOT "/dev/binderfs/%s", names[i]);
+		if (lstat(source, &source_st) < 0) {
 			if (errno != ENOENT)
 				return 1;
 			memset(&device, 0, sizeof(device));
 			snprintf(device.name, sizeof(device.name), "%s", names[i]);
-			if (ioctl(control, BINDER_CTL_ADD, &device) < 0 || lstat(path, &st) < 0)
+			if (ioctl(control, BINDER_CTL_ADD, &device) < 0 ||
+			    lstat(source, &source_st) < 0)
 				return 1;
 		}
-		if (!S_ISCHR(st.st_mode) || chmod(path, 0666) < 0)
+		if (!S_ISCHR(source_st.st_mode) || chmod(source, 0666) < 0)
 			return 1;
-		snprintf(path, sizeof(path), ROOT "/dev/%s", names[i]);
-		snprintf(target, sizeof(target), "/dev/binderfs/%s", names[i]);
-		if (symlink(target, path) < 0)
+		/* Stock policy labels the binderfs inode, while a symlink in the
+		 * private tmpfs gets a tmpfs label and blocks service domains. */
+		snprintf(target, sizeof(target), ROOT "/dev/%s", names[i]);
+		placeholder = open(target, O_WRONLY | O_CREAT | O_EXCL |
+				   O_NOFOLLOW | O_CLOEXEC, 0600);
+		if (placeholder < 0 || close(placeholder) < 0 ||
+		    mount(source, target, NULL, MS_BIND, NULL) < 0 ||
+		    lstat(target, &target_st) < 0 ||
+		    !S_ISCHR(target_st.st_mode) ||
+		    target_st.st_dev != source_st.st_dev ||
+		    target_st.st_ino != source_st.st_ino ||
+		    target_st.st_rdev != source_st.st_rdev)
 			return 1;
 	}
 	return close(control) < 0;
