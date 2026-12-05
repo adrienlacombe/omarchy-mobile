@@ -13682,6 +13682,34 @@ passed offline. v50 has **not** booted on the Pixel.
 A v50 phone trial requires separate approval and a fresh verified
 nine-partition NV backup after the v49 return to stock A.
 
+###### Attended v50 Binder-view trial
+
+On 2026-12-05, the guarded rescue saved all nine NV partitions
+read-only and unmounted (3,392,151,552 bytes). Phone-side hashes and
+independent Mac SHA-256, inventory, size and permission checks passed.
+Android stayed off between the backup and the single v50 slot B boot.
+All five images passed the live Fastboot preflight, and the full 64 MiB
+`vendor_boot_b` readback matched. The USB sender transferred and
+verified all 130,996,629 bytes of the RAM Composer payload.
+
+The retained `SYSTEM_LAST_KMSG` begins with `[[TRUNCATED]]` at about
+47.7 s, so it does not directly show the first Binder opens or all
+service starts. Its intact tail shows `SurfaceFlinger`'s RenderEngine
+running as `u:r:surfaceflinger:s0`, then repeatedly denied `read write`
+on the `tmpfs`-labeled private `card0` and `renderD128` character
+nodes. Repeated Binder `cannot find target node` messages also remain;
+the caller needs identification. The v49 `/dev/binder` symlink denial
+is absent from the retained v50 tail, but its absence there is not
+proof of a complete Binder startup. No display modeset is established.
+
+The 120-second warm return logged `outer_binds_verified=1`. Fastboot
+returned, stock A was selected, and stock D1 completed boot with the
+same baseline fingerprint and VBMeta digest and enforcing SELinux.
+The [backup rescue](https://github.com/derekross/omamobile/pull/1002#issuecomment-7443743086)
+and [v50 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-7443744420)
+were reported on PR #1002 the same day. A further powered trial needs
+separate approval and a new verified NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
