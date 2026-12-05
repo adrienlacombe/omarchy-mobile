@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
@@ -18,6 +19,8 @@
 #define EXEC_MARKER "/grizzly-inventory/ram-composer-exec-trace"
 #define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
 #define BIND_MARKER "/grizzly-inventory/ram-composer-binds-verified"
+#define INVENTORY_DIR "/grizzly-inventory"
+#define BIND_MARKER_NAME "ram-composer-binds-verified"
 
 struct outer_label_pair {
 	const char *source;
@@ -267,7 +270,7 @@ static int timed_return(void)
 	struct timespec deadline = { .tv_sec = 90 };
 	struct stat marker_state;
 	struct timespec now;
-	int log, marker, wait_status;
+	int inventory, log, marker, wait_status;
 
 	if (lstat(EXEC_MARKER, &marker_state) == 0) {
 		if (!S_ISREG(marker_state.st_mode) || marker_state.st_uid != 0)
@@ -285,6 +288,11 @@ static int timed_return(void)
 		return 1;
 	}
 
+	/* Keep this dirfd on the outer root after PID 1 moves the RAM root
+	 * mount onto /. The return process must still see the bind marker. */
+	inventory = open(INVENTORY_DIR, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (inventory < 0)
+		return 1;
 	if (setsid() < 0 || signal(SIGTERM, SIG_IGN) == SIG_ERR ||
 	    clock_gettime(CLOCK_BOOTTIME, &now) < 0 || now.tv_sec >= deadline.tv_sec)
 		return 1;
@@ -302,9 +310,11 @@ static int timed_return(void)
 	if (wait_status)
 		return 1;
 
-	int binds = lstat(BIND_MARKER, &marker_state) == 0 &&
+	int binds = fstatat(inventory, BIND_MARKER_NAME, &marker_state,
+			    AT_SYMLINK_NOFOLLOW) == 0 &&
 		S_ISREG(marker_state.st_mode) && marker_state.st_uid == 0 &&
 		(marker_state.st_mode & 0777) == 0600;
+	close(inventory);
 	int length = snprintf(message, sizeof(message),
 			      "<6>grizzly-composer: timed warm return requested deadline_s=%ld outer_binds_verified=%d\n",
 			      deadline.tv_sec, binds);
@@ -363,9 +373,14 @@ static int boot_android(void)
 	log = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
 	/* The stock linker runs before init installs kernel logging. Preserve its
 	 * diagnostic on a failed load instead of losing it with the old console. */
+	/* Stock init later enters service mount namespaces. A plain chroot
+	 * leaves the namespace root on the outer vendor ramdisk; setns then
+	 * restores that outer root for service children. ROOT is already a
+	 * verified self-bind mount, so move it onto / before execing init. */
 	if (log >= 0 && dup2(log, STDERR_FILENO) == STDERR_FILENO &&
 	    fcntl(STDERR_FILENO, F_SETFD, 0) == 0 &&
-	    chroot(ROOT) == 0 && chdir("/") == 0)
+	    chdir(ROOT) == 0 && mount(".", "/", NULL, MS_MOVE, NULL) == 0 &&
+	    chroot(".") == 0 && chdir("/") == 0)
 		execve(argv[0], argv, env);
 	if (log >= 0)
 		(void)dprintf(log, "<3>grizzly-composer: restricted init exec failed errno=%d\n", errno);
