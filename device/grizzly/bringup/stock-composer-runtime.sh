@@ -401,6 +401,8 @@ stock_composer_outer_labels() (
     loopnode=$composer_home/loop-6
     block=/sys/class/block/loop6
     [ -f "$marker" ] && [ ! -L "$marker" ] &&
+        [ -f /grizzly-inventory/ram-composer-dri-labels ] &&
+        [ ! -L /grizzly-inventory/ram-composer-dri-labels ] &&
         [ -f /grizzly-inventory/ram-composer-outer-linker ] &&
         [ ! -L /grizzly-inventory/ram-composer-outer-linker ] &&
         [ -f "$composer_guard" ] && [ ! -L "$composer_guard" ] &&
@@ -415,15 +417,19 @@ stock_composer_outer_labels() (
         "$bb" losetup -r "$loopnode" "$image" &&
         [ "$("$bb" cat "$block/ro")" = 1 ] &&
         [ "$("$bb" cat "$block/loop/backing_file")" = "$image" ] &&
-        "$bb" mount -t erofs -o ro,nosuid,nodev "$loopnode" "$target" || return 1
+        "$bb" mount -t erofs -o ro,nosuid "$loopnode" "$target" || return 1
     # shellcheck disable=SC2016
     "$bb" awk -v target="$target" '$5 == target {
-        count++; if ($6 !~ /^ro(,|$)/ || $6 ~ /(^|,)noexec(,|$)/) bad++;
+        count++; if ($6 !~ /^ro(,|$)/ || $6 ~ /(^|,)(noexec|nodev)(,|$)/) bad++;
         for (i=7; i<=NF; i++) if ($i == "-") {
             if ($(i+1) == "erofs") erofs++;
             break;
         }
     } END { exit (count != 1 || bad || erofs != 1) }' /proc/self/mountinfo || return 1
+    [ -z "$("$bb" find "$target" -type b -print)" ] || return 1
+    char_nodes=$("$bb" find "$target" -type c -print | "$bb" sort) || return 1
+    expected_nodes=$(printf '%s\n' "$target/dri/card0" "$target/dri/renderD128")
+    [ "$char_nodes" = "$expected_nodes" ] || return 1
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
         "$target/system/etc/ld.config.txt:/system/etc/ld.config.txt:850e6c29e68eec2ca97850084052fe8b379f23406b96dec8187edef7dd595421" \
@@ -604,6 +610,10 @@ stock_composer_devices() (
         stock_composer_node dma_heap/system-uncached 0444 1000:1000 &&
         stock_composer_node dma_heap/system-secure 0444 1000:1000 no; }; then
         stock_inventory_log 'Composer private /dev refused step=device-nodes'
+        return 1
+    fi
+    if ! "$composer_runtime" dri-binds; then
+        stock_inventory_log 'Composer private /dev refused step=dri-label-binds'
         return 1
     fi
     block_nodes=$("$bb" find "$root/dev" -type b -print) || return 1

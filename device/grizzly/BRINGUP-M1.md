@@ -13710,6 +13710,51 @@ and [v50 trial](https://github.com/derekross/omamobile/pull/1002#issuecomment-74
 were reported on PR #1002 the same day. A further powered trial needs
 separate approval and a new verified NV backup after this stock A boot.
 
+###### Offline v51 labeled DRM device view
+
+The v50 retained tail shows `SurfaceFlinger` in `u:r:surfaceflinger:s0`
+denied `read write` on `card0` and `renderD128`, both labeled `tmpfs`.
+Earlier complete D1 traces show that stock init's
+`restorecon_recursive /dev` attempts to relabel these private nodes but
+gets `Permission denied`. The exact D1 vendor file contexts assign
+`graphics_device` to `/dev/dri/card0` and `gpu_device` to
+`/dev/dri/renderD128`; the stock policy permits `surfaceflinger` to
+access both types. The v50 tail does not prove a modeset.
+
+The v51 RAM payload repacks only `outer_labels.erofs` with two labeled
+character inodes at DRM major 226, minors 0 and 128. Its existing 32
+labeled files remain byte-identical. The outer-label mount is read-only
+and `nosuid`, and the fixture checks that it is not `nodev`, contains
+exactly those two character nodes and no block nodes. Once the live
+kernel registers the matching DRM devices, the runtime bind-mounts the
+labeled EROFS inodes over the private `/dev/dri` nodes. It checks each
+device number, inode identity and SELinux context before and after the
+bind. The private `/dev` still has no block node, and the NV guard,
+payload digest, absence of new host or PHY TX reads, and 120-second return are
+retained.
+
+The public exact-input packer reproduced the private payload byte for
+byte: 130,997,600 bytes, SHA-256
+`46c9b733f51acfd0a6f6e9d8ee4a64d3a38bde4ffd358a477ea1b0d106e07634`.
+A privileged local Linux mount test verified the two EROFS device numbers
+and labels, their identity after individual bind mounts, and no block
+nodes. The AArch64 static runtime compiled with `-Wall -Wextra -Werror`,
+the shell passed ShellCheck, and the CPIO round trip and AVB check
+passed. The new `init_boot.img` hash is
+`440cb928be6435835c4b4cee54778706de118dde64c33183477a04dc77eeedc6`;
+the other four slot B images are byte-identical to v50. **v51 has not
+booted on the Pixel.**
+
+| Step | Expect / pass | Stop and rollback |
+| --- | --- | --- |
+| Separate approval and live preflight | Exact stock A baseline, five checked images, AVB, and full `vendor_boot_b` readback match the private v51 set. | Leave stock A selected on any mismatch. |
+| Fresh guarded rescue | All nine NV partitions remain read-only and unmounted; phone-side and independent Mac verification pass. Keep Android off until the trial. | On any failure, return to stock A; do not boot v51. |
+| One attended v51 B boot | USB payload verifies; the two DRM inode labels survive the bind and no `tmpfs` AVC for `card0` or `renderD128` appears. Record Composer startup and any modeset or fence evidence separately. The timed return still reports its marker. | On unexpected write, missing payload, timer, or device-label check, catch Fastboot, select A, and inspect the private log. |
+| Recovery | Fastboot reports stock A selected, then stock D1 boots with its baseline fingerprint, VBMeta, and enforcing SELinux. | Stop further trials if stock A does not return. |
+
+A v51 phone trial needs separate approval and a fresh verified
+nine-partition NV backup after the v50 return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
