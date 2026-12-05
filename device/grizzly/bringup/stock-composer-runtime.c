@@ -9,6 +9,7 @@
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
+#include <sys/sysmacros.h>
 #include <sys/xattr.h>
 #include <time.h>
 #include <unistd.h>
@@ -366,6 +367,49 @@ static int add_binders(void)
 	return close(control) < 0;
 }
 
+static int bind_dri_nodes(void)
+{
+	static const struct {
+		const char *name;
+		const char *context;
+		unsigned int minor;
+	} nodes[] = {
+		{ "card0", "u:object_r:graphics_device:s0", 0 },
+		{ "renderD128", "u:object_r:gpu_device:s0", 128 },
+	};
+	struct stat marker, source_st, target_st;
+	char source[sizeof(ROOT) + 56], target[sizeof(ROOT) + 32];
+	size_t i;
+
+	if (lstat("/grizzly-inventory/ram-composer-dri-labels", &marker) < 0 ||
+	    !S_ISREG(marker.st_mode) || marker.st_uid != 0)
+		return 1;
+	for (i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
+		snprintf(source, sizeof(source), ROOT "/.outer-labels/dri/%s",
+			 nodes[i].name);
+		snprintf(target, sizeof(target), ROOT "/dev/dri/%s",
+			 nodes[i].name);
+		if (lstat(source, &source_st) < 0 ||
+		    lstat(target, &target_st) < 0 ||
+		    !S_ISCHR(source_st.st_mode) ||
+		    !S_ISCHR(target_st.st_mode) ||
+		    major(source_st.st_rdev) != 226 ||
+		    minor(source_st.st_rdev) != nodes[i].minor ||
+		    target_st.st_rdev != source_st.st_rdev ||
+		    source_st.st_dev == target_st.st_dev ||
+		    expected_context(source, nodes[i].context) ||
+		    mount(source, target, NULL, MS_BIND, NULL) < 0 ||
+		    lstat(target, &target_st) < 0 ||
+		    !S_ISCHR(target_st.st_mode) ||
+		    target_st.st_dev != source_st.st_dev ||
+		    target_st.st_ino != source_st.st_ino ||
+		    target_st.st_rdev != source_st.st_rdev ||
+		    expected_context(target, nodes[i].context))
+			return 1;
+	}
+	return 0;
+}
+
 static int boot_android(void)
 {
 	int log;
@@ -431,6 +475,8 @@ int main(int argc, char **argv)
 		return timed_return();
 	if (!strcmp(argv[1], "binder"))
 		return add_binders();
+	if (!strcmp(argv[1], "dri-binds"))
+		return bind_dri_nodes();
 	if (!strcmp(argv[1], "android"))
 		return boot_android();
 	if (!strcmp(argv[1], "subcontext-path"))
