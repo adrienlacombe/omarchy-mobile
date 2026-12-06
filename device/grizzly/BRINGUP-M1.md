@@ -13980,6 +13980,35 @@ been flashed or booted; it needs separate approval, a fresh verified
 nine-partition NV backup after the latest stock A boot, and live image
 and full vendor boot readback checks before one attended B trial.
 
+###### Attended v54: dual `pvr_sync` bind passes; SurfaceFlinger aborts
+
+On 2026-12-06, a separate approval covered one v54 boot after a fresh
+3,392,151,552-byte NV backup. The rescue and an independent Mac pass
+verified all nine images and their SHA-256 manifest; each source was
+read-only and unmounted. All five B images passed live slot checks, and
+the full 64 MiB `vendor_boot_b` readback matched. The Mac transferred
+and verified all 130,997,668 payload bytes.
+
+The NV guard passed. At 35.129968 seconds, the private `/dev` bind
+stage completed without block nodes, so the v53 `pvr_sync` device-number
+failure did not recur. Stock init began at 36.913089 seconds and started
+`servicemanager`, the graphics allocator, `vendor.hwcomposer-3`,
+`surfaceflinger`, and `bootanim`. The trace also records SELinux
+`getattr` denials for `/dev/pvr_sync` and `/dev/vndbinder` during init's
+`restorecon_recursive /dev`. Composer then repeatedly logged Binder
+`cannot find target node` errors. SurfaceFlinger received SIGABRT after
+0.559 seconds at 38.005675 seconds. The ramoops log does not establish
+the cause of that abort or show a modeset, frame-start, or CRTC fence;
+the previous boot's logcat was unavailable after return.
+
+The independent timer requested return at 120.005143 seconds with
+`outer_binds_verified=1`. Fastboot returned with A selected, and stock
+D1 completed boot with the original D1 fingerprint and VBMeta digest,
+SELinux enforcing, and `sys.boot_completed=1`. The private backup and
+captures remain on the Mac. The next offline investigation should
+identify the SurfaceFlinger abort and the Composer Binder target before
+another trial; the observed SELinux denials need separate assessment.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
