@@ -368,6 +368,20 @@ static int add_binders(void)
 	return close(control) < 0;
 }
 
+static void report_dri_device_numbers(const char *name, const struct stat *source,
+				      const struct stat *target)
+{
+	int log = open("/dev/kmsg", O_WRONLY | O_CLOEXEC);
+
+	if (log < 0)
+		return;
+	(void)dprintf(log,
+		"<3>grizzly-composer: dri-bind device mismatch node=%s source=%u:%u target=%u:%u\n",
+		name, major(source->st_rdev), minor(source->st_rdev),
+		major(target->st_rdev), minor(target->st_rdev));
+	(void)close(log);
+}
+
 static int bind_dri_nodes(void)
 {
 	static const struct {
@@ -384,16 +398,17 @@ static int bind_dri_nodes(void)
 	char source[sizeof(ROOT) + 56], target[sizeof(ROOT) + 32];
 	size_t i;
 	int pvr_labels;
+	int failure;
 
 	if (lstat("/grizzly-inventory/ram-composer-dri-labels", &marker) < 0 ||
 	    !S_ISREG(marker.st_mode) || marker.st_uid != 0)
-		return 1;
+		return 10;
 	pvr_labels = lstat(PVR_LABEL_MARKER, &marker) == 0;
 	if (pvr_labels) {
 		if (!S_ISREG(marker.st_mode) || marker.st_uid != 0)
-			return 1;
+			return 11;
 	} else if (errno != ENOENT) {
-		return 1;
+		return 11;
 	}
 	for (i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
 		if (i == 2 && !pvr_labels)
@@ -402,23 +417,41 @@ static int bind_dri_nodes(void)
 			 nodes[i].name);
 		snprintf(target, sizeof(target), ROOT "/dev/%s",
 			 nodes[i].name);
-		if (lstat(source, &source_st) < 0 ||
-		    lstat(target, &target_st) < 0 ||
-		    !S_ISCHR(source_st.st_mode) ||
-		    !S_ISCHR(target_st.st_mode) ||
-		    major(source_st.st_rdev) != nodes[i].major ||
-		    minor(source_st.st_rdev) != nodes[i].minor ||
-		    target_st.st_rdev != source_st.st_rdev ||
-		    source_st.st_dev == target_st.st_dev ||
-		    expected_context(source, nodes[i].context) ||
-		    mount(source, target, NULL, MS_BIND, NULL) < 0 ||
-		    lstat(target, &target_st) < 0 ||
-		    !S_ISCHR(target_st.st_mode) ||
-		    target_st.st_dev != source_st.st_dev ||
+		/* Distinct exit codes keep the same fail-closed checks while
+		 * identifying the node and predicate that stopped a trial.
+		 * 20/40/60 select card0/renderD128/pvr_sync; add 1..12 below. */
+		failure = 20 + 20 * (int)i;
+		if (lstat(source, &source_st) < 0)
+			return failure + 1;
+		if (lstat(target, &target_st) < 0)
+			return failure + 2;
+		if (!S_ISCHR(source_st.st_mode) || !S_ISCHR(target_st.st_mode))
+			return failure + 3;
+		if (major(source_st.st_rdev) != nodes[i].major ||
+		    minor(source_st.st_rdev) != nodes[i].minor) {
+			report_dri_device_numbers(nodes[i].name, &source_st, &target_st);
+			return failure + 4;
+		}
+		if (target_st.st_rdev != source_st.st_rdev) {
+			report_dri_device_numbers(nodes[i].name, &source_st, &target_st);
+			return failure + 5;
+		}
+		if (source_st.st_dev == target_st.st_dev)
+			return failure + 6;
+		if (expected_context(source, nodes[i].context))
+			return failure + 7;
+		if (mount(source, target, NULL, MS_BIND, NULL) < 0)
+			return failure + 8;
+		if (lstat(target, &target_st) < 0)
+			return failure + 9;
+		if (!S_ISCHR(target_st.st_mode))
+			return failure + 10;
+		if (target_st.st_dev != source_st.st_dev ||
 		    target_st.st_ino != source_st.st_ino ||
-		    target_st.st_rdev != source_st.st_rdev ||
-		    expected_context(target, nodes[i].context))
-			return 1;
+		    target_st.st_rdev != source_st.st_rdev)
+			return failure + 11;
+		if (expected_context(target, nodes[i].context))
+			return failure + 12;
 	}
 	return 0;
 }

@@ -13901,6 +13901,31 @@ The backup, full traces and USB observations remain private on the Mac.
 The next fixture should retain the fail-closed bind guard while reporting
 the failing node and check before another attended trial.
 
+###### Offline v53 private device bind diagnostic
+
+The v53 fixture retains the exact v52 payload and its `pvr_sync` label
+inode. Only the private runtime helper and its caller change. The helper
+keeps every `dri-binds` predicate and returns a distinct code for the
+failed node and check: bases 20, 40 and 60 select `card0`,
+`renderD128` and `pvr_sync`; offsets 1 through 12 cover source and
+target metadata, device numbers, SELinux label, the bind mount, and
+post-bind identity and label. A device-number mismatch also records the
+source and target major/minor values in ramoops. The caller records the
+code and still refuses startup. No UFS partition, DSI0 host, PHY TX or
+new display register is read, and the NV guard and 120-second return are
+unchanged.
+
+The static AArch64 helper compiled with warnings treated as errors.
+The private repack verified the v52 base hashes, preserved all other
+CPIO members and both guarded markers, changed only the two named
+members, round-tripped the new ramdisk, and verified the signed 8 MiB
+`init_boot.img` (SHA-256
+`ac837f324072b6ac557c6a96c1cbd23316df6d7b65d3950bfb4588c5024162d2`).
+The other four images are byte-identical to v52. The image manifest and
+saved D1 slot-capacity checks passed offline; current live acceptance
+and a fresh backup are required before any v53 boot. It has not been
+flashed or booted.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
