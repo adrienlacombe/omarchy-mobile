@@ -13923,8 +13923,30 @@ members, round-tripped the new ramdisk, and verified the signed 8 MiB
 `ac837f324072b6ac557c6a96c1cbd23316df6d7b65d3950bfb4588c5024162d2`).
 The other four images are byte-identical to v52. The image manifest and
 saved D1 slot-capacity checks passed offline; current live acceptance
-and a fresh backup are required before any v53 boot. It has not been
-flashed or booted.
+and a fresh backup were required before the attended v53 boot below.
+
+###### Attended v53: `pvr_sync` device number differs on B
+
+On 2026-12-06, a separate approval covered a fresh, independently
+verified nine-partition NV backup (3,392,151,552 bytes) and one v53
+boot. The five B images passed live checks and the full 64 MiB
+`vendor_boot_b` readback matched. The Mac transferred and verified the
+130,997,616-byte payload. At 33.495 seconds, the new guard reported
+`dri-label-binds code=65`: the `pvr_sync` EROFS source was `10:289`
+but the private target created from this B boot's kernel registration
+was `10:266`. The device-number diagnostic was split across two
+adjacent ramoops records; both numbers were captured. Code 65 is the
+target-versus-source device-number check for `pvr_sync`. This explains
+the v52 fail-closed stop. Stock init and Composer did not start, and
+the label fix and any modeset or fence remain untested.
+
+The independent timer requested return at 120.005816 seconds.
+Fastboot returned with A selected, and stock D1 completed boot with
+the original fingerprint and VBMeta digest and enforcing SELinux.
+Private backup, traces and USB observations remain on the Mac. A
+follow-up may carry separate read-only labeled sources for the two
+observed device numbers, select one only after matching the kernel's
+`pvr_sync` registration, and continue to refuse any other number.
 
 ###### Attended stock D1 BE trace
 
