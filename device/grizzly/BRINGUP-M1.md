@@ -13844,6 +13844,36 @@ separate approval, a new independently verified nine-partition NV backup
 after the latest stock A boot, live image preflight and full
 `vendor_boot_b` readback, followed by an attended return to stock A.
 
+###### Aborted v52 attempt: rescue `devinfo` scan order
+
+On 2026-12-06, approval covered a fresh NV backup rescue and one v52
+boot conditional on all nine backup partitions verifying. The exact
+stock A baseline, five rescue images, staging and full 64 MiB
+`vendor_boot_b` readback passed. The rescue's NV guard set and verified
+five parents and all nine targets read-only, with `devinfo` enumerated
+as `sdc1`. The restricted reader exited at 5.763096 seconds with
+`stage=snapshot-check-failed errno=0`, before accepting any backup
+request. Its saved source required `devinfo` on `sdd1`, as in the
+successful v51 retry. The Mac's first ACM connection consequently
+failed during serial drain; a same-boot reconnect found no reader.
+No NV backup was made and v52 was not booted. The rescue requested its
+180-second no-host return, Fastboot appeared, and exact stock A
+completed boot with the original fingerprint, VBMeta digest and
+enforcing SELinux. Private pstore and USB observations remain local.
+
+The reader now permits the uniquely labeled, 16-sector `devinfo` on
+either observed SCSI disk position, `sdc1` or `sdd1`. It still requires
+the exact UFS sysfs path, matching parent, unique device numbers,
+read-only and unmounted guard state, and the other eight targets on
+`sda`. A private rescue repack changes only the reader CPIO member;
+its signed `init_boot.img` has SHA-256
+`103243696bf3a5adb8232f82a99ddf057bfb10332e217804e76ba27299a51596`.
+The new reader is a static AArch64 musl build, while the previous
+reader was a static GNU/Linux build. AVB, CPIO roundtrip, five image
+hashes and saved D1 slot-capacity checks passed offline. This build
+has not run on the Pixel. A retry requires separate approval and a
+fresh, independently verified backup before the v52 fixture can boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
