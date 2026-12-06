@@ -53,17 +53,19 @@ static size_t entry_count;
 static const struct {
     const char *label;
     uint64_t sectors;
-    char parent;
+    const char *parents;
 } allowed[] = {
-    { "persist", 262144, 'a' },
-    { "nvdata", 409600, 'a' },
-    { "nvram", 188416, 'a' },
-    { "protect_f", 40960, 'a' },
-    { "protect_s", 40960, 'a' },
-    { "modemdp", 2048, 'a' },
-    { "modem_a", 2840576, 'a' },
-    { "modem_b", 2840576, 'a' },
-    { "devinfo", 16, 'd' },
+    { "persist", 262144, "a" },
+    { "nvdata", 409600, "a" },
+    { "nvram", 188416, "a" },
+    { "protect_f", 40960, "a" },
+    { "protect_s", 40960, "a" },
+    { "modemdp", 2048, "a" },
+    { "modem_a", 2840576, "a" },
+    { "modem_b", 2840576, "a" },
+    /* SCSI scan order put the same uniquely labeled devinfo on sdc1
+     * in one boot and sdd1 in another. Keep both positions bounded. */
+    { "devinfo", 16, "cd" },
 };
 
 #define TARGET_COUNT (sizeof(allowed) / sizeof(allowed[0]))
@@ -194,7 +196,7 @@ static bool snapshot_row(char *line)
             int index = target_index(word[1]);
 
             if (index < 0 || targets[index] || entry->sectors != allowed[index].sectors ||
-                entry->name[2] != allowed[index].parent)
+                !strchr(allowed[index].parents, entry->name[2]))
                 return false;
             entry->kind = TARGET;
             entry->label = allowed[index].label;
