@@ -22,6 +22,7 @@
 #define BIND_MARKER "/grizzly-inventory/ram-composer-binds-verified"
 #define INVENTORY_DIR "/grizzly-inventory"
 #define BIND_MARKER_NAME "ram-composer-binds-verified"
+#define PVR_LABEL_MARKER "/grizzly-inventory/ram-composer-pvr-labels"
 
 struct outer_label_pair {
 	const char *source;
@@ -372,28 +373,40 @@ static int bind_dri_nodes(void)
 	static const struct {
 		const char *name;
 		const char *context;
+		unsigned int major;
 		unsigned int minor;
 	} nodes[] = {
-		{ "card0", "u:object_r:graphics_device:s0", 0 },
-		{ "renderD128", "u:object_r:gpu_device:s0", 128 },
+		{ "dri/card0", "u:object_r:graphics_device:s0", 226, 0 },
+		{ "dri/renderD128", "u:object_r:gpu_device:s0", 226, 128 },
+		{ "pvr_sync", "u:object_r:gpu_device:s0", 10, 289 },
 	};
 	struct stat marker, source_st, target_st;
 	char source[sizeof(ROOT) + 56], target[sizeof(ROOT) + 32];
 	size_t i;
+	int pvr_labels;
 
 	if (lstat("/grizzly-inventory/ram-composer-dri-labels", &marker) < 0 ||
 	    !S_ISREG(marker.st_mode) || marker.st_uid != 0)
 		return 1;
+	pvr_labels = lstat(PVR_LABEL_MARKER, &marker) == 0;
+	if (pvr_labels) {
+		if (!S_ISREG(marker.st_mode) || marker.st_uid != 0)
+			return 1;
+	} else if (errno != ENOENT) {
+		return 1;
+	}
 	for (i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
-		snprintf(source, sizeof(source), ROOT "/.outer-labels/dri/%s",
+		if (i == 2 && !pvr_labels)
+			break;
+		snprintf(source, sizeof(source), ROOT "/.outer-labels/%s",
 			 nodes[i].name);
-		snprintf(target, sizeof(target), ROOT "/dev/dri/%s",
+		snprintf(target, sizeof(target), ROOT "/dev/%s",
 			 nodes[i].name);
 		if (lstat(source, &source_st) < 0 ||
 		    lstat(target, &target_st) < 0 ||
 		    !S_ISCHR(source_st.st_mode) ||
 		    !S_ISCHR(target_st.st_mode) ||
-		    major(source_st.st_rdev) != 226 ||
+		    major(source_st.st_rdev) != nodes[i].major ||
 		    minor(source_st.st_rdev) != nodes[i].minor ||
 		    target_st.st_rdev != source_st.st_rdev ||
 		    source_st.st_dev == target_st.st_dev ||

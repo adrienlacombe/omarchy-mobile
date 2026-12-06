@@ -393,6 +393,7 @@ stock_composer_outer_linker() (
 # vendor_init AVCs. The stock init's current /system view is untouched.
 stock_composer_outer_labels() (
     marker=/grizzly-inventory/ram-composer-outer-labels
+    pvr_marker=/grizzly-inventory/ram-composer-pvr-labels
     if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
         return 0
     fi
@@ -429,6 +430,10 @@ stock_composer_outer_labels() (
     [ -z "$("$bb" find "$target" -type b -print)" ] || return 1
     char_nodes=$("$bb" find "$target" -type c -print | "$bb" sort) || return 1
     expected_nodes=$(printf '%s\n' "$target/dri/card0" "$target/dri/renderD128")
+    if [ -e "$pvr_marker" ] || [ -L "$pvr_marker" ]; then
+        [ -f "$pvr_marker" ] && [ ! -L "$pvr_marker" ] || return 1
+        expected_nodes=$(printf '%s\n' "$target/dri/card0" "$target/dri/renderD128" "$target/pvr_sync")
+    fi
     [ "$char_nodes" = "$expected_nodes" ] || return 1
     for pair in \
         "$target/linkerconfig/ld.config.txt:/linkerconfig/ld.config.txt:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" \
@@ -575,6 +580,12 @@ stock_composer_node() (
 
 stock_composer_devices() (
     root=$composer_root
+    pvr_marker=/grizzly-inventory/ram-composer-pvr-labels
+    pvr_required=no
+    if [ -e "$pvr_marker" ] || [ -L "$pvr_marker" ]; then
+        [ -f "$pvr_marker" ] && [ ! -L "$pvr_marker" ] || return 1
+        pvr_required=yes
+    fi
     if ! { "$bb" mount -t tmpfs -o mode=0755,nosuid,noexec,size=16m tmpfs "$root/dev" &&
         "$bb" mount --bind /proc "$root/proc" &&
         "$bb" mount --bind /sys "$root/sys" &&
@@ -605,7 +616,7 @@ stock_composer_devices() (
     if ! { \
         stock_composer_node dri/card0 0666 0:1003 &&
         stock_composer_node dri/renderD128 0666 0:1003 &&
-        stock_composer_node pvr_sync 0666 1000:1003 no &&
+        stock_composer_node pvr_sync 0666 1000:1003 "$pvr_required" &&
         stock_composer_node dma_heap/system 0444 1000:1000 &&
         stock_composer_node dma_heap/system-uncached 0444 1000:1000 &&
         stock_composer_node dma_heap/system-secure 0444 1000:1000 no; }; then

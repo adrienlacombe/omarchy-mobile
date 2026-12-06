@@ -13810,6 +13810,40 @@ truncated DropBox `SYSTEM_LAST_KMSG`, USB observations and fresh NV
 backup remain private. Any further powered trial needs new approval
 and a fresh verified NV backup after this stock A boot.
 
+###### Offline v52 labeled `pvr_sync` fixture
+
+The v51 retry exposed a `tmpfs` denial on the private `/dev/pvr_sync`.
+Stock A presents that character device as `10:289`, mode `0666`, owned
+by `system:graphics`, with the `gpu_device` label. The exact D1 vendor
+file contexts also assign `gpu_device` to `/dev/pvr_sync`. The new
+`pack-stock-composer-pvr-label.py` pins the verified v51 payload and
+rebuilds its `outer_labels.erofs` with a third, read-only labeled
+character inode. It first reproduces the v51 EROFS byte for byte and
+verifies that all 32 existing regular files and the other four EROFS
+members remain unchanged. The resulting private payload is
+130,997,616 bytes, SHA-256
+`d9248bd58be45ac2ba6b40ee894d20021fc75f578626bdfe22358d7da955e911`.
+
+The v52 inventory adds `ram-composer-pvr-labels`. Only when this marker
+is present does the private-device preparation require the kernel's
+`pvr_sync` registration, require the extra EROFS character inode, and
+bind the labeled inode over the private tmpfs node. The runtime checks
+both source and target character-device numbers against `10:289`, the
+source `gpu_device` label, and the bound inode and label before stock
+Android starts. If the device number differs on B, the bind fails closed;
+the stock A observation does not establish that it is invariant. The
+fixture performs no new host or PHY TX read, display commit, or mount of
+a UFS partition. The 120-second return and NV guard remain in the v51
+base image.
+
+The offline v52 image set changed four init-boot CPIO members and added
+one guarded marker. The signed 8 MiB `init_boot.img` passed AVB and
+ramdisk roundtrip checks; the other four images are byte-identical to
+v51. No v52 image has been flashed or booted. A powered trial needs
+separate approval, a new independently verified nine-partition NV backup
+after the latest stock A boot, live image preflight and full
+`vendor_boot_b` readback, followed by an attended return to stock A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
