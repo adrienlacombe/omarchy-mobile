@@ -623,8 +623,11 @@ stock_composer_devices() (
         stock_inventory_log 'Composer private /dev refused step=device-nodes'
         return 1
     fi
-    if ! "$composer_runtime" dri-binds; then
-        stock_inventory_log 'Composer private /dev refused step=dri-label-binds'
+    if "$composer_runtime" dri-binds; then
+        :
+    else
+        guard_result=$?
+        stock_inventory_log "Composer private /dev refused step=dri-label-binds code=$guard_result"
         return 1
     fi
     block_nodes=$("$bb" find "$root/dev" -type b -print) || return 1
