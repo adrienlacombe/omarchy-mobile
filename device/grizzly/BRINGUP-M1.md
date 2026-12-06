@@ -13871,8 +13871,35 @@ its signed `init_boot.img` has SHA-256
 The new reader is a static AArch64 musl build, while the previous
 reader was a static GNU/Linux build. AVB, CPIO roundtrip, five image
 hashes and saved D1 slot-capacity checks passed offline. This build
-has not run on the Pixel. A retry requires separate approval and a
-fresh, independently verified backup before the v52 fixture can boot.
+subsequently ran on the Pixel in the attended retry below.
+
+###### Attended v52 retry: private device label bind guard
+
+On 2026-12-06, a separate approval covered the corrected rescue and one
+v52 boot. The rescue completed a fresh, phone-side and independently
+Mac-verified backup of all nine read-only, unmounted NV partitions
+(3,392,151,552 bytes). Stock Android stayed off between that backup and
+the fixture boot. The five v52 images passed the live slot checks, and
+the full 64 MiB `vendor_boot_b` readback matched. The Mac transferred
+and verified the 130,997,616-byte Composer payload. Ramoops and
+`SYSTEM_LAST_KMSG` agree that the fixture mounted the labeled EROFS
+parts read-only, kept the NV guard active, armed the 120-second return,
+and bound the outer linker and 30 factory libraries.
+
+At 35.108408 seconds the private-device preparation reported
+`step=dri-label-binds`, followed by `startup refused at step=private-dev`.
+The optional `dma_heap/system-secure` absence was reported just before
+this; the failure was at the subsequent guard. The combined
+`dri-binds` check does not identify which of `card0`, `renderD128`, or
+`pvr_sync` failed or which predicate rejected it. Stock init and
+Composer were not started, so this run does not test the proposed
+`pvr_sync` label fix or establish a modeset or fence result. The
+independent timer requested a warm return at 120.006072 seconds.
+Fastboot returned with A selected, and stock D1 then completed boot
+with the original fingerprint and VBMeta digest and enforcing SELinux.
+The backup, full traces and USB observations remain private on the Mac.
+The next fixture should retain the fail-closed bind guard while reporting
+the failing node and check before another attended trial.
 
 ###### Attended stock D1 BE trace
 
