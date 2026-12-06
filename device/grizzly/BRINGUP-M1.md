@@ -13775,6 +13775,41 @@ The backup and retained log remain private on the Mac. A repeat trial
 requires separate approval and a fresh verified NV backup after this
 stock A boot.
 
+###### Attended v51 retry: DRM labels and `pvr_sync`
+
+On 2026-12-06, a separate approval covered one retry of the unchanged
+v51 images after a new guarded rescue. The rescue copied all nine NV
+partitions from read-only, unmounted sources; phone-side and independent
+Mac SHA-256 and size checks passed. Stock Android stayed off until the
+retry. The five B images and full 64 MiB `vendor_boot_b` readback passed
+live checks, and the USB sender transferred and verified all 130,997,600
+payload bytes.
+
+The private `console-ramoops-0` covers the boot from kernel uptime zero
+through the 120-second return without a truncation marker. It shows the
+nine-target NV read-only guard completing twice, then the private
+`/dev` preparation and stock Android handoff. The runtime's
+`dri-binds` step fails closed before that handoff unless both nodes
+have the expected device numbers, inode identities and SELinux labels;
+handoff therefore establishes that the bind checks passed. Stock init
+still logged `Could not stat` for both `/dev/dri` nodes during its own
+relabel pass. `SurfaceFlinger` started, and this record contains no
+`card0` or `renderD128` AVC. It does not show successful userspace
+opens of either device or a display commit.
+
+At 38.015967 seconds `RenderEngine` received a `read write` AVC on
+`/dev/pvr_sync`, whose private node still had the `tmpfs` label. The
+exact D1 vendor file contexts assign `gpu_device` to that path.
+`SurfaceFlinger` received SIGABRT at 38.049535 seconds. The record
+establishes their order, but lacks a tombstone proving the denial
+caused the abort; crash-dump execution itself was denied. No modeset,
+CRTC fence or first scanout is demonstrated. The 120-second return
+fired, Fastboot returned, and exact stock A booted with its baseline
+fingerprint, VBMeta digest and enforcing SELinux. The complete pstore,
+truncated DropBox `SYSTEM_LAST_KMSG`, USB observations and fresh NV
+backup remain private. Any further powered trial needs new approval
+and a fresh verified NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
