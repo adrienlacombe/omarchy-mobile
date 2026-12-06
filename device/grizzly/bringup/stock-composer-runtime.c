@@ -23,6 +23,7 @@
 #define INVENTORY_DIR "/grizzly-inventory"
 #define BIND_MARKER_NAME "ram-composer-binds-verified"
 #define PVR_LABEL_MARKER "/grizzly-inventory/ram-composer-pvr-labels"
+#define PVR_DUAL_LABEL_MARKER "/grizzly-inventory/ram-composer-pvr-dual-labels"
 
 struct outer_label_pair {
 	const char *source;
@@ -397,7 +398,7 @@ static int bind_dri_nodes(void)
 	struct stat marker, source_st, target_st;
 	char source[sizeof(ROOT) + 56], target[sizeof(ROOT) + 32];
 	size_t i;
-	int pvr_labels;
+	int pvr_labels, pvr_dual_labels;
 	int failure;
 
 	if (lstat("/grizzly-inventory/ram-composer-dri-labels", &marker) < 0 ||
@@ -410,7 +411,17 @@ static int bind_dri_nodes(void)
 	} else if (errno != ENOENT) {
 		return 11;
 	}
+	pvr_dual_labels = lstat(PVR_DUAL_LABEL_MARKER, &marker) == 0;
+	if (pvr_dual_labels) {
+		if (!pvr_labels || !S_ISREG(marker.st_mode) || marker.st_uid != 0)
+			return 12;
+	} else if (errno != ENOENT) {
+		return 12;
+	}
 	for (i = 0; i < sizeof(nodes) / sizeof(nodes[0]); i++) {
+		unsigned int expected_minor = nodes[i].minor;
+		int target_checked = 0;
+
 		if (i == 2 && !pvr_labels)
 			break;
 		snprintf(source, sizeof(source), ROOT "/.outer-labels/%s",
@@ -421,14 +432,25 @@ static int bind_dri_nodes(void)
 		 * identifying the node and predicate that stopped a trial.
 		 * 20/40/60 select card0/renderD128/pvr_sync; add 1..12 below. */
 		failure = 20 + 20 * (int)i;
+		if (i == 2 && pvr_dual_labels) {
+			if (lstat(target, &target_st) < 0)
+				return failure + 2;
+			target_checked = 1;
+			if (major(target_st.st_rdev) == 10 &&
+			    minor(target_st.st_rdev) == 266) {
+				snprintf(source, sizeof(source), ROOT
+					 "/.outer-labels/pvr_sync-266");
+				expected_minor = 266;
+			}
+		}
 		if (lstat(source, &source_st) < 0)
 			return failure + 1;
-		if (lstat(target, &target_st) < 0)
+		if (!target_checked && lstat(target, &target_st) < 0)
 			return failure + 2;
 		if (!S_ISCHR(source_st.st_mode) || !S_ISCHR(target_st.st_mode))
 			return failure + 3;
 		if (major(source_st.st_rdev) != nodes[i].major ||
-		    minor(source_st.st_rdev) != nodes[i].minor) {
+		    minor(source_st.st_rdev) != expected_minor) {
 			report_dri_device_numbers(nodes[i].name, &source_st, &target_st);
 			return failure + 4;
 		}

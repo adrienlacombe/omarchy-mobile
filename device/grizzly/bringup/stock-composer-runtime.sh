@@ -394,6 +394,7 @@ stock_composer_outer_linker() (
 stock_composer_outer_labels() (
     marker=/grizzly-inventory/ram-composer-outer-labels
     pvr_marker=/grizzly-inventory/ram-composer-pvr-labels
+    dual_marker=/grizzly-inventory/ram-composer-pvr-dual-labels
     if [ ! -e "$marker" ] && [ ! -L "$marker" ]; then
         return 0
     fi
@@ -433,6 +434,11 @@ stock_composer_outer_labels() (
     if [ -e "$pvr_marker" ] || [ -L "$pvr_marker" ]; then
         [ -f "$pvr_marker" ] && [ ! -L "$pvr_marker" ] || return 1
         expected_nodes=$(printf '%s\n' "$target/dri/card0" "$target/dri/renderD128" "$target/pvr_sync")
+    fi
+    if [ -e "$dual_marker" ] || [ -L "$dual_marker" ]; then
+        [ -f "$dual_marker" ] && [ ! -L "$dual_marker" ] &&
+            [ -f "$pvr_marker" ] && [ ! -L "$pvr_marker" ] || return 1
+        expected_nodes=$(printf '%s\n' "$target/dri/card0" "$target/dri/renderD128" "$target/pvr_sync" "$target/pvr_sync-266")
     fi
     [ "$char_nodes" = "$expected_nodes" ] || return 1
     for pair in \

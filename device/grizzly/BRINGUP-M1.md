@@ -13948,6 +13948,38 @@ follow-up may carry separate read-only labeled sources for the two
 observed device numbers, select one only after matching the kernel's
 `pvr_sync` registration, and continue to refuse any other number.
 
+###### Offline v54 dual `pvr_sync` label fixture
+
+The v54 payload adds a second `gpu_device` character inode named
+`pvr_sync-266` with device number `10:266` to the read-only outer-label
+EROFS. It retains `pvr_sync` at `10:289` and all 32 existing regular
+files. The repacker reproduced the v52 EROFS byte for byte before the
+change, then checked both character-device numbers against the compact
+EROFS inode fields using the kernel's `new_decode_dev` layout. The
+other four EROFS members are unchanged. The new private payload is
+130,997,668 bytes, SHA-256
+`90777861a6399f8df6874ada2f167e37764b142e60b08f04a5ae86cae720e654`.
+
+The new guarded marker requires both `pvr_sync` sources in the exact
+read-only EROFS character-inode inventory. The runtime first reads the
+private target metadata created from the kernel's existing
+`pvr_sync` sysfs registration. It selects the `10:266` source only
+when that target is `10:266`; otherwise the existing `10:289` source
+must match. Any other device number still fails closed at code 65.
+The source label and bound inode, device number and label checks remain
+in place. There is no new UFS, DSI0 host, PHY TX or display MMIO read,
+and the NV guard and 120-second return are unchanged.
+
+The v54 helper compiled as a static AArch64 binary with warnings treated
+as errors. The repack changed four named CPIO members, added the one
+marker, round-tripped the ramdisk, and verified the signed 8 MiB
+`init_boot.img` (SHA-256
+`01cdcb0caaa1e0831a3c1df165ea1014a419abc788c2143cdd66fdfdb85d45d5`).
+The other four images are byte-identical to v53. This fixture has not
+been flashed or booted; it needs separate approval, a fresh verified
+nine-partition NV backup after the latest stock A boot, and live image
+and full vendor boot readback checks before one attended B trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
