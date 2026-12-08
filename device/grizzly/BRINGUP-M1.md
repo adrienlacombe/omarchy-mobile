@@ -14036,9 +14036,57 @@ repacker verified the signed 8 MiB `init_boot.img` (SHA-256
 `f1f259b14531bdb16de6f1032f294701a2a44c5c47090cfc106950a318215eda`),
 its ramdisk round trip and the two changed CPIO members. The other
 four images are byte-identical to v54, and the 130,997,668-byte
-Composer payload is unchanged. The fixture has not been booted. An
+Composer payload is unchanged. At this offline checkpoint, the fixture
+had not been booted. An
 attended trial needs separate approval, a fresh verified NV backup
 after the latest stock A boot, and live image readback checks.
+
+###### Attended v55 bounded logd and Binder diagnostic
+
+On 2026-12-08, the rescue saved all nine NV partitions (3,392,151,552
+bytes). Phone-side checks and independent Mac SHA-256 verification passed;
+all nine partitions were read-only and unmounted. The verified v55 images
+passed staging checks, including a full 64 MiB `vendor_boot_b` readback,
+and the unchanged 130,997,668-byte Composer payload transferred and
+verified. The fixture booted once on B. Stock init handed off to the
+restricted Android root at 37.777 s, and SurfaceFlinger received SIGABRT
+at 38.805 s after running for 0.548 s. Composer again reported Binder
+`cannot find target node`.
+
+At 50.006 s, the collector was in init context but could not open the
+pre-chroot SELinux enforcing path. It exited before the new logd and
+Composer Binder probes, so this trial produced no new evidence about the
+abort or Binder endpoint. The same path failure was present in the v54
+trace at 114.006 s. The independent timer requested return at 120.005 s
+with `outer_binds_verified=1`. Fastboot returned with stock A selected;
+stock D1 completed boot with the expected fingerprint and VBMeta digest,
+SELinux enforcing, and `sys.boot_completed=1`. The private backup and
+captures remain on the Mac.
+
+###### Offline v56 collector path correction
+
+The v55 trace shows the original `/grizzly-composer-root` SELinux path
+unavailable at 50 s; other source paths under that root returned
+`ENOENT`, while `/proc/1/root` resolved stock init's RAM system and its
+read-only EROFS files. The v56 collector first
+tries the original enforcing path and, only on `ENOENT`, opens
+`/proc/1/root/sys/fs/selinux/enforce`. It still requires init context,
+a real SELinux filesystem and an enforcing value before stopping or
+reading the trace. Its logd socket and Binder device identity checks
+also use PID 1's current root. If trace parsing fails after these
+guards, the bounded read-only logd and Binder probes still run and
+the collector reports the trace failure separately.
+
+The static AArch64 collector compiles with warnings as errors, and the
+Linux replay passes. The repacker verified the signed 8 MiB v56
+`init_boot.img` (SHA-256
+`67987a7716c2192bfc7ed8580f7562bc1acb781cd00023e1daa4c24564595354`),
+its ramdisk round trip and the one changed CPIO member. The other four
+images and 130,997,668-byte Composer payload are unchanged from v55.
+The fresh NV guard, all read-only and unmounted partition checks,
+50-second export and independent 120-second return are unchanged.
+This is an offline fixture only; a new attended boot needs a fresh
+verified NV backup and separate approval.
 
 ###### Attended stock D1 BE trace
 

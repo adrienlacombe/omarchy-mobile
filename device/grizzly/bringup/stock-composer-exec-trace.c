@@ -29,7 +29,9 @@
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define RAM_ROOT "/grizzly-composer-root"
-#define LOGD_READER RAM_ROOT "/dev/socket/logdr"
+#define PID1_ROOT "/proc/1/root"
+#define PID1_SELINUX_ENFORCE PID1_ROOT "/sys/fs/selinux/enforce"
+#define LOGD_READER PID1_ROOT "/dev/socket/logdr"
 #define HWC_COMMAND "/vendor/bin/hw/android.hardware.composer.drm-hwc3-service"
 #define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
 /* Only the v19-observed complete scan of two current-namespace FDs permits
@@ -265,8 +267,8 @@ static void collect_logd(void)
 static void inspect_composer_binder_fds(void)
 {
     struct stat binder, vendor_binder, target;
-    bool normal = lstat(RAM_ROOT "/dev/binder", &binder) == 0 && S_ISCHR(binder.st_mode);
-    bool vendor = lstat(RAM_ROOT "/dev/vndbinder", &vendor_binder) == 0 &&
+    bool normal = lstat(PID1_ROOT "/dev/binder", &binder) == 0 && S_ISCHR(binder.st_mode);
+    bool vendor = lstat(PID1_ROOT "/dev/vndbinder", &vendor_binder) == 0 &&
                   S_ISCHR(vendor_binder.st_mode);
     DIR *processes = opendir("/proc");
     if (!processes) {
@@ -1048,10 +1050,13 @@ fail:
     return false;
 }
 
-static bool export_trace(void)
+static bool export_trace(bool *intact)
 {
     char domain[64] = { 0 }, enforce;
+    char report[160];
     struct statfs mount_state;
+    bool pid1_root = false;
+    *intact = false;
     int fd = open("/proc/self/attr/current", O_RDONLY | O_CLOEXEC);
     if (fd < 0 || read(fd, domain, sizeof(domain) - 1) < 0) {
         if (fd >= 0) close(fd);
@@ -1063,11 +1068,17 @@ static bool export_trace(void)
         trace_log("collector did not enter init context");
         return false;
     }
-    /* The collector keeps the pre-chroot root. Stock init's selinuxfs lives
-     * under the private RAM root in that view of the mount namespace. */
+    /* Stock init can move its RAM root after this collector forks. The saved
+     * pre-chroot path then disappears, but PID 1's current root stays visible
+     * through procfs. Both paths must point to enforcing selinuxfs. */
     fd = open(SELINUX_ENFORCE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0 && errno == ENOENT) {
+        fd = open(PID1_SELINUX_ENFORCE, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        pid1_root = fd >= 0;
+    }
     if (fd < 0) {
-        trace_log("private SELinux enforcing path unavailable");
+        snprintf(report, sizeof(report), "private SELinux enforcing path unavailable errno=%d", errno);
+        trace_log(report);
         return false;
     }
     if (fstatfs(fd, &mount_state) < 0 || mount_state.f_type != SELINUX_MAGIC ||
@@ -1077,6 +1088,8 @@ static bool export_trace(void)
         return false;
     }
     close(fd);
+    if (pid1_root)
+        trace_log("SELinux enforcing verified via PID1 root");
     fd = open(INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
     if (fd < 0 || write(fd, "0\n", 2) != 2) {
         if (fd >= 0) close(fd);
@@ -1085,13 +1098,13 @@ static bool export_trace(void)
     }
     close(fd);
     FILE *trace = fopen(INSTANCE "/trace", "r");
-    bool intact = trace && capture(trace);
+    *intact = trace && capture(trace);
     if (trace)
         fclose(trace);
-    if (!intact) {
+    if (!*intact)
         trace_log("trace capture lost events or could not parse init exec");
-        return false;
-    }
+    /* The bounded read-only probes still report useful evidence when trace
+     * events are missing, provided the context and enforcing guards passed. */
     return true;
 }
 
@@ -1415,13 +1428,14 @@ int main(int argc, char **argv)
             major(st.st_rdev) != 1 || minor(st.st_rdev) != 11)
             return EXIT_FAILURE;
         log_fd = (int)fd;
-        bool intact = export_trace();
-        if (intact) {
+        bool intact;
+        bool guarded = export_trace(&intact);
+        if (guarded) {
             inspect_composer_binder_fds();
             collect_logd();
         }
         inspect_default_ns();
-        return intact ? EXIT_SUCCESS : EXIT_FAILURE;
+        return guarded && intact ? EXIT_SUCCESS : EXIT_FAILURE;
     }
     if (argc != 2 || strcmp(argv[1], "start") ||
         lstat(COLLECTOR, &st) < 0 || !S_ISREG(st.st_mode) || st.st_uid != 0 ||
