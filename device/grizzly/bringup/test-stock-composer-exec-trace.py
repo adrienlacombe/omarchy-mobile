@@ -61,6 +61,35 @@ def main():
             subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-DTRACE_REPLAY", SOURCE, "-o", binary], check=True)
 
+        # A separate fatal buffer remains readable even when the exec trace
+        # overflows. Do not copy other processes or priorities into kmsg.
+        fatal_trace = directory / "fatal-trace"
+        fatal_trace.write_text(
+            '# tracer: nop\n# entries-in-buffer/entries-written: 3/3\n'
+            'surfaceflinger-11021 [000] d.... 39.100: fatal_log: '
+            '(0x9c60) comm="surfaceflinger" prio=7 msg="Display initialization failed"\n'
+            'RenderEngine-11017 [000] d.... 39.100: fatal_log: '
+            '(0x9c60) comm="RenderEngine" prio=7 msg="Render setup failed"\n'
+            'other-11022 [000] d.... 39.101: fatal_log: '
+            '(0x9c60) comm="other" prio=7 msg="private unrelated text"\n'
+        )
+        fatal = subprocess.run([binary, "fatal-replay", fatal_trace],
+                               capture_output=True, text=True)
+        assert fatal.returncode == 0, fatal.stderr
+        assert "Display initialization failed" in fatal.stdout
+        assert "Render setup failed" in fatal.stdout
+        assert "private unrelated text" not in fatal.stdout
+        assert "hits=2 reported=2 complete=0" in fatal.stdout
+        fatal_trace.write_text(fatal_trace.read_text().split("other-11022")[0].replace("3/3", "2/2"))
+        valid = subprocess.run([binary, "fatal-replay", fatal_trace],
+                               capture_output=True, text=True)
+        assert "hits=2 reported=2 complete=1" in valid.stdout
+        fatal_trace.write_text(fatal_trace.read_text().replace("2/2", "1/2"))
+        incomplete = subprocess.run([binary, "fatal-replay", fatal_trace],
+                                    capture_output=True, text=True)
+        assert incomplete.returncode == 0
+        assert "complete=0" in incomplete.stdout
+
         # A logdr seqpacket has a fixed logger_entry header followed by
         # priority, tag and text. Malformed lengths and tags must not enter
         # the private diagnostic log.
