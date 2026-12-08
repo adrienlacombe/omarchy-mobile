@@ -14167,6 +14167,40 @@ unchanged. This is an offline fixture only. An attended B boot needs
 separate approval, a fresh verified NV backup after the latest stock A
 boot, and live image readback checks.
 
+###### Attended v57 Composer fatal-message trial
+
+On 2026-12-08, the separately approved rescue saved a fresh
+3,392,151,552-byte copy of all nine NV partitions. The phone verified
+each source read-only and unmounted and checked its digest; an
+independent Mac SHA-256 pass matched all nine private images. Stock A
+remained off between that backup and the single v57 slot B boot. The
+five images passed live staging checks and a full 64 MiB
+`vendor_boot_b` readback. The 130,997,668-byte Composer payload
+transferred and verified.
+
+The saved `SYSTEM_LAST_KMSG` entry is truncated at its beginning, but
+the separate fatal buffer is intact. SurfaceFlinger started at
+38.304 s and received SIGABRT at 38.876 s after 0.57 s. At the
+50.006-second export, the collector verified enforcing SELinux through
+PID 1's root and reported one complete fatal uprobe event:
+`RenderEngine` logged `EGLContext creation failed`
+(`hits=1 reported=1 complete=1`). This identifies the immediate
+user-space failure; the trace does not include the EGL error code or
+establish why context creation failed. The crash-dump SELinux denials
+follow the failure and do not establish its cause. The old exec trace
+again reported loss or a parse failure, and the denied logdr and FD
+checks remain inconclusive.
+
+The 120-second timer requested a warm return. Fastboot came back, A
+was selected, and stock D1 completed boot with the same factory
+fingerprint and VBMeta digest, enforcing SELinux, and
+`sys.boot_completed=1`. The private backup and full trace remain off
+repo. The [same-day PR trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7515005536)
+records the result. The next offline check is the exact RenderEngine
+EGL context path and a bounded way to obtain its error code. Another
+slot B trial requires fresh approval and a fresh NV backup after this
+stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
