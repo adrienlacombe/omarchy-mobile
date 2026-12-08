@@ -14119,6 +14119,54 @@ for the fatal user-space log or a passive capture at the existing
 allowed service boundary. Do not treat the blocked FD counts as evidence
 that Composer lacked a Binder node.
 
+###### Offline v57 SurfaceFlinger fatal-message uprobe
+
+The exact D1 `system/lib64/liblog.so` used by the RAM fixture has SHA-256
+`2cda1f4202431f27f7b331ee5505a565263c8e24a093018dd13b5c2ab95bffcd`.
+Its `__android_log_write_log_message` starts at ELF file offset `0x9c60`:
+the D1 instructions read priority at argument offset `+12`, compare it
+with fatal priority 7, and read the message pointer at `+40`. The exact
+SurfaceFlinger and `libbase.so` import that function; D1 `libbase.so`'s
+fatal destructor calls it before its aborter. The exact stock kernel
+configuration has `CONFIG_UPROBE_EVENTS=y`. Stock init chroots into the
+inner RAM system EROFS before launching services; its `liblog.so` is a
+different inode from the outer bind copy used during early init. The
+probe therefore targets the inner EROFS inode. Linux's uprobe interface
+takes an ELF file offset and permits a user-space string fetch; the
+tracefs event filter selects priority 7 and task names
+`surfaceflinger` or `RenderEngine` before recording. The v56 crash
+window includes a `RenderEngine` task in the SurfaceFlinger domain.
+
+The v57 probe uses a separate 256 KiB non-overwriting trace instance.
+At the existing 50-second export, the init-domain collector first
+verifies enforcing SELinux, then stops and reads that buffer separately
+from the noisy exec trace. It emits at most four sanitized 200-character
+fatal messages with the task name to the private kernel log and reports hit count and
+completeness. A zero-hit result is inconclusive: a direct `abort()`,
+another task name, an unavailable user string, or probe rejection
+could all bypass this capture. Probe registration or filter failure
+stops the fixture before the Android handoff. The known-denied logdr
+and Composer FD checks remain bounded and their zero counts remain
+inconclusive.
+
+The v56 collector rebuilt byte-identically with the pinned Zig musl
+flags before compiling v57. Linux replay covers the fatal filter,
+unrelated-message rejection, and incomplete-buffer reporting; the
+static AArch64 collector compiles with warnings as errors, and the
+trace helper passes ShellCheck. The private v57 repack changes only
+`grizzly-inventory/stock-composer-trace.sh` and
+`grizzly-composer/trace-collector` in the inventory CPIO. CPIO and LZ4
+round trips, signed `init_boot` ramdisk readback, SHA256_RSA4096 AVB
+verification, all five image hashes, and the saved healthy-A slot and
+capacity check passed. The new signed 8 MiB `init_boot.img` has SHA-256
+`f0ba84ea3a0f4979f0ad1addff029fb78e3c97f01fc3b24b28d4fe2dbd94b375`;
+the other four images and Composer payload are byte-identical to v56.
+The nine-partition NV guard, read-only and unmounted checks, 120-second
+return, frame-start IRQ mask, and DSI0 host and PHY TX read holds are
+unchanged. This is an offline fixture only. An attended B boot needs
+separate approval, a fresh verified NV backup after the latest stock A
+boot, and live image readback checks.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

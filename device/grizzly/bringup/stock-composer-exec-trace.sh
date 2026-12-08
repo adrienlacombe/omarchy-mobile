@@ -5,6 +5,16 @@
 # shellcheck disable=SC2016,SC2154
 
 stock_composer_trace_cleanup() {
+    if [ -d "$composer_fatal_instance" ]; then
+        printf '0\n' > "$composer_fatal_instance/tracing_on" || :
+        if [ -f "$composer_fatal_instance/events/grizzly_fatal/fatal_log/enable" ]; then
+            printf '0\n' > "$composer_fatal_instance/events/grizzly_fatal/fatal_log/enable" || :
+        fi
+        "$bb" rmdir "$composer_fatal_instance" || :
+    fi
+    if [ -f "$composer_tracefs/uprobe_events" ]; then
+        printf '%s\n' '-:grizzly_fatal/fatal_log' >> "$composer_tracefs/uprobe_events" || :
+    fi
     if [ -d "$composer_instance" ]; then
         printf '0\n' > "$composer_instance/tracing_on" || :
         "$bb" rmdir "$composer_instance" || :
@@ -18,6 +28,8 @@ stock_composer_trace_cleanup() {
 stock_composer_trace_arm() {
     composer_tracefs=/grizzly-composer/tracefs
     composer_instance=$composer_tracefs/instances/grizzly_composer
+    composer_fatal_instance=$composer_tracefs/instances/grizzly_composer_fatal
+    composer_fatal_lib=/grizzly-composer-root/system/lib64/liblog.so
     [ "$("$bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] ||
         return 1
     "$bb" awk '$3 == "do_execveat_common" { exec++ }
@@ -42,11 +54,28 @@ stock_composer_trace_arm() {
                             nnp != 1 || avc != 1 || check != 1 || file_creds != 1) }' /proc/kallsyms || return 1
     "$bb" mkdir -m 0700 "$composer_tracefs" &&
         "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
-    if [ -e "$composer_instance" ] || [ -e "$composer_tracefs/events/grizzly_exec" ]; then
+    if [ -e "$composer_instance" ] || [ -e "$composer_fatal_instance" ] ||
+       [ -e "$composer_tracefs/events/grizzly_exec" ] ||
+       [ -e "$composer_tracefs/events/grizzly_fatal" ]; then
         "$bb" umount "$composer_tracefs"
         return 1
     fi
-    if ! { "$bb" mkdir "$composer_instance" &&
+    # Stock init chroots into this inner EROFS before starting services. The
+    # outer-labels copy is a distinct inode for the pre-chroot exec path.
+    # D1's exact ELF maps file offset 0x9c60 at virtual 0x9c60.
+    # Filter inside tracefs before any message enters the private ring buffer.
+    if ! { [ -f "$composer_fatal_lib" ] && [ ! -L "$composer_fatal_lib" ] &&
+           [ "$("$bb" sha256sum < "$composer_fatal_lib")" = '2cda1f4202431f27f7b331ee5505a565263c8e24a093018dd13b5c2ab95bffcd  -' ] &&
+           "$bb" mkdir "$composer_fatal_instance" &&
+           printf '0\n' > "$composer_fatal_instance/tracing_on" &&
+           printf 'mono\n' > "$composer_fatal_instance/trace_clock" &&
+           printf '0\n' > "$composer_fatal_instance/options/overwrite" &&
+           printf '256\n' > "$composer_fatal_instance/buffer_size_kb" &&
+           printf 'p:grizzly_fatal/fatal_log %s:0x9c60 comm=$comm prio=+12(%%x0):u32 msg=+0(+40(%%x0)):string\n' "$composer_fatal_lib" >> "$composer_tracefs/uprobe_events" &&
+           printf '%s\n' 'prio == 7 && (comm == "surfaceflinger" || comm == "RenderEngine")' > "$composer_fatal_instance/events/grizzly_fatal/fatal_log/filter" &&
+           printf '1\n' > "$composer_fatal_instance/events/grizzly_fatal/fatal_log/enable" &&
+           printf '1\n' > "$composer_fatal_instance/tracing_on" &&
+           "$bb" mkdir "$composer_instance" &&
            printf '0\n' > "$composer_instance/tracing_on" &&
            printf 'mono\n' > "$composer_instance/trace_clock" &&
            printf '0\n' > "$composer_instance/options/overwrite" &&
@@ -116,7 +145,7 @@ stock_composer_trace_arm() {
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec, child inode size and file mount, namespace switch entry, PID1 context inputs, SID29/SID618 sidtab IDs, setns arguments/returns, SELinux transition arguments, AVC arguments and interpreter-open trace armed before stock init'
+    stock_inventory_log 'Composer init exec trace and exact D1 display fatal liblog uprobe armed before stock init'
 }
 
 stock_composer_trace_start() {

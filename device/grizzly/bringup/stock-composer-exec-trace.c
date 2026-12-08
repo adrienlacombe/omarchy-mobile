@@ -27,6 +27,7 @@
 
 #define COLLECTOR "/grizzly-composer/trace-collector"
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
+#define FATAL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_fatal"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define RAM_ROOT "/grizzly-composer-root"
 #define PID1_ROOT "/proc/1/root"
@@ -140,6 +141,83 @@ static void trace_log(const char *message)
     int count = snprintf(line, sizeof(line), "<6>grizzly-composer-exec: %s\n", message);
     if (log_fd >= 0 && count > 0 && count < (int)sizeof(line))
         (void)write(log_fd, line, (size_t)count);
+}
+
+/* A separate non-overwriting buffer survives loss in the noisy exec trace.
+ * The tracefs event itself is filtered to display-domain fatal messages;
+ * this reader validates and bounds what reaches the private kernel log. */
+static void collect_fatal_trace(FILE *source)
+{
+    char line[2048], report[320];
+    unsigned int lines = 0, hits = 0, reported = 0, present = 0, written = 0;
+    bool header_seen = false;
+    bool complete = true;
+    while (fgets(line, sizeof(line), source)) {
+        if (++lines > 4096 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
+            complete = false;
+            break;
+        }
+        if (line[0] == '#') {
+            if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u",
+                       &present, &written) == 2)
+                header_seen = true;
+            continue;
+        }
+        char *event = strstr(line, "fatal_log: ");
+        if (!event)
+            continue;
+        const char *comm = strstr(event, "comm=\"surfaceflinger\"") ?
+                           "surfaceflinger" :
+                           strstr(event, "comm=\"RenderEngine\"") ?
+                           "RenderEngine" : NULL;
+        if (!comm || !strstr(event, "prio=7 ")) {
+            complete = false;
+            continue;
+        }
+        char *message = strstr(event, "msg=\"");
+        if (!message) {
+            complete = false;
+            continue;
+        }
+        message += sizeof("msg=\"") - 1;
+        hits++;
+        if (reported == 4)
+            continue;
+        char sanitized[201];
+        size_t used = 0;
+        while (*message && *message != '\n' && *message != '"' &&
+               used < sizeof(sanitized) - 1) {
+            unsigned char ch = (unsigned char)*message++;
+            sanitized[used++] = ch >= 32 && ch < 127 ? (char)ch : ' ';
+        }
+        sanitized[used] = '\0';
+        if (!used) {
+            complete = false;
+            continue;
+        }
+        snprintf(report, sizeof(report), "display fatal comm=%s message=%s%s",
+                 comm, sanitized, used == sizeof(sanitized) - 1 ? " [bounded]" : "");
+        trace_log(report);
+        reported++;
+    }
+    if (ferror(source))
+        complete = false;
+    complete = complete && header_seen && present == written;
+    snprintf(report, sizeof(report),
+             "display fatal uprobe hits=%u reported=%u complete=%d",
+             hits, reported, complete);
+    trace_log(report);
+}
+
+static void read_fatal_trace(void)
+{
+    FILE *source = fopen(FATAL_INSTANCE "/trace", "r");
+    if (!source) {
+        trace_log("display fatal trace unavailable");
+        return;
+    }
+    collect_fatal_trace(source);
+    fclose(source);
 }
 
 /* AOSP's logdr sends one logger_entry and text payload per seqpacket. This
@@ -1097,6 +1175,14 @@ static bool export_trace(bool *intact)
         return false;
     }
     close(fd);
+    fd = open(FATAL_INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
+    if (fd < 0 || write(fd, "0\n", 2) != 2) {
+        if (fd >= 0) close(fd);
+        trace_log("fatal trace stop failed");
+    } else {
+        close(fd);
+        read_fatal_trace();
+    }
     FILE *trace = fopen(INSTANCE "/trace", "r");
     *intact = trace && capture(trace);
     if (trace)
@@ -1394,6 +1480,15 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
+    if (argc == 3 && !strcmp(argv[1], "fatal-replay")) {
+        FILE *source = fopen(argv[2], "r");
+        if (!source)
+            return EXIT_FAILURE;
+        log_fd = STDOUT_FILENO;
+        collect_fatal_trace(source);
+        fclose(source);
+        return EXIT_SUCCESS;
+    }
     if (argc == 3 && !strcmp(argv[1], "log-replay")) {
         unsigned char packet[MAX_LOGD_PACKET_BYTES + 1];
         char report[320];
