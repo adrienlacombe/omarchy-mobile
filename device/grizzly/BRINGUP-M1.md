@@ -14249,6 +14249,43 @@ This is an offline fixture only. Another attended slot B trial needs
 separate approval and a fresh independently verified nine-partition NV
 backup after the latest stock A boot.
 
+###### Attended v58 Composer EGL-status trial
+
+On 2026-12-08, the separately approved rescue saved a fresh
+3,392,151,552-byte copy of all nine NV partitions. The phone verified
+each source read-only and unmounted and checked its digest; an
+independent Mac SHA-256 pass matched all nine private images. Stock A
+remained off between that backup and the single v58 slot B boot. The
+five images passed live staging checks and full 64 MiB
+`vendor_boot_b` readback. The 130,997,668-byte Composer payload
+transferred and verified.
+
+The saved `SYSTEM_LAST_KMSG` entry is truncated at its beginning, but
+both new trace buffers reported complete. SurfaceFlinger received
+SIGABRT after 0.596 s. At the 50.006-second export, the v57 fatal
+buffer still reported one `RenderEngine` message,
+`EGLContext creation failed` (`hits=1 reported=1 complete=1`). The new
+exact-vendor `IMGeglCreateContext` probe recorded two null returns,
+each with the thread-local status `0x3004` (`EGL_BAD_ATTRIBUTE`;
+`hits=2 reported=2 complete=1`). The [Khronos EGL 1.5 specification](https://registry.khronos.org/EGL/specs/eglspec.1.5.pdf#page=20)
+defines this status as an
+unrecognized attribute or attribute value in an attribute list. The
+warning buffer reported three complete messages, including failures
+to apply the RenderEngine cgroup task profile. The trace does not show
+that those warnings caused the EGL rejection. It does not record the
+context attribute list or identify which attribute the D1 driver
+rejected.
+
+The 120-second timer requested a warm return. Fastboot came back, A
+was selected, and stock D1 completed boot with the same factory
+fingerprint and VBMeta digest, enforcing SELinux, and
+`sys.boot_completed=1`. The private backup and full trace remain off
+repo. The [same-day PR trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7522153954)
+records the result. The next offline check is the exact
+SurfaceFlinger attribute list and `IMGeglCreateContext` validation
+branches. A further slot B trial requires separate approval and a
+fresh NV backup after this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
