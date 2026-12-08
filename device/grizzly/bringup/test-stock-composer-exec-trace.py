@@ -90,6 +90,34 @@ def main():
         assert incomplete.returncode == 0
         assert "complete=0" in incomplete.stdout
 
+        # Vendor-register probes expose the parsed EGL key/value pairs
+        # before each null return. Keep events ordered and tied to the task.
+        egl_trace = directory / "egl-trace"
+        egl_trace.write_text(
+            '# tracer: nop\n# entries-in-buffer/entries-written: 4/4\n'
+            'RenderEngine-11017 [000] d.... 39.100: context_attribute: '
+            '(0x33628) comm="RenderEngine" key=0x3098 val=0x3\n'
+            'RenderEngine-11017 [000] d.... 39.101: context_attribute: '
+            '(0x33628) comm="RenderEngine" key=0x3100 val=0x3101\n'
+            'RenderEngine-11017 [000] d.... 39.102: context_failure: '
+            '(0x3445c) comm="RenderEngine" err=0x3004\n'
+            'RenderEngine-11017 [000] d.... 39.103: fatal_log: '
+            '(0x9c60) comm="RenderEngine" prio=6 msg="EGL rejected"\n'
+        )
+        egl = subprocess.run([binary, "egl-replay", egl_trace],
+                             capture_output=True, text=True)
+        assert egl.returncode == 0, egl.stderr
+        assert "attribute tid=11017 key=0x3098 value=0x0003" in egl.stdout
+        assert "attribute tid=11017 key=0x3100 value=0x3101" in egl.stdout
+        assert "null-return tid=11017 status=0x3004" in egl.stdout
+        assert "attribute hits=2 reported=2 complete=1" in egl.stdout
+        assert "failure hits=1 reported=1 complete=1" in egl.stdout
+        egl_trace.write_text(egl_trace.read_text().replace('key=0x3100', 'key=oops'))
+        malformed_egl = subprocess.run([binary, "egl-replay", egl_trace],
+                                       capture_output=True, text=True)
+        assert malformed_egl.returncode == 0
+        assert "attribute hits=1 reported=1 complete=0" in malformed_egl.stdout
+
         # A logdr seqpacket has a fixed logger_entry header followed by
         # priority, tag and text. Malformed lengths and tags must not enter
         # the private diagnostic log.

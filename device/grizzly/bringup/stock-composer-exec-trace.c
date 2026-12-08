@@ -228,7 +228,8 @@ static void collect_egl_trace(FILE *source)
 {
     char line[2048], report[320];
     unsigned int lines = 0, hits = 0, reported = 0, context_hits = 0;
-    unsigned int context_reported = 0, present = 0, written = 0;
+    unsigned int context_reported = 0, attribute_hits = 0;
+    unsigned int attribute_reported = 0, present = 0, written = 0;
     bool header_seen = false, complete = true;
     while (fgets(line, sizeof(line), source)) {
         if (++lines > 8192 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
@@ -241,19 +242,48 @@ static void collect_egl_trace(FILE *source)
                 header_seen = true;
             continue;
         }
+        char *attribute = strstr(line, "context_attribute: ");
+        if (attribute) {
+            unsigned int key, value;
+            int tid;
+            char *task = strstr(line, "RenderEngine-");
+            char *key_text = strstr(attribute, "key=");
+            char *value_text = strstr(attribute, "val=");
+            if (!task || sscanf(task, "RenderEngine-%d", &tid) != 1 ||
+                tid <= 0 || !strstr(attribute, "comm=\"RenderEngine\"") ||
+                !key_text || !value_text ||
+                sscanf(key_text, "key=%x", &key) != 1 ||
+                sscanf(value_text, "val=%x", &value) != 1) {
+                complete = false;
+                continue;
+            }
+            attribute_hits++;
+            if (attribute_reported < 16) {
+                snprintf(report, sizeof(report),
+                         "display IMGeglCreateContext attribute tid=%d key=0x%04x value=0x%04x",
+                         tid, key, value);
+                trace_log(report);
+                attribute_reported++;
+            }
+            continue;
+        }
         char *failure = strstr(line, "context_failure: ");
         if (failure) {
             unsigned int code;
+            int tid;
+            char *task = strstr(line, "RenderEngine-");
             char *status = strstr(failure, "err=");
-            if (!status || sscanf(status, "err=%x", &code) != 1) {
+            if (!task || sscanf(task, "RenderEngine-%d", &tid) != 1 ||
+                tid <= 0 || !strstr(failure, "comm=\"RenderEngine\"") ||
+                !status || sscanf(status, "err=%x", &code) != 1) {
                 complete = false;
                 continue;
             }
             context_hits++;
             if (context_reported < 8) {
                 snprintf(report, sizeof(report),
-                         "display IMGeglCreateContext null-return status=0x%04x",
-                         code);
+                         "display IMGeglCreateContext null-return tid=%d status=0x%04x",
+                         tid, code);
                 trace_log(report);
                 context_reported++;
             }
@@ -304,6 +334,10 @@ static void collect_egl_trace(FILE *source)
     snprintf(report, sizeof(report),
              "display IMGeglCreateContext failure hits=%u reported=%u complete=%d",
              context_hits, context_reported, complete);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "display IMGeglCreateContext attribute hits=%u reported=%u complete=%d",
+             attribute_hits, attribute_reported, complete);
     trace_log(report);
 }
 
