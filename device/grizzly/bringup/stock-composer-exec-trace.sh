@@ -5,6 +5,16 @@
 # shellcheck disable=SC2016,SC2154
 
 stock_composer_trace_cleanup() {
+    if [ -d "$composer_egl_instance" ]; then
+        printf '0\n' > "$composer_egl_instance/tracing_on" || :
+        if [ -f "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" ]; then
+            printf '0\n' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" || :
+        fi
+        if [ -f "$composer_egl_instance/events/grizzly_egl/context_failure/enable" ]; then
+            printf '0\n' > "$composer_egl_instance/events/grizzly_egl/context_failure/enable" || :
+        fi
+        "$bb" rmdir "$composer_egl_instance" || :
+    fi
     if [ -d "$composer_fatal_instance" ]; then
         printf '0\n' > "$composer_fatal_instance/tracing_on" || :
         if [ -f "$composer_fatal_instance/events/grizzly_fatal/fatal_log/enable" ]; then
@@ -14,6 +24,7 @@ stock_composer_trace_cleanup() {
     fi
     if [ -f "$composer_tracefs/uprobe_events" ]; then
         printf '%s\n' '-:grizzly_fatal/fatal_log' >> "$composer_tracefs/uprobe_events" || :
+        printf '%s\n' '-:grizzly_egl/context_failure' >> "$composer_tracefs/uprobe_events" || :
     fi
     if [ -d "$composer_instance" ]; then
         printf '0\n' > "$composer_instance/tracing_on" || :
@@ -29,7 +40,9 @@ stock_composer_trace_arm() {
     composer_tracefs=/grizzly-composer/tracefs
     composer_instance=$composer_tracefs/instances/grizzly_composer
     composer_fatal_instance=$composer_tracefs/instances/grizzly_composer_fatal
+    composer_egl_instance=$composer_tracefs/instances/grizzly_composer_egl
     composer_fatal_lib=/grizzly-composer-root/system/lib64/liblog.so
+    composer_egl_lib=/grizzly-composer-root/vendor/lib64/libIMGegl.so
     [ "$("$bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] ||
         return 1
     "$bb" awk '$3 == "do_execveat_common" { exec++ }
@@ -55,8 +68,10 @@ stock_composer_trace_arm() {
     "$bb" mkdir -m 0700 "$composer_tracefs" &&
         "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
     if [ -e "$composer_instance" ] || [ -e "$composer_fatal_instance" ] ||
+       [ -e "$composer_egl_instance" ] ||
        [ -e "$composer_tracefs/events/grizzly_exec" ] ||
-       [ -e "$composer_tracefs/events/grizzly_fatal" ]; then
+       [ -e "$composer_tracefs/events/grizzly_fatal" ] ||
+       [ -e "$composer_tracefs/events/grizzly_egl" ]; then
         "$bb" umount "$composer_tracefs"
         return 1
     fi
@@ -66,6 +81,8 @@ stock_composer_trace_arm() {
     # Filter inside tracefs before any message enters the private ring buffer.
     if ! { [ -f "$composer_fatal_lib" ] && [ ! -L "$composer_fatal_lib" ] &&
            [ "$("$bb" sha256sum < "$composer_fatal_lib")" = '2cda1f4202431f27f7b331ee5505a565263c8e24a093018dd13b5c2ab95bffcd  -' ] &&
+           [ -f "$composer_egl_lib" ] && [ ! -L "$composer_egl_lib" ] &&
+           [ "$("$bb" sha256sum < "$composer_egl_lib")" = 'b48cb035e7ea2034964a3bce8bfd58ec477f68edc3da1badc3bc89e1ec703a09  -' ] &&
            "$bb" mkdir "$composer_fatal_instance" &&
            printf '0\n' > "$composer_fatal_instance/tracing_on" &&
            printf 'mono\n' > "$composer_fatal_instance/trace_clock" &&
@@ -75,6 +92,20 @@ stock_composer_trace_arm() {
            printf '%s\n' 'prio == 7 && (comm == "surfaceflinger" || comm == "RenderEngine")' > "$composer_fatal_instance/events/grizzly_fatal/fatal_log/filter" &&
            printf '1\n' > "$composer_fatal_instance/events/grizzly_fatal/fatal_log/enable" &&
            printf '1\n' > "$composer_fatal_instance/tracing_on" &&
+           "$bb" mkdir "$composer_egl_instance" &&
+           printf '0\n' > "$composer_egl_instance/tracing_on" &&
+           printf 'mono\n' > "$composer_egl_instance/trace_clock" &&
+           printf '0\n' > "$composer_egl_instance/options/overwrite" &&
+           printf '512\n' > "$composer_egl_instance/buffer_size_kb" &&
+           # This exact D1 IMGeglCreateContext null-return site follows
+           # TLS_Open and stores the thread's EGL status at [x19]. Reading
+           # it here leaves the error state untouched.
+           printf 'p:grizzly_egl/context_failure %s:0x3445c comm=$comm err=+0(%%x19):x32\n' "$composer_egl_lib" >> "$composer_tracefs/uprobe_events" &&
+           printf '%s\n' 'comm == "RenderEngine"' > "$composer_egl_instance/events/grizzly_egl/context_failure/filter" &&
+           printf '1\n' > "$composer_egl_instance/events/grizzly_egl/context_failure/enable" &&
+           printf '%s\n' 'prio >= 5 && prio <= 6 && (comm == "surfaceflinger" || comm == "RenderEngine")' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/filter" &&
+           printf '1\n' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" &&
+           printf '1\n' > "$composer_egl_instance/tracing_on" &&
            "$bb" mkdir "$composer_instance" &&
            printf '0\n' > "$composer_instance/tracing_on" &&
            printf 'mono\n' > "$composer_instance/trace_clock" &&
@@ -145,7 +176,7 @@ stock_composer_trace_arm() {
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec trace and exact D1 display fatal liblog uprobe armed before stock init'
+    stock_inventory_log 'Composer init exec trace and separate exact D1 display fatal and EGL failure buffers armed before stock init'
 }
 
 stock_composer_trace_start() {

@@ -14201,6 +14201,54 @@ EGL context path and a bounded way to obtain its error code. Another
 slot B trial requires fresh approval and a fresh NV backup after this
 stock A boot.
 
+###### Offline v58 EGL context failure status fixture
+
+The saved v57 fatal record identifies `EGLContext creation failed` but
+does not identify the EGL error. The exact D1 RAM payload contains
+`vendor/lib64/egl/libEGL_powervr.so`, whose exported `eglCreateContext`
+branches to `IMGeglCreateContext` in `vendor/lib64/libIMGegl.so`. The
+inner vendor EROFS file has SHA-256
+`b48cb035e7ea2034964a3bce8bfd58ec477f68edc3da1badc3bc89e1ec703a09`.
+Its executable ELF segment maps virtual address and file offset
+`0x33410` equally for `IMGeglCreateContext`. Disassembly shows that
+`TLS_Open` returns the thread state, saved in `x19` at `0x33468`;
+status is initialized to `0x3000` at `0x33470`, and failure paths can
+store another code at `[x19]`. The instruction at file offset
+`0x3445c` forces a null context return, and `x19` has not been
+reassigned on the path through that instruction. A passive uprobe at
+that offset reads the 32-bit status word at `[x19]` only for
+`RenderEngine`. A missing event remains inconclusive: EGL can fail
+before reaching this vendor function or take another return path.
+`0x3000` would indicate that this sampled word alone did not identify
+an error. The probe never calls `eglGetError()` or modifies the thread
+state.
+
+A separate 512 KiB non-overwriting trace instance uses the proven
+inner `liblog.so` uprobe to select warnings and errors from
+`RenderEngine` and `surfaceflinger`. The collector stops it at the
+existing 50-second export and reports at most 12 sanitized, bounded
+messages plus eight context-failure status values and completeness
+counts. The v57 fatal-only instance remains separate and unchanged.
+The exact library hashes, probe registration and event filters are
+guards before stock init; any failure stops the fixture. The v57 NV
+guard, read-only and unmounted partition checks, 120-second return,
+masked frame-start IRQ, and DSI0 host and PHY TX read holds remain.
+
+The v57 collector rebuilt byte-identically with the pinned Zig musl
+flags before compiling v58. The v58 static AArch64 collector has
+SHA-256 `a9680c7f549181bee91f11fad28c1284b5c8b10332f7f79fb54bd7291d12de4d`.
+Native replay covered warning, error, and context-failure parsing;
+ShellCheck and the AArch64 warnings-as-errors build passed. The private
+repack changes only the trace shell helper and collector in the v57
+inventory CPIO. CPIO and LZ4 round trips, signed ramdisk readback,
+SHA256_RSA4096 AVB verification, all five image hashes, and the 8 MiB
+`init_boot` capacity check passed. The new signed `init_boot.img` has
+SHA-256 `43655f8b30bb39e05e8fb4855e2e3db1e4ba11b761ed7871a64dd8d08e64053d`;
+the other four images and Composer payload are byte-identical to v57.
+This is an offline fixture only. Another attended slot B trial needs
+separate approval and a fresh independently verified nine-partition NV
+backup after the latest stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
