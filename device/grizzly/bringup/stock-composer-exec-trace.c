@@ -28,6 +28,7 @@
 #define COLLECTOR "/grizzly-composer/trace-collector"
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
 #define FATAL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_fatal"
+#define EGL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_egl"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define RAM_ROOT "/grizzly-composer-root"
 #define PID1_ROOT "/proc/1/root"
@@ -217,6 +218,103 @@ static void read_fatal_trace(void)
         return;
     }
     collect_fatal_trace(source);
+    fclose(source);
+}
+
+/* A second instance uses the same verified liblog probe but selects only
+ * warning/error output from the two display tasks. It does not call
+ * eglGetError(), which would consume the thread's EGL error state. */
+static void collect_egl_trace(FILE *source)
+{
+    char line[2048], report[320];
+    unsigned int lines = 0, hits = 0, reported = 0, context_hits = 0;
+    unsigned int context_reported = 0, present = 0, written = 0;
+    bool header_seen = false, complete = true;
+    while (fgets(line, sizeof(line), source)) {
+        if (++lines > 8192 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
+            complete = false;
+            break;
+        }
+        if (line[0] == '#') {
+            if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u",
+                       &present, &written) == 2)
+                header_seen = true;
+            continue;
+        }
+        char *failure = strstr(line, "context_failure: ");
+        if (failure) {
+            unsigned int code;
+            char *status = strstr(failure, "err=");
+            if (!status || sscanf(status, "err=%x", &code) != 1) {
+                complete = false;
+                continue;
+            }
+            context_hits++;
+            if (context_reported < 8) {
+                snprintf(report, sizeof(report),
+                         "display IMGeglCreateContext null-return status=0x%04x",
+                         code);
+                trace_log(report);
+                context_reported++;
+            }
+            continue;
+        }
+        char *event = strstr(line, "fatal_log: ");
+        if (!event)
+            continue;
+        const char *comm = strstr(event, "comm=\"surfaceflinger\"") ?
+                           "surfaceflinger" :
+                           strstr(event, "comm=\"RenderEngine\"") ?
+                           "RenderEngine" : NULL;
+        const char *level = strstr(event, "prio=5 ") ? "W" :
+                            strstr(event, "prio=6 ") ? "E" : NULL;
+        char *message = strstr(event, "msg=\"");
+        if (!comm || !level || !message) {
+            complete = false;
+            continue;
+        }
+        message += sizeof("msg=\"") - 1;
+        hits++;
+        if (reported == 12)
+            continue;
+        char sanitized[201];
+        size_t used = 0;
+        while (*message && *message != '\n' && *message != '"' &&
+               used < sizeof(sanitized) - 1) {
+            unsigned char ch = (unsigned char)*message++;
+            sanitized[used++] = ch >= 32 && ch < 127 ? (char)ch : ' ';
+        }
+        sanitized[used] = '\0';
+        if (!used) {
+            complete = false;
+            continue;
+        }
+        snprintf(report, sizeof(report), "display EGL log level=%s comm=%s message=%s%s",
+                 level, comm, sanitized, used == sizeof(sanitized) - 1 ? " [bounded]" : "");
+        trace_log(report);
+        reported++;
+    }
+    if (ferror(source))
+        complete = false;
+    complete = complete && header_seen && present == written;
+    snprintf(report, sizeof(report),
+             "display EGL log uprobe hits=%u reported=%u complete=%d",
+             hits, reported, complete);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "display IMGeglCreateContext failure hits=%u reported=%u complete=%d",
+             context_hits, context_reported, complete);
+    trace_log(report);
+}
+
+static void read_egl_trace(void)
+{
+    FILE *source = fopen(EGL_INSTANCE "/trace", "r");
+    if (!source) {
+        trace_log("display EGL log trace unavailable");
+        return;
+    }
+    collect_egl_trace(source);
     fclose(source);
 }
 
@@ -1183,6 +1281,14 @@ static bool export_trace(bool *intact)
         close(fd);
         read_fatal_trace();
     }
+    fd = open(EGL_INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
+    if (fd < 0 || write(fd, "0\n", 2) != 2) {
+        if (fd >= 0) close(fd);
+        trace_log("EGL log trace stop failed");
+    } else {
+        close(fd);
+        read_egl_trace();
+    }
     FILE *trace = fopen(INSTANCE "/trace", "r");
     *intact = trace && capture(trace);
     if (trace)
@@ -1480,6 +1586,15 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
+    if (argc == 3 && !strcmp(argv[1], "egl-replay")) {
+        FILE *source = fopen(argv[2], "r");
+        if (!source)
+            return EXIT_FAILURE;
+        log_fd = STDOUT_FILENO;
+        collect_egl_trace(source);
+        fclose(source);
+        return EXIT_SUCCESS;
+    }
     if (argc == 3 && !strcmp(argv[1], "fatal-replay")) {
         FILE *source = fopen(argv[2], "r");
         if (!source)
