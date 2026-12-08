@@ -14088,6 +14088,37 @@ The fresh NV guard, all read-only and unmounted partition checks,
 This is an offline fixture only; a new attended boot needs a fresh
 verified NV backup and separate approval.
 
+###### Attended v56 collector path trial
+
+On 2026-12-08, the rescue again saved all nine NV partitions
+(3,392,151,552 bytes) with read-only, unmounted inventory and phone-side
+hash checks. Independent Mac SHA-256 verification passed for each image.
+The v56 images passed the live slot B preflight and full 64 MiB
+`vendor_boot_b` readback; the 130,997,668-byte Composer payload
+transferred and verified. One B boot reached the restricted Android root.
+The retained `SYSTEM_LAST_KMSG` entry is truncated at its beginning, so
+the available excerpt is incomplete.
+
+The collector verified enforcing SELinux through `/proc/1/root` at
+50.006 s, proving the v55 path correction reached the new probes. The
+trace parser then reported lost or unparseable exec events at 58.510 s.
+The probes still ran: Composer was found, but all five of its FD stats
+failed and the kernel reported `sys_ptrace` denials for the init-domain
+collector. A `/dev/vndbinder` `getattr` denial also makes the reported
+`nodes=1/0` inconclusive about that node. The logd socket connect
+returned `EACCES`, with an init-domain `logdr_socket` write denial.
+No fatal user-space message or reliable Binder FD identity was captured.
+SurfaceFlinger again received SIGABRT after 0.551 s at 39.502 s; its
+cause remains open. The timer requested return at 120.005 s with
+`outer_binds_verified=1`. Fastboot returned with A selected, and stock
+D1 completed boot with the expected fingerprint and VBMeta digest,
+SELinux enforcing, and `sys.boot_completed=1`.
+
+The next offline step is to identify a stock-policy-compatible reader
+for the fatal user-space log or a passive capture at the existing
+allowed service boundary. Do not treat the blocked FD counts as evidence
+that Composer lacked a Binder node.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
