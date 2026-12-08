@@ -14009,6 +14009,37 @@ captures remain on the Mac. The next offline investigation should
 identify the SurfaceFlinger abort and the Composer Binder target before
 another trial; the observed SELinux denials need separate assessment.
 
+###### Offline v55 bounded logd and Composer Binder diagnostic
+
+The v54 kernel trace shows SurfaceFlinger receiving SIGABRT after
+0.559 seconds, but does not contain its fatal user-space message.
+Composer's Binder ping to handle zero also lacks a device identity.
+The v55 collector reads only main, system and crash records from the
+private RAM root's `logdr` socket, selects at most 64 error-or-higher
+records from display and crash tags, and sends bounded, sanitized
+messages to the private kernel log. It counts Composer's open
+`/dev/binder` and `/dev/vndbinder` character-device descriptors
+through `/proc`, without changing either device or logd's buffers.
+Socket refusal, an absent process or malformed records are reported
+and do not alter the independent return timer. This is diagnostic
+evidence; the Binder ping alone does not establish a missing vendor
+service or the cause of the SurfaceFlinger abort.
+
+The collector exports at 50 seconds, after v54's 37-second Android
+handoff and 38-second abort, rather than at 114 seconds. The 120-second
+return, fresh nine-partition NV guard, read-only and unmounted UFS
+checks, and all host and PHY TX read prohibitions remain in place.
+No new MMIO or display commit is added. A Linux replay covers valid,
+malformed and filtered logd packets and the existing exec trace cases;
+the static AArch64 collector builds with warnings as errors. The
+repacker verified the signed 8 MiB `init_boot.img` (SHA-256
+`f1f259b14531bdb16de6f1032f294701a2a44c5c47090cfc106950a318215eda`),
+its ramdisk round trip and the two changed CPIO members. The other
+four images are byte-identical to v54, and the 130,997,668-byte
+Composer payload is unchanged. The fixture has not been booted. An
+attended trial needs separate approval, a fresh verified NV backup
+after the latest stock A boot, and live image readback checks.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

@@ -8,12 +8,17 @@
 #include <linux/magic.h>
 #include <sched.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysmacros.h>
+#include <sys/time.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <sys/vfs.h>
 #include <sys/xattr.h>
@@ -24,18 +29,26 @@
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
 #define RAM_ROOT "/grizzly-composer-root"
+#define LOGD_READER RAM_ROOT "/dev/socket/logdr"
+#define HWC_COMMAND "/vendor/bin/hw/android.hardware.composer.drm-hwc3-service"
 #define LATE_USB_MARKER "/grizzly-inventory/ram-composer-late-usb"
 /* Only the v19-observed complete scan of two current-namespace FDs permits
  * this read-only fallback. It never guesses that a missing FD is default. */
 #define PID1_CURRENT_ONLY (-2)
 #define EXPORT_DEADLINE 42
-#define LATE_USB_EXPORT_DEADLINE 114
+#define LATE_USB_EXPORT_DEADLINE 50
 #define MAX_LINES 262144
 #define MAX_ATTEMPTS 64
 #define MAX_TARGET_ATTEMPTS 64
 #define MAX_AVC_CALLS 16
 #define MAX_PARENT_QUERIES 4
 #define MAX_SETNS_EVENTS 64
+#define MAX_LOGD_PACKETS 4096
+#define MAX_LOGD_REPORTS 64
+#define MAX_LOGD_PACKET_BYTES (5 * 1024)
+#ifndef MSG_NOSIGNAL
+#define MSG_NOSIGNAL 0
+#endif
 
 struct stage_result {
     unsigned int count;
@@ -125,6 +138,206 @@ static void trace_log(const char *message)
     int count = snprintf(line, sizeof(line), "<6>grizzly-composer-exec: %s\n", message);
     if (log_fd >= 0 && count > 0 && count < (int)sizeof(line))
         (void)write(log_fd, line, (size_t)count);
+}
+
+/* AOSP's logdr sends one logger_entry and text payload per seqpacket. This
+ * reader copies only bounded diagnostic lines into the private pstore log;
+ * it neither changes logd's buffers nor opens any disk or display register. */
+struct logd_entry {
+    uint16_t len, hdr_size;
+    int32_t pid;
+    uint32_t tid, sec, nsec, lid, uid;
+};
+
+static bool relevant_log_tag(const char *tag, unsigned char priority)
+{
+    if (priority < 5 || priority > 8)
+        return false;
+    return !strcasecmp(tag, "SurfaceFlinger") || !strcasecmp(tag, "libc") ||
+           !strcasecmp(tag, "DEBUG") || !strcasecmp(tag, "RenderEngine") ||
+           !strcasecmp(tag, "HWComposer") || !strcasecmp(tag, "ServiceManager") ||
+           !strcasecmp(tag, "servicemanager") || strstr(tag, "composer") ||
+           strstr(tag, "Composer") || strstr(tag, "drm_hwcomposer");
+}
+
+static bool format_logd_packet(const unsigned char *packet, size_t count,
+                               char report[320])
+{
+    struct logd_entry header;
+    if (count < sizeof(header))
+        return false;
+    memcpy(&header, packet, sizeof(header));
+    if (header.hdr_size < sizeof(header) || header.hdr_size > count ||
+        header.len < 4 || (size_t)header.len != count - header.hdr_size ||
+        (header.lid != 0 && header.lid != 3 && header.lid != 4))
+        return false;
+    const unsigned char *payload = packet + header.hdr_size;
+    const unsigned char *tag_end = memchr(payload + 1, 0, header.len - 1);
+    if (!tag_end || tag_end == payload + 1 || tag_end - (payload + 1) > 47)
+        return false;
+    char tag[48];
+    size_t tag_size = (size_t)(tag_end - (payload + 1));
+    for (size_t i = 0; i < tag_size; i++)
+        if (!(isalnum(payload[1 + i]) || strchr("._-/", payload[1 + i])))
+            return false;
+    memcpy(tag, payload + 1, tag_size);
+    tag[tag_size] = '\0';
+    if (!relevant_log_tag(tag, payload[0]))
+        return false;
+    const unsigned char *message = tag_end + 1;
+    size_t remaining = header.len - (size_t)(message - payload);
+    const unsigned char *message_end = memchr(message, 0, remaining);
+    if (!message_end || message_end == message)
+        return false;
+    char sanitized[181];
+    size_t size = (size_t)(message_end - message);
+    if (size > sizeof(sanitized) - 1)
+        size = sizeof(sanitized) - 1;
+    for (size_t i = 0; i < size; i++)
+        sanitized[i] = message[i] >= 32 && message[i] < 127 ? (char)message[i] : ' ';
+    sanitized[size] = '\0';
+    int written = snprintf(report, 320, "logd lid=%u prio=%u pid=%d tag=%s msg=%s",
+                           header.lid, payload[0], header.pid, tag, sanitized);
+    return written > 0 && written < 320;
+}
+
+static void collect_logd(void)
+{
+    struct stat st;
+    char report[320];
+    if (lstat(LOGD_READER, &st) < 0 || !S_ISSOCK(st.st_mode)) {
+        snprintf(report, sizeof(report), "logdr socket unavailable errno=%d", errno);
+        trace_log(report);
+        return;
+    }
+    struct sockaddr_un address = { .sun_family = AF_UNIX };
+    if (sizeof(LOGD_READER) > sizeof(address.sun_path)) {
+        trace_log("logdr socket path too long");
+        return;
+    }
+    memcpy(address.sun_path, LOGD_READER, sizeof(LOGD_READER));
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET, 0);
+    struct timeval timeout = { .tv_sec = 2 };
+    if (fd < 0 || fcntl(fd, F_SETFD, FD_CLOEXEC) < 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0 ||
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) < 0 ||
+        connect(fd, (struct sockaddr *)&address, sizeof(address)) < 0) {
+        snprintf(report, sizeof(report), "logdr connect failed errno=%d", errno);
+        trace_log(report);
+        if (fd >= 0) close(fd);
+        return;
+    }
+    static const char request[] = "dumpAndClose lids=0,3,4 tail=2048";
+    if (send(fd, request, sizeof(request) - 1, MSG_NOSIGNAL) != sizeof(request) - 1) {
+        snprintf(report, sizeof(report), "logdr request failed errno=%d", errno);
+        trace_log(report);
+        close(fd);
+        return;
+    }
+    unsigned int packets = 0, reports = 0, invalid = 0;
+    unsigned char packet[MAX_LOGD_PACKET_BYTES];
+    while (packets < MAX_LOGD_PACKETS && reports < MAX_LOGD_REPORTS) {
+        ssize_t size = recv(fd, packet, sizeof(packet), MSG_TRUNC);
+        if (size <= 0) {
+            if (size < 0) {
+                snprintf(report, sizeof(report), "logdr receive ended errno=%d", errno);
+                trace_log(report);
+            }
+            break;
+        }
+        packets++;
+        if (size > (ssize_t)sizeof(packet)) {
+            invalid++;
+            continue;
+        }
+        if (format_logd_packet(packet, (size_t)size, report)) {
+            trace_log(report);
+            reports++;
+        }
+    }
+    close(fd);
+    snprintf(report, sizeof(report), "logdr packets=%u reports=%u oversized=%u bounded=%d",
+             packets, reports, invalid,
+             packets == MAX_LOGD_PACKETS || reports == MAX_LOGD_REPORTS);
+    trace_log(report);
+}
+
+static void inspect_composer_binder_fds(void)
+{
+    struct stat binder, vendor_binder, target;
+    bool normal = lstat(RAM_ROOT "/dev/binder", &binder) == 0 && S_ISCHR(binder.st_mode);
+    bool vendor = lstat(RAM_ROOT "/dev/vndbinder", &vendor_binder) == 0 &&
+                  S_ISCHR(vendor_binder.st_mode);
+    DIR *processes = opendir("/proc");
+    if (!processes) {
+        trace_log("composer binder proc scan unavailable");
+        return;
+    }
+    char path[128], command[128], report[320];
+    unsigned int scanned = 0, matched = 0;
+    struct dirent *entry;
+    while ((entry = readdir(processes)) != NULL && scanned < 32768) {
+        if (!isdigit((unsigned char)entry->d_name[0]))
+            continue;
+        size_t pid_length = strlen(entry->d_name);
+        if (pid_length > 8 || strspn(entry->d_name, "0123456789") != pid_length)
+            continue;
+        char pid[9];
+        memcpy(pid, entry->d_name, pid_length + 1);
+        scanned++;
+        snprintf(path, sizeof(path), "/proc/%s/cmdline", pid);
+        int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+        if (fd < 0)
+            continue;
+        ssize_t length = read(fd, command, sizeof(command));
+        close(fd);
+        if (length <= 0 || !memchr(command, '\0', (size_t)length) ||
+            strcmp(command, HWC_COMMAND))
+            continue;
+        matched++;
+        unsigned int plain = 0, vnd = 0, other = 0, entries = 0, errors = 0;
+        snprintf(path, sizeof(path), "/proc/%s/fd", pid);
+        DIR *fds = opendir(path);
+        if (!fds) {
+            snprintf(report, sizeof(report), "composer pid=%s fd scan errno=%d",
+                     pid, errno);
+            trace_log(report);
+            continue;
+        }
+        struct dirent *item;
+        while ((item = readdir(fds)) != NULL && entries < 1024) {
+            if (!isdigit((unsigned char)item->d_name[0]))
+                continue;
+            size_t fd_length = strlen(item->d_name);
+            if (fd_length > 8 || strspn(item->d_name, "0123456789") != fd_length)
+                continue;
+            char descriptor[9];
+            memcpy(descriptor, item->d_name, fd_length + 1);
+            entries++;
+            snprintf(path, sizeof(path), "/proc/%s/fd/%s", pid, descriptor);
+            if (stat(path, &target) < 0) {
+                errors++;
+                continue;
+            }
+            if (!S_ISCHR(target.st_mode))
+                continue;
+            if (normal && target.st_rdev == binder.st_rdev)
+                plain++;
+            else if (vendor && target.st_rdev == vendor_binder.st_rdev)
+                vnd++;
+            else if (major(target.st_rdev) == 10)
+                other++;
+        }
+        closedir(fds);
+        snprintf(report, sizeof(report),
+                 "composer pid=%s binder=%u vndbinder=%u other-misc=%u fds=%u errors=%u bounded=%d",
+                 pid, plain, vnd, other, entries, errors, entries == 1024);
+        trace_log(report);
+    }
+    closedir(processes);
+    snprintf(report, sizeof(report), "composer binder scan processes=%u matches=%u nodes=%d/%d",
+             scanned, matched, normal, vendor);
+    trace_log(report);
 }
 
 static bool parse_record(char *line, int *tid, char event[40], char **data)
@@ -1168,6 +1381,22 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
+    if (argc == 3 && !strcmp(argv[1], "log-replay")) {
+        unsigned char packet[MAX_LOGD_PACKET_BYTES + 1];
+        char report[320];
+        FILE *source = fopen(argv[2], "rb");
+        if (!source)
+            return EXIT_FAILURE;
+        size_t count = fread(packet, 1, sizeof(packet), source);
+        bool valid = feof(source) && count <= MAX_LOGD_PACKET_BYTES &&
+                     format_logd_packet(packet, count, report);
+        fclose(source);
+        if (valid) {
+            log_fd = STDOUT_FILENO;
+            trace_log(report);
+        }
+        return valid ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     if (argc == 3 && !strcmp(argv[1], "replay")) {
         FILE *source = fopen(argv[2], "r");
         log_fd = STDOUT_FILENO;
@@ -1187,6 +1416,10 @@ int main(int argc, char **argv)
             return EXIT_FAILURE;
         log_fd = (int)fd;
         bool intact = export_trace();
+        if (intact) {
+            inspect_composer_binder_fds();
+            collect_logd();
+        }
         inspect_default_ns();
         return intact ? EXIT_SUCCESS : EXIT_FAILURE;
     }
