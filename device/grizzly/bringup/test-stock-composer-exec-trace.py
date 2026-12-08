@@ -5,6 +5,7 @@
 from pathlib import Path
 import os
 import shutil
+import struct
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -59,6 +60,31 @@ def main():
         else:
             subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-DTRACE_REPLAY", SOURCE, "-o", binary], check=True)
+
+        # A logdr seqpacket has a fixed logger_entry header followed by
+        # priority, tag and text. Malformed lengths and tags must not enter
+        # the private diagnostic log.
+        payload = b"\x07libc\x00Fatal signal 6 (SIGABRT)\x00"
+        header = struct.pack("<HHiIIIII", len(payload), 28, 11025, 11025,
+                             1, 0, 4, 1000)
+        packet = directory / "logd-packet"
+        packet.write_bytes(header + payload)
+        valid_log = subprocess.run([binary, "log-replay", packet],
+                                   capture_output=True, text=True)
+        assert valid_log.returncode == 0, valid_log.stderr
+        assert "tag=libc msg=Fatal signal 6 (SIGABRT)" in valid_log.stdout
+        packet.write_bytes(struct.pack("<HHiIIIII", len(payload) - 1, 28,
+                                       11025, 11025, 1, 0, 4, 1000) + payload)
+        malformed = subprocess.run([binary, "log-replay", packet],
+                                   capture_output=True, text=True)
+        assert malformed.returncode != 0 and not malformed.stdout
+        unrelated_payload = b"\x07other\x00Fatal signal 6 (SIGABRT)\x00"
+        packet.write_bytes(struct.pack("<HHiIIIII", len(unrelated_payload), 28,
+                                       11025, 11025, 1, 0, 4, 1000) + unrelated_payload)
+        unrelated = subprocess.run([binary, "log-replay", packet],
+                                   capture_output=True, text=True)
+        assert unrelated.returncode != 0 and not unrelated.stdout
+
         good = replay(binary, directory, "good", GOOD)
         assert good.returncode == 0, good.stderr
         assert "first failed init exec tid=101 path=/system/bin/init ret=-2" in good.stdout
