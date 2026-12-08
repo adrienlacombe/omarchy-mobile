@@ -13,6 +13,9 @@ stock_composer_trace_cleanup() {
         if [ -f "$composer_egl_instance/events/grizzly_egl/context_failure/enable" ]; then
             printf '0\n' > "$composer_egl_instance/events/grizzly_egl/context_failure/enable" || :
         fi
+        if [ -f "$composer_egl_instance/events/grizzly_egl/context_attribute/enable" ]; then
+            printf '0\n' > "$composer_egl_instance/events/grizzly_egl/context_attribute/enable" || :
+        fi
         "$bb" rmdir "$composer_egl_instance" || :
     fi
     if [ -d "$composer_fatal_instance" ]; then
@@ -25,6 +28,7 @@ stock_composer_trace_cleanup() {
     if [ -f "$composer_tracefs/uprobe_events" ]; then
         printf '%s\n' '-:grizzly_fatal/fatal_log' >> "$composer_tracefs/uprobe_events" || :
         printf '%s\n' '-:grizzly_egl/context_failure' >> "$composer_tracefs/uprobe_events" || :
+        printf '%s\n' '-:grizzly_egl/context_attribute' >> "$composer_tracefs/uprobe_events" || :
     fi
     if [ -d "$composer_instance" ]; then
         printf '0\n' > "$composer_instance/tracing_on" || :
@@ -103,6 +107,13 @@ stock_composer_trace_arm() {
            printf 'p:grizzly_egl/context_failure %s:0x3445c comm=$comm err=+0(%%x19):x32\n' "$composer_egl_lib" >> "$composer_tracefs/uprobe_events" &&
            printf '%s\n' 'comm == "RenderEngine"' > "$composer_egl_instance/events/grizzly_egl/context_failure/filter" &&
            printf '1\n' > "$composer_egl_instance/events/grizzly_egl/context_failure/enable" &&
+           # At exact D1 offset 0x33628, the vendor parser has just
+           # loaded one attribute key into w2 and its value into w21.
+           # Capture registers after the load, without dereferencing the
+           # caller's attribute pointer or changing EGL error state.
+           printf 'p:grizzly_egl/context_attribute %s:0x33628 comm=$comm key=%%x2:x32 val=%%x21:x32\n' "$composer_egl_lib" >> "$composer_tracefs/uprobe_events" &&
+           printf '%s\n' 'comm == "RenderEngine"' > "$composer_egl_instance/events/grizzly_egl/context_attribute/filter" &&
+           printf '1\n' > "$composer_egl_instance/events/grizzly_egl/context_attribute/enable" &&
            printf '%s\n' 'prio >= 5 && prio <= 6 && (comm == "surfaceflinger" || comm == "RenderEngine")' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/filter" &&
            printf '1\n' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" &&
            printf '1\n' > "$composer_egl_instance/tracing_on" &&

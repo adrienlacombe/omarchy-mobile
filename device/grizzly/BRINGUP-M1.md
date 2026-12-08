@@ -14286,6 +14286,50 @@ SurfaceFlinger attribute list and `IMGeglCreateContext` validation
 branches. A further slot B trial requires separate approval and a
 fresh NV backup after this stock A boot.
 
+###### Offline v59 Composer EGL attribute fixture
+
+The v58 null-return status `0x3004` narrows the failure to an EGL
+attribute or value but does not name it. The exact D1
+`libIMGegl.so` disassembly shows the parser loading one key into `w2`
+and its value into `w21` at offsets `0x33614` and `0x33624`. The
+instruction at file offset `0x33628` follows both loads and precedes
+the comparisons that dispatch the pair. The file offset equals the
+virtual address in this ELF executable segment. A second passive
+uprobe records those two 32-bit registers for `RenderEngine` only;
+it never follows the caller's attribute pointer. The existing
+`0x3445c` null-return status probe remains. The collector reports at
+most 16 key/value pairs and eight null returns, with task IDs, hit
+counts and buffer-completeness checks so two context attempts can be
+distinguished. This does not itself establish that any captured pair
+caused the failure; the parser branch and status must agree.
+
+The exact vendor parser recognizes the context-priority key `0x3100`
+and values `0x3101`, `0x3102`, `0x3103` and `0x3357`. That rules out
+rejecting those values merely because the key is unknown. The exact
+SurfaceFlinger call's attributes are not yet observed, so no key is
+attributed as the cause. The v58 fatal and warning probes, 512 KiB
+non-overwriting EGL buffer, 50-second collection, nine-partition NV
+guard, read-only and unmounted partition checks, 120-second return,
+masked frame-start IRQ, and DSI0 host and PHY TX read holds remain.
+
+The v58 static collector rebuilt byte-identically with the pinned
+Zig ARM64 musl `-Oz` flags before the v59 collector was compiled with
+warnings as errors. Its SHA-256 is
+`200fa02ef28a795e5dc612abf82d057e7f522d4e90152cd9a371c16860ed8e6d`.
+Linux replay covered complete and malformed attribute events and the
+unchanged exec-trace loss checks; ShellCheck and shell syntax checks
+passed. The private repack changes only the trace helper and collector
+in the verified v58 inventory CPIO. CPIO and LZ4 round trips, signed
+ramdisk readback, SHA256_RSA4096 AVB verification, all five image
+hashes, and the 8 MiB `init_boot` capacity check passed. The v59
+signed `init_boot.img` has SHA-256
+`86587117798a50d74f2bbe4a7e1c55e848618227f6dfc0e90e89366d0609529b`;
+the other four images and Composer payload are byte-identical to v58.
+The saved v58 Fastboot capture and full `vendor_boot_b` readback pass
+the offline bundle checker. This is not a new live device check. An
+attended v59 boot requires separate approval and a fresh independently
+verified NV backup after stock A booted at the end of v58.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
