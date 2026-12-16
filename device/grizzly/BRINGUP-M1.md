@@ -14496,6 +14496,39 @@ against v60's mode 2 and site `0x33ab0`. A missing failure alone
 cannot establish context creation or first scanout. Check the timed
 return and verify stock A boot, fingerprint, VBMeta and enforcing state.
 
+###### Attended v61 Composer vendor link trial
+
+On 2026-12-16 the rescue and independent Mac verification passed for
+all nine read-only, unmounted NV partitions (3,392,151,552 bytes).
+Both staging checks included the complete 64 MiB `vendor_boot_b`
+readback. Android stayed off between the backup and the single v61
+slot B boot. USB verified the 130,997,712-byte payload.
+
+The latest retained `SYSTEM_LAST_KMSG` shows RenderEngine parsing
+`0x3098=3` in mode 1 (GLES), then `0x3100=0x3357` on the same thread.
+With the vendor link restored, v60's mode 2 rejection at `0x33ab0`
+and version 2 fallback disappeared. At 50 seconds the complete EGL
+and fatal buffers reported two attributes, one mode and zero direct
+bad-attribute, variant-result, null-return or fatal hits. A successful
+context return and first scanout remain unverified.
+
+Stock init started logd, servicemanager, the allocator, Composer,
+SurfaceFlinger and bootanim. The excerpt shows no `storageproxyd`
+start and the separate init-exec trace was incomplete. Servicemanager
+reported ready on `/dev/binder` before Composer started. Composer's
+PID repeatedly logged Binder calls to handle zero with code
+`1599098439` (`_PNG`) and `cannot find target node` from 38.436 to
+119.464 seconds. All five descriptor checks failed. The next step
+is to identify which Binder device receives these pings before
+changing service configuration.
+
+The timer requested a warm return at 120.005 seconds with
+`outer_binds_verified=1`. After USB reconnection, Fastboot reported
+B. The operator selected A and verified it before booting Android.
+Stock A completed boot with matching D1 fingerprint and VBMeta digest,
+SELinux and verity enforcing. Another trial requires fresh approval
+and a new verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
