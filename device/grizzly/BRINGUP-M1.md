@@ -14416,6 +14416,46 @@ This fixture is not authorized for a device boot by the offline build.
 A new attended trial requires separate reboot/flash approval and a fresh
 independently verified NV backup because stock A booted after v59.
 
+###### Attended v60 Composer EGL error-site trial
+
+On 2026-12-16 the rescue saved and independently verified all nine NV
+partitions (3,392,151,552 bytes), with each read-only and unmounted.
+Android stayed off between that backup and the single v60 slot B boot.
+The five staged images and full 64 MiB `vendor_boot_b` readback passed
+the bundle checker. The USB sender transferred and verified all
+130,997,668 bytes of the byte-matched Composer payload. The NV guard
+completed before stock init.
+
+The retained `SYSTEM_LAST_KMSG` contains one v60 `RenderEngine` fatal
+message, `EGLContext creation failed`. Its new probes recorded two
+`IMGeglCreateContext` calls on one thread, in order:
+
+| Attribute key and value | Internal field at `x19 + 40` | Direct `0x3004` site | Null-return status |
+| --- | ---: | --- | --- |
+| `0x3098` (`EGL_CONTEXT_CLIENT_VERSION`) = `3` | `2` | `0x33ab0` | `0x3004` (`EGL_BAD_ATTRIBUTE`) |
+| `0x3098` (`EGL_CONTEXT_CLIENT_VERSION`) = `2` | `2` | `0x33ab0` | `0x3004` (`EGL_BAD_ATTRIBUTE`) |
+
+For each event kind, the attribute, internal-field, direct-site and
+null-return probes reported two hits, two records and `complete=1`.
+The variant-result probe reported zero hits and `complete=1`. At
+`0x336f4`, the exact D1 library compares the internal field to `2`
+and branches on `>= 2` to `0x33ab0`, which assigns `0x3004`.
+This establishes that the observed rejection is controlled by the
+internal field before the parser evaluates whether either requested
+client version is acceptable. The trace does not establish how that
+field became `2`, or that changing the client-version attribute would
+help. The separate init-exec trace reported lost or unparsed events,
+so no display modeset or first scanout is claimed.
+
+The 120-second timed warm return requested, Fastboot returned and
+stock A was selected before booting Android. The exact stock D1
+fingerprint and VBMeta digest matched preflight; stock boot completed
+with SELinux and verity enforcing. The private backup, readback checks
+and retained trace remain off repo. A further slot B trial requires
+separate approval and a fresh NV backup after this stock A boot. The
+next offline check is to trace the source and meaning of the field at
+`x19 + 40` in the exact D1 `libIMGegl.so` and its API-binding path.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
