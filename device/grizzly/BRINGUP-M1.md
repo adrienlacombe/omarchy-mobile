@@ -14330,6 +14330,45 @@ the offline bundle checker. This is not a new live device check. An
 attended v59 boot requires separate approval and a fresh independently
 verified NV backup after stock A booted at the end of v58.
 
+###### Attended v59 Composer EGL attribute trial
+
+On 2026-12-16 the rescue saved and independently verified all nine NV
+partitions (3,392,151,552 bytes), with each read-only and unmounted.
+Android stayed off between that backup and the single v59 slot B boot.
+The five staged images and full 64 MiB `vendor_boot_b` readback passed
+the bundle checker. The USB sender transferred and verified all
+130,997,668 bytes of the byte-matched Composer payload. The NV guard
+completed before stock init.
+
+The retained v59 ramoops has one `RenderEngine` fatal message,
+`EGLContext creation failed`. Its `IMGeglCreateContext` probes recorded
+the following two calls from one thread, in order:
+
+| Attribute key | Value | Null-return status |
+| --- | ---: | --- |
+| `0x3098` (`EGL_CONTEXT_CLIENT_VERSION`) | `3` | `0x3004` (`EGL_BAD_ATTRIBUTE`) |
+| `0x3098` (`EGL_CONTEXT_CLIENT_VERSION`) | `2` | `0x3004` (`EGL_BAD_ATTRIBUTE`) |
+
+The EGL attribute and failure probes each reported two hits, two
+records and `complete=1`. This establishes the complete captured
+attribute pairs and null returns for these calls, not which internal
+check returned `0x3004`. The exact D1 parser compares `0x3098` at
+`0x336b0` and takes its recognized-key branch at `0x336f0`; for an
+internal API field below 2 it selects the nonnegative value at
+`0x33704` without rejecting `2` or `3` there. Several later paths
+set `0x3004`, so a branch-specific probe is needed before changing
+the caller or attributing the failure to the client version. The
+separate init-exec trace reported lost or unparsed events and is
+incomplete; no display modeset or first scanout is claimed.
+
+The timed warm return requested at 120 seconds, Fastboot returned,
+and stock A was selected before booting Android. The stock D1
+fingerprint and VBMeta digest matched the preflight; stock boot
+completed with SELinux and verity enforcing. The private backup,
+readback checks and retained ramoops remain off repo. A further
+slot B trial requires separate approval and a fresh NV backup after
+this stock A boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
