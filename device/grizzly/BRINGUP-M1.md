@@ -14456,6 +14456,46 @@ separate approval and a fresh NV backup after this stock A boot. The
 next offline check is to trace the source and meaning of the field at
 `x19 + 40` in the exact D1 `libIMGegl.so` and its API-binding path.
 
+###### Offline v61 Composer vendor link
+
+On 2026-12-16 a read-only stock A check showed that `/system/vendor`
+links to `/vendor` with label `u:object_r:vendor_file:s0`. The v60
+system image lacked this entry. Its vendor image already contained
+`libGLESv1_CM_powervr.so` and `libGLESv2_powervr.so` under `/lib64/egl`.
+
+D1's `GlobalDataInit` tries both libraries under `/system/vendor/lib64/egl`.
+The call at `0x65ca8` resolves through relocation `0x69530` to
+`PVRSRVLoadLibrary`, which passes the path to `dlopen`. The two
+handle checks populate global bytes `0x2104` and `0x2105`. When both
+are zero, `_TlsInit` stores 2 at thread offset 40. `IMGeglQueryAPI`
+maps 2 to `EGL_NONE`. A successful GLES bind would store 1.
+This explains how a missing link could produce v60's rejection.
+The loader results and bind order were not captured in v60.
+
+Extract only `outer_labels.erofs` from the private v54 payload.
+Run `repack-stock-composer-erofs.py INPUT OUTPUT --v61-outer-labels
+outer_labels.erofs --offline-tools --docker-image IMAGE` with the
+original restricted `composer-egl.tar.zst` and the pinned arm64 mkfs.
+Two builds produced 130,997,712 bytes with SHA-256
+`34fed639b60828805fc1f4795619acf773d1c202abacadab27295c7ea9537590`.
+Only `system.erofs` changed. Its extracted tree matched v60 apart
+from the added link. The inode contains the stock vendor label.
+Only `payload.bytes` and `payload.sha256` changed in the v60 inventory
+CPIO. This keeps the NV guard, EGL probes, 120-second return, masked
+mainline frame-start IRQ and DSI0 host and PHY TX read holds.
+
+The signed 8 MiB v61 `init_boot.img` has SHA-256
+`34b814ffe016120814f8a9cacd192251b7c0665cc661b9312d40b16fe2b153cb`.
+AVB, ramdisk readback and the five-image checker passed with saved
+v60 Fastboot observations and vendor boot readback. No v61 boot ran.
+For an approved trial repeat the v60 rescue and staging procedure
+with a fresh independently verified nine-partition backup, live slot
+checks and full vendor boot readback. Stop on any failure and return
+to stock A. Compare complete RenderEngine events for key `0x3098`
+against v60's mode 2 and site `0x33ab0`. A missing failure alone
+cannot establish context creation or first scanout. Check the timed
+return and verify stock A boot, fingerprint, VBMeta and enforcing state.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

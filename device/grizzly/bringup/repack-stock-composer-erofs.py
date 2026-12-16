@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Repack the exact private D1 Composer stream as four labeled RAM EROFS images.
+"""Repack the private D1 Composer stream as labeled RAM EROFS images.
+
+The v61 option adds the stock vendor link and a fifth image for outer labels.
 
 The input is the restricted-init ``composer-egl.tar.zst`` fixture. Its D1
 contents stay private; this script contains only hashes, layout, and labels.
@@ -157,7 +159,7 @@ def stage_labeled_parents(root):
     target.chmod(0o644)
 
 
-def build_images(work, image, offline_tools=False):
+def build_images(work, image, offline_tools=False, *, vendor_link=False):
     commands = ([
         "test -x /usr/bin/mkfs.erofs",
         "test -x /usr/bin/fsck.erofs",
@@ -186,11 +188,21 @@ def build_images(work, image, offline_tools=False):
                     "sh", "-ec", "\n".join(commands)], check=True)
     for part, expected in IMAGE_HASHES.items():
         path = work / "images" / f"{part}.erofs"
+        if vendor_link and part == "system":
+            expected = (65_724_416, "addd565ebdcfdec17117ffcbcf9d3b59c014fba21888287ac02adf0c451f0035")
         if (path.stat().st_size, digest(path)) != expected:
             raise ValueError(f"non-reproducible {part} EROFS image")
 
 
-def pack_images(images, output):
+def pack_images(images, output, *, outer_labels=None):
+    parts = PARTS
+    expected = (OUTPUT_SIZE, OUTPUT_SHA256)
+    if outer_labels is not None:
+        if digest(outer_labels) != "9455355d7090e7772dbb90d3e0ef33dfaef654167e3e91f971178341a142a089":
+            raise ValueError("v54 outer labels changed")
+        shutil.copyfile(outer_labels, images / "outer_labels.erofs")
+        parts = (*PARTS, "outer_labels")
+        expected = (130_997_712, "34fed639b60828805fc1f4795619acf773d1c202abacadab27295c7ea9537590")
     with NamedTemporaryFile(prefix=".grizzly-erofs-", suffix=".tar.zst",
                             dir=output.parent, delete=False) as temporary:
         temporary_path = Path(temporary.name)
@@ -199,7 +211,7 @@ def pack_images(images, output):
                                   stdin=subprocess.PIPE, stdout=temporary) as compressor:
                 with tarfile.open(fileobj=compressor.stdin, mode="w|",
                                   format=tarfile.USTAR_FORMAT) as stream:
-                    for part in PARTS:
+                    for part in parts:
                         path = images / f"{part}.erofs"
                         entry = tarfile.TarInfo(path.name)
                         entry.size = path.stat().st_size
@@ -212,9 +224,10 @@ def pack_images(images, output):
                     raise ValueError("Composer image compression failed")
             size = temporary_path.stat().st_size
             sha256 = digest(temporary_path)
-            if size > MAX_PAYLOAD or (size, sha256) != (OUTPUT_SIZE, OUTPUT_SHA256):
+            if size > MAX_PAYLOAD or (size, sha256) != expected:
                 raise ValueError(f"non-reproducible Composer archive: {size} bytes {sha256}")
             os.replace(temporary_path, output)
+            return size, sha256
         finally:
             temporary_path.unlink(missing_ok=True)
 
@@ -223,11 +236,13 @@ def main():
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("composer_tar_zst", type=Path, help="private exact D1 restricted Composer stream")
-    cli.add_argument("output", type=Path, help="private four-image EROFS tar.zst")
+    cli.add_argument("output", type=Path, help="private EROFS tar.zst")
     cli.add_argument("--docker-image", default="grizzly-d1-kbuild:local",
                      help="Debian arm64 image providing exact erofs-utils 1.8.6")
     cli.add_argument("--offline-tools", action="store_true",
                      help="require local Docker image and pinned preinstalled EROFS tools; disable network and pulls")
+    cli.add_argument("--v61-outer-labels", type=Path,
+                     help="use the pinned v54 outer_labels.erofs and add D1 /system/vendor -> /vendor")
     args = cli.parse_args()
     try:
         archive = args.composer_tar_zst.resolve(strict=True)
@@ -246,9 +261,13 @@ def main():
             extract_pinned_input(archive, root)
             stage_labeled_parents(root)
             make_contexts(root, work / "combined_file_contexts")
-            build_images(work, args.docker_image, args.offline_tools)
-            pack_images(work / "images", output)
-        print(f"{output}: {OUTPUT_SIZE} bytes sha256={OUTPUT_SHA256}")
+            if args.v61_outer_labels:
+                # GlobalDataInit opens both GLES modules via /system/vendor.
+                (root / "system/vendor").symlink_to("/vendor")
+            build_images(work, args.docker_image, args.offline_tools,
+                         vendor_link=args.v61_outer_labels is not None)
+            size, sha256 = pack_images(work / "images", output, outer_labels=args.v61_outer_labels)
+        print(f"{output}: {size} bytes sha256={sha256}")
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         cli.exit(1, f"D1 Composer EROFS repack failed: {error}\n")
 
