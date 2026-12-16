@@ -14369,6 +14369,53 @@ readback checks and retained ramoops remain off repo. A further
 slot B trial requires separate approval and a fresh NV backup after
 this stock A boot.
 
+###### Offline v60 Composer EGL error-site fixture
+
+The v59 trace captured the only attribute pair in each failed
+`IMGeglCreateContext` call but not the branch that set `0x3004`.
+The exact D1 function has fourteen direct `EGL_BAD_ATTRIBUTE`
+assignments. Its `0x33ba0` use of `0x3004` is a comparison with the
+`CFG_GenerateVariant` result, not a direct assignment. v60 adds
+read-only uprobes at the fourteen assignment instructions, at
+`0x336f4` for the recognized-key internal API mode, and at
+`0x33b9c` for the variant result. Each event is filtered to
+`RenderEngine` in the existing 512 KiB non-overwriting EGL trace
+instance. The collector reports bounded events with task IDs,
+per-kind counts and buffer-completeness checks. It calls no EGL
+function and changes no attribute, error state, display register or
+clock. The v59 NV guard, DSI0 host and PHY TX read holds, masked
+frame-start IRQ and independent 120-second return remain.
+
+The probe-site list was checked against the exact D1 disassembly:
+all fourteen direct assignments match the shell registration and
+collector allowlist; the variant comparison is excluded. Rebuilding
+the unchanged v59 collector with the pinned Zig ARM64 musl `-Oz`
+flags reproduced its SHA-256 exactly. The v60 static collector has
+SHA-256
+`79dd20945f9ccc67b84f0e2d4178b1ce2cbd453a11fb98d23cc7ee4b3acbda10`.
+Linux replay covered direct-site, API-mode and variant-return events,
+an invalid site and the existing buffer-loss checks. ShellCheck and
+shell syntax checks passed. The private repack changes only the
+trace helper and collector in the verified v59 inventory CPIO;
+its CPIO and LZ4 round trips, signed ramdisk readback, AVB
+SHA256_RSA4096 verification and 8 MiB capacity check passed. The
+v60 `init_boot.img` has SHA-256
+`a16496186eacb462c88bbb8ee0c4caec12a06eb73521c990e95b847261e0c75f`.
+The other four images and the Composer payload are byte-identical to
+v59. The five-image checker passed against the **saved v59** Fastboot
+capture and full `vendor_boot_b` readback; that is an offline size
+and provenance check, not current device acceptance.
+
+| Step and risk | Command or procedure | Expect and pass condition | Stop and return |
+| --- | --- | --- | --- |
+| Offline source and bundle, low | Run `test-stock-composer-exec-trace.py` in Linux, `shellcheck stock-composer-exec-trace.sh`, and `check-slot-b.py` against the v60 manifest and saved capture. | Replay, static checks, all image hashes, AVB and slot sizes pass. | Correct any failure offline; keep stock A running. |
+| Fresh backup rescue, high | After a new explicit approval, follow the guarded nine-partition NV rescue and independently verify `SHA256SUMS`, size, `ro=1` and unmounted state for every source. | All nine pass after the most recent stock A boot. | If any check fails, do not boot v60. Catch Fastboot, select A and boot stock Android. |
+| Single v60 boot, high | Recheck live Fastboot with `check-slot-b.py --require-healthy-a --before-rescue`, stage only the five suffixed B images, verify full `vendor_boot_b` readback, start `send-stock-composer.py`, then boot B once. Collect the existing ramoops after the 120-second return. | Pair each attribute and null-return with an API mode, direct error site or variant result by task ID and event order; require EGL buffer `complete=1`. | On any mismatch, failed guard, missing event or missed timer, make no inference from an incomplete trace. Catch Fastboot with Volume Down, select A and boot stock Android. |
+
+This fixture is not authorized for a device boot by the offline build.
+A new attended trial requires separate reboot/flash approval and a fresh
+independently verified NV backup because stock A booted after v59.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

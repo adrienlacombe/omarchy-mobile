@@ -94,11 +94,19 @@ def main():
         # before each null return. Keep events ordered and tied to the task.
         egl_trace = directory / "egl-trace"
         egl_trace.write_text(
-            '# tracer: nop\n# entries-in-buffer/entries-written: 4/4\n'
+            '# tracer: nop\n# entries-in-buffer/entries-written: 8/8\n'
             'RenderEngine-11017 [000] d.... 39.100: context_attribute: '
             '(0x33628) comm="RenderEngine" key=0x3098 val=0x3\n'
+            'RenderEngine-11017 [000] d.... 39.100: context_api: '
+            '(0x336f4) comm="RenderEngine" key=0x3098 mode=0x2\n'
+            'RenderEngine-11017 [000] d.... 39.101: bad_attr_33ab0: '
+            '(0x33ab0) comm="RenderEngine"\n'
+            'RenderEngine-11017 [000] d.... 39.101: context_failure: '
+            '(0x3445c) comm="RenderEngine" err=0x3004\n'
             'RenderEngine-11017 [000] d.... 39.101: context_attribute: '
             '(0x33628) comm="RenderEngine" key=0x3100 val=0x3101\n'
+            'RenderEngine-11017 [000] d.... 39.102: variant_result: '
+            '(0x33b9c) comm="RenderEngine" result=0x3004\n'
             'RenderEngine-11017 [000] d.... 39.102: context_failure: '
             '(0x3445c) comm="RenderEngine" err=0x3004\n'
             'RenderEngine-11017 [000] d.... 39.103: fatal_log: '
@@ -111,7 +119,17 @@ def main():
         assert "attribute tid=11017 key=0x3100 value=0x3101" in egl.stdout
         assert "null-return tid=11017 status=0x3004" in egl.stdout
         assert "attribute hits=2 reported=2 complete=1" in egl.stdout
-        assert "failure hits=1 reported=1 complete=1" in egl.stdout
+        assert "failure hits=2 reported=2 complete=1" in egl.stdout
+        assert "api-mode tid=11017 key=0x3098 mode=2" in egl.stdout
+        assert "bad-attribute branch tid=11017 site=0x33ab0" in egl.stdout
+        assert "variant-result tid=11017 status=0x3004" in egl.stdout
+        assert "bad-attribute branch hits=1 reported=1 complete=1" in egl.stdout
+        egl_trace.write_text(egl_trace.read_text().replace('bad_attr_33ab0:', 'bad_attr_33ba0:'))
+        invalid_site = subprocess.run([binary, "egl-replay", egl_trace],
+                                      capture_output=True, text=True)
+        assert invalid_site.returncode == 0
+        assert "bad-attribute branch hits=0 reported=0 complete=0" in invalid_site.stdout
+        egl_trace.write_text(egl_trace.read_text().replace('bad_attr_33ba0:', 'bad_attr_33ab0:'))
         egl_trace.write_text(egl_trace.read_text().replace('key=0x3100', 'key=oops'))
         malformed_egl = subprocess.run([binary, "egl-replay", egl_trace],
                                        capture_output=True, text=True)

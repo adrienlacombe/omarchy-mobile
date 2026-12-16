@@ -10,12 +10,16 @@ stock_composer_trace_cleanup() {
         if [ -f "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" ]; then
             printf '0\n' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" || :
         fi
-        if [ -f "$composer_egl_instance/events/grizzly_egl/context_failure/enable" ]; then
-            printf '0\n' > "$composer_egl_instance/events/grizzly_egl/context_failure/enable" || :
-        fi
-        if [ -f "$composer_egl_instance/events/grizzly_egl/context_attribute/enable" ]; then
-            printf '0\n' > "$composer_egl_instance/events/grizzly_egl/context_attribute/enable" || :
-        fi
+        for probe in context_failure context_attribute context_api variant_result; do
+            if [ -f "$composer_egl_instance/events/grizzly_egl/$probe/enable" ]; then
+                printf '0\n' > "$composer_egl_instance/events/grizzly_egl/$probe/enable" || :
+            fi
+        done
+        for site in 33a5c 33ab0 33dd8 33e2c 33e80 33ed4 33f28 34038 3408c 340e0 34300 34354 343a8 343fc; do
+            if [ -f "$composer_egl_instance/events/grizzly_egl/bad_attr_$site/enable" ]; then
+                printf '0\n' > "$composer_egl_instance/events/grizzly_egl/bad_attr_$site/enable" || :
+            fi
+        done
         "$bb" rmdir "$composer_egl_instance" || :
     fi
     if [ -d "$composer_fatal_instance" ]; then
@@ -27,8 +31,12 @@ stock_composer_trace_cleanup() {
     fi
     if [ -f "$composer_tracefs/uprobe_events" ]; then
         printf '%s\n' '-:grizzly_fatal/fatal_log' >> "$composer_tracefs/uprobe_events" || :
-        printf '%s\n' '-:grizzly_egl/context_failure' >> "$composer_tracefs/uprobe_events" || :
-        printf '%s\n' '-:grizzly_egl/context_attribute' >> "$composer_tracefs/uprobe_events" || :
+        for probe in context_failure context_attribute context_api variant_result; do
+            printf '%s\n' "-:grizzly_egl/$probe" >> "$composer_tracefs/uprobe_events" || :
+        done
+        for site in 33a5c 33ab0 33dd8 33e2c 33e80 33ed4 33f28 34038 3408c 340e0 34300 34354 343a8 343fc; do
+            printf '%s\n' "-:grizzly_egl/bad_attr_$site" >> "$composer_tracefs/uprobe_events" || :
+        done
     fi
     if [ -d "$composer_instance" ]; then
         printf '0\n' > "$composer_instance/tracing_on" || :
@@ -38,6 +46,20 @@ stock_composer_trace_cleanup() {
         printf '%s\n' "-:grizzly_exec/$probe" >> "$composer_tracefs/kprobe_events" || :
     done
     "$bb" umount "$composer_tracefs"
+}
+
+# All fourteen direct EGL_BAD_ATTRIBUTE assignments in the exact D1
+# IMGeglCreateContext. Offset 0x33ba0 only compares a variant result to
+# 0x3004; it does not assign that error and is sampled separately below.
+stock_composer_bad_attr_arm() {
+    for site in 33a5c 33ab0 33dd8 33e2c 33e80 33ed4 33f28 34038 3408c 340e0 34300 34354 343a8 343fc; do
+        printf 'p:grizzly_egl/bad_attr_%s %s:0x%s comm=$comm\n' \
+            "$site" "$composer_egl_lib" "$site" >> "$composer_tracefs/uprobe_events" || return 1
+        printf '%s\n' 'comm == "RenderEngine"' > \
+            "$composer_egl_instance/events/grizzly_egl/bad_attr_$site/filter" || return 1
+        printf '1\n' > \
+            "$composer_egl_instance/events/grizzly_egl/bad_attr_$site/enable" || return 1
+    done
 }
 
 stock_composer_trace_arm() {
@@ -114,6 +136,19 @@ stock_composer_trace_arm() {
            printf 'p:grizzly_egl/context_attribute %s:0x33628 comm=$comm key=%%x2:x32 val=%%x21:x32\n' "$composer_egl_lib" >> "$composer_tracefs/uprobe_events" &&
            printf '%s\n' 'comm == "RenderEngine"' > "$composer_egl_instance/events/grizzly_egl/context_attribute/filter" &&
            printf '1\n' > "$composer_egl_instance/events/grizzly_egl/context_attribute/enable" &&
+           # Record the internal API mode just after its load in the
+           # recognized 0x3098 branch. The compare at 0x336f4 may reject
+           # modes >= 2 before selecting either requested version.
+           printf 'p:grizzly_egl/context_api %s:0x336f4 comm=$comm key=%%x2:x32 mode=%%x3:x32\n' "$composer_egl_lib" >> "$composer_tracefs/uprobe_events" &&
+           printf '%s\n' 'comm == "RenderEngine"' > "$composer_egl_instance/events/grizzly_egl/context_api/filter" &&
+           printf '1\n' > "$composer_egl_instance/events/grizzly_egl/context_api/enable" &&
+           # CFG_GenerateVariant may return an EGL error without a direct
+           # 0x3004 assignment in this function. Capture its return value
+           # before the caller compares it at 0x33ba0.
+           printf 'p:grizzly_egl/variant_result %s:0x33b9c comm=$comm result=%%x0:x32\n' "$composer_egl_lib" >> "$composer_tracefs/uprobe_events" &&
+           printf '%s\n' 'comm == "RenderEngine"' > "$composer_egl_instance/events/grizzly_egl/variant_result/filter" &&
+           printf '1\n' > "$composer_egl_instance/events/grizzly_egl/variant_result/enable" &&
+           stock_composer_bad_attr_arm &&
            printf '%s\n' 'prio >= 5 && prio <= 6 && (comm == "surfaceflinger" || comm == "RenderEngine")' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/filter" &&
            printf '1\n' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" &&
            printf '1\n' > "$composer_egl_instance/tracing_on" &&
@@ -187,7 +222,7 @@ stock_composer_trace_arm() {
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec trace and separate exact D1 display fatal and EGL failure buffers armed before stock init'
+    stock_inventory_log 'Composer init exec trace and separate exact D1 display fatal and EGL error-site buffers armed before stock init'
 }
 
 stock_composer_trace_start() {

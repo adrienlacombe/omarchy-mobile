@@ -221,6 +221,19 @@ static void read_fatal_trace(void)
     fclose(source);
 }
 
+static bool known_bad_attribute_site(unsigned int site)
+{
+    switch (site) {
+    case 0x33a5c: case 0x33ab0: case 0x33dd8: case 0x33e2c:
+    case 0x33e80: case 0x33ed4: case 0x33f28: case 0x34038:
+    case 0x3408c: case 0x340e0: case 0x34300: case 0x34354:
+    case 0x343a8: case 0x343fc:
+        return true;
+    default:
+        return false;
+    }
+}
+
 /* A second instance uses the same verified liblog probe but selects only
  * warning/error output from the two display tasks. It does not call
  * eglGetError(), which would consume the thread's EGL error state. */
@@ -230,6 +243,8 @@ static void collect_egl_trace(FILE *source)
     unsigned int lines = 0, hits = 0, reported = 0, context_hits = 0;
     unsigned int context_reported = 0, attribute_hits = 0;
     unsigned int attribute_reported = 0, present = 0, written = 0;
+    unsigned int site_hits = 0, site_reported = 0, api_hits = 0;
+    unsigned int api_reported = 0, variant_hits = 0, variant_reported = 0;
     bool header_seen = false, complete = true;
     while (fgets(line, sizeof(line), source)) {
         if (++lines > 8192 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
@@ -240,6 +255,81 @@ static void collect_egl_trace(FILE *source)
             if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u",
                        &present, &written) == 2)
                 header_seen = true;
+            continue;
+        }
+        char *site_event = strstr(line, "bad_attr_");
+        if (site_event) {
+            unsigned int site;
+            int end = 0, tid;
+            char *task = strstr(line, "RenderEngine-");
+            if (!task || sscanf(task, "RenderEngine-%d", &tid) != 1 ||
+                tid <= 0 || !strstr(site_event, "comm=\"RenderEngine\"") ||
+                sscanf(site_event, "bad_attr_%x:%n", &site, &end) != 1 ||
+                !end || !known_bad_attribute_site(site)) {
+                complete = false;
+                continue;
+            }
+            site_hits++;
+            if (site_reported < 16) {
+                snprintf(report, sizeof(report),
+                         "display IMGeglCreateContext bad-attribute branch tid=%d site=0x%05x",
+                         tid, site);
+                trace_log(report);
+                site_reported++;
+            } else {
+                complete = false;
+            }
+            continue;
+        }
+        char *api = strstr(line, "context_api: ");
+        if (api) {
+            unsigned int key, mode;
+            int tid;
+            char *task = strstr(line, "RenderEngine-");
+            char *key_text = strstr(api, "key=");
+            char *mode_text = strstr(api, "mode=");
+            if (!task || sscanf(task, "RenderEngine-%d", &tid) != 1 ||
+                tid <= 0 || !strstr(api, "comm=\"RenderEngine\"") ||
+                !key_text || sscanf(key_text, "key=%x", &key) != 1 ||
+                (key != 0x3098 && key != 0x30fb) ||
+                !mode_text || sscanf(mode_text, "mode=%x", &mode) != 1) {
+                complete = false;
+                continue;
+            }
+            api_hits++;
+            if (api_reported < 8) {
+                snprintf(report, sizeof(report),
+                         "display IMGeglCreateContext api-mode tid=%d key=0x%04x mode=%u",
+                         tid, key, mode);
+                trace_log(report);
+                api_reported++;
+            } else {
+                complete = false;
+            }
+            continue;
+        }
+        char *variant = strstr(line, "variant_result: ");
+        if (variant) {
+            unsigned int result;
+            int tid;
+            char *task = strstr(line, "RenderEngine-");
+            char *value = strstr(variant, "result=");
+            if (!task || sscanf(task, "RenderEngine-%d", &tid) != 1 ||
+                tid <= 0 || !strstr(variant, "comm=\"RenderEngine\"") ||
+                !value || sscanf(value, "result=%x", &result) != 1) {
+                complete = false;
+                continue;
+            }
+            variant_hits++;
+            if (variant_reported < 8) {
+                snprintf(report, sizeof(report),
+                         "display IMGeglCreateContext variant-result tid=%d status=0x%04x",
+                         tid, result);
+                trace_log(report);
+                variant_reported++;
+            } else {
+                complete = false;
+            }
             continue;
         }
         char *attribute = strstr(line, "context_attribute: ");
@@ -338,6 +428,18 @@ static void collect_egl_trace(FILE *source)
     snprintf(report, sizeof(report),
              "display IMGeglCreateContext attribute hits=%u reported=%u complete=%d",
              attribute_hits, attribute_reported, complete);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "display IMGeglCreateContext bad-attribute branch hits=%u reported=%u complete=%d",
+             site_hits, site_reported, complete);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "display IMGeglCreateContext api-mode hits=%u reported=%u complete=%d",
+             api_hits, api_reported, complete);
+    trace_log(report);
+    snprintf(report, sizeof(report),
+             "display IMGeglCreateContext variant-result hits=%u reported=%u complete=%d",
+             variant_hits, variant_reported, complete);
     trace_log(report);
 }
 
