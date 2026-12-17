@@ -15540,6 +15540,32 @@ Stock A completed boot with the same fingerprint, VBMeta digest,
 verity and SELinux state as preflight. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7818763223)
 was posted and verified. Captures and backups remain private.
 
+###### Attended unchanged v67 retry
+
+On 2026-12-17 the fresh rescue recovered one USB framing error.
+All nine read-only, unmounted targets passed phone and independent
+host verification. After returning to Fastboot and selecting A,
+the unchanged v67 images passed staging and full vendor boot
+readback. The host issued one B boot request. The Mac did not
+detect Fastboot in the expected return window. The screen was
+black. Power and Volume Down recovered Fastboot. Stock A then
+completed boot with matching fingerprint, VBMeta digest, verity
+and SELinux state.
+
+No fresh console was available from ramoops or last_kmsg.
+DropBox changed its entry timestamps. Comparing all 11
+`SYSTEM_LAST_KMSG` bodies against the first v67 capture after
+removing the entry header and outer whitespace gave an identical
+set, including the five earlier collector messages. The 259 us
+result belongs to the first trial only. For repeat boots compare
+content against the prior capture before accepting any new sample.
+A changed header alone is insufficient.
+
+The retry provides no evidence of fixture guard completion, UIC
+outcome, service starts, storageproxyd activity or timer execution.
+The point of interruption is unknown. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7819251433)
+was posted and verified.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
