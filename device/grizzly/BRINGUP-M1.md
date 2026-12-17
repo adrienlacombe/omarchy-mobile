@@ -15411,6 +15411,58 @@ Calling the stock query adds an MMIO read. First establish a supported
 caller, powered lifetime and safe locking outside the interrupt and
 probe contexts. No such call or device operation was made here.
 
+###### Offline D1 pending-query safety and CPU 0 coverage after v66
+
+**Decision.** Leave active SGIA polling out. Although the pending
+callback reads bit 26, the complete call can change power and IRQ
+state. No safe passive caller during the 0xd085 wait was established.
+
+* The D1 GKI permitted-import table includes `irq_get_irqchip_state`.
+  BTF confirms pending selector 0 and chip offsets 0x70, 0x78 and
+  0xc8 for bus lock, sync unlock and state query. At Image
+  0x3f13d8–0x3f13e8 the getter requests bus locking. The descriptor
+  helper invokes the bus hook at 0x18e6f4 before the raw IRQ-save
+  lock. The getter calls the state hook at 0x3f1444. Unlock restores
+  IRQ state at 0x18e83c before the sync hook at 0x18e86c.
+* GIA chip relocations select 0x53a4 and 0x547c for the bus hooks.
+  With a PM domain attached (device +592), `gia_get_power` calls
+  synchronous `__pm_runtime_resume(dev, 4)` at 0x5c48. A negative
+  result reaches a warning at 0x5c84. The void bus lock cannot veto
+  the subsequent read. Unlock updates last_busy at 0x54b4 and
+  requests an asynchronous autosuspend put at 0x54c0 (flags 0xd).
+  The SGIA DT references HSIO-S 0x1a. Its force-on initialization
+  gives no lifetime guarantee through shutdown.
+* Runtime resume calls `gia_restore_state` at 0x3170 with register
+  writes at 0x39c0 and 0x3a10. Suspend and resume can disable and
+  enable the parent IRQ (0x3088 and 0x31ac). These are possible
+  effects. The v66 trace does not show whether they occurred.
+  Avoid queries from probes, timers and IRQ context. A sleepable
+  worker still lacks a proven powered interval, can perturb PM
+  and can run after the waiter exits. Avoid direct MMIO.
+
+**Passive alternative.** Reuse the startup CPU 0 idle and IRQ
+filters in the same monotonic shutdown instance. Keep the mapped
+ufshcd action and parent on every CPU. Count other CPU 0 IRQ entries
+and idle entries/exits separately before the existing row whitelist.
+Keep counts, first/last offsets and the longest gap including both
+edges from send to first matching parent or expiry. Separate any
+expiry-to-parent activity. Treat missing initial idle state as
+unknown and reject loss markers. Preserve the 25-probe profile check
+and reserve room for the summary in the same write as `wl_end`.
+Activity shows CPU progress. Silence cannot prove masking or date
+the controller signal.
+
+A host replay reconstructed both 58-row streams with a synthetic
+clean profile. A temporary collector model summarized injected IRQ
+and idle events through first parent (v65, 33 us) or expiry (v66,
+530659 us). With 0, 3 and 30 events for v65 and 0, 3 and 30000 for
+v66, stripping the summary reproduced baseline replay output byte
+for byte. The runs used five and six writes respectively within the
+nine-write budget and rejected an injected loss marker. This checks
+packing only. Live buffer retention, scheduling and restart timing
+remain untested. The NV guard, 120-second return and device images
+are unchanged.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
