@@ -10,7 +10,7 @@
 #include <time.h>
 #include <unistd.h>
 
-static int output, live, started, ended;
+static int output, profile, live, started, ended;
 static unsigned leaf, sequence, rows;
 static char batch[870], line[1024];
 static size_t used, partial;
@@ -18,7 +18,7 @@ static size_t used, partial;
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS65 %u %s %u %s\n",
+    int n = snprintf(msg, sizeof(msg), "<6>UFS66 %u %s %u %s\n",
                      ++sequence, state, rows, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
@@ -57,16 +57,44 @@ static int numeric(char *s)
     return 1;
 }
 
+static const char *const events[] = {
+    "wl_begin", "wl_end", "power_call", "power_join", "suspend_call",
+    "suspend_ret", "uic_dispatch", "uic_sent", "uic_expired",
+    "uic_wait_lock", "uic_clear", "uic_cleared", "uic_read_result",
+    "uic_enter", "uic_before_is", "uic_first_is", "uic_irq",
+    "uic_before_ack", "uic_after_ack", "uic_lock", "uic_locked",
+    "uic_present", "uic_absent", "uic_reply", "uic_exit", NULL
+};
+
+// The startup probes are gone. Require each shutdown probe exactly once
+// and zero missed hits through wl_end, including both boundary hits.
+static int check_profile(void)
+{
+    char data[8192], name[80], extra;
+    unsigned seen = 0, hits, missed;
+    size_t len = 0;
+    while (len < sizeof(data)-1) {
+        ssize_t n = read(profile, data+len, sizeof(data)-1-len);
+        if (n < 0) return -1;
+        if (!n) break;
+        len += n;
+    }
+    if (!len || len == sizeof(data)-1 || data[len-1] != '\n' ||
+        memchr(data, 0, len)) return -1;
+    data[len] = 0;
+    for (char *p = strtok(data, "\n"); p; p = strtok(NULL, "\n")) {
+        if (sscanf(p, "%79s %u %u %c", name, &hits, &missed, &extra) != 3 || missed)
+            return -1;
+        unsigned i = 0;
+        while (events[i] && strcmp(events[i], name)) i++;
+        if (!events[i] || (seen & (1u << i)) || (i < 2 && hits != 1)) return -1;
+        seen |= 1u << i;
+    }
+    return seen == (1u << 25)-1 ? 0 : -1;
+}
+
 static int record(char *s)
 {
-    static const char *const events[] = {
-        "wl_begin", "wl_end", "power_call", "power_join", "suspend_call",
-        "suspend_ret", "uic_dispatch", "uic_sent", "uic_expired",
-        "uic_wait_lock", "uic_clear", "uic_cleared", "uic_read_result",
-        "uic_enter", "uic_before_is", "uic_first_is", "uic_irq",
-        "uic_before_ack", "uic_after_ack", "uic_lock", "uic_locked",
-        "uic_present", "uic_absent", "uic_reply", "uic_exit", NULL
-    };
     unsigned cpu, sec, us, irq, hw;
     char name[32], clean[64], row[192];
     int offset = 0;
@@ -78,7 +106,7 @@ static int record(char *s)
         return -1;
     char *body = start + offset;
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly65")) return -1;
+        if (live || strcmp(body, "grizzly66")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -107,17 +135,25 @@ static int record(char *s)
             body++;
             while (*body == ' ') body++;
             if (!numeric(body) || (!*body && strncmp(name, "wl_", 3))) return -1;
-            if (!strcmp(name, "wl_end")) ended = 1;
+            if (ended && !strcmp(name, "wl_end")) return -1;
         }
     }
     int n = snprintf(row, sizeof(row), "%u.%06u/%u %s %s|", sec, us, cpu, name, body);
     if (n <= 0 || (size_t)n >= sizeof(row)) return -1;
-    if (used + n >= sizeof(batch) && flush("data")) return -1;
+    if (used + n >= sizeof(batch) && flush(ended ? "tail" : "data")) return -1;
     memcpy(batch + used, row, n + 1);
     used += n;
     rows++;
     if (!started) return flush("live");
-    if (!strcmp(name, "uic_expired") || !strcmp(name, "wl_end") ||
+    // Commit the checked boundary in the same write as the final row.
+    // The restart can beat even a 2 ms wait for more pipe activity.
+    if (!strcmp(name, "wl_end")) {
+        if (check_profile()) return -1;
+        ended = 1;
+        return flush("end");
+    }
+    if (ended) return !strcmp(name, "gia_irq_handler_exit") ? flush("tail") : 0;
+    if (!strcmp(name, "uic_expired") ||
         (!strcmp(name, "uic_sent") && strstr(body, "arg1=0xd0850000")))
         return flush("data");
     return 0;
@@ -137,28 +173,12 @@ static int consume(const char *buf, size_t n)
 }
 
 #ifndef REPLAY
-// Startup probes have already been removed. A missing profile or missed
-// kprobe makes the terminal record inconclusive even with an intact pipe.
-static int check_profile(int fd)
-{
-    char data[8192], name[80];
-    ssize_t n = read(fd, data, sizeof(data)-1);
-    if (n <= 0 || (size_t)n == sizeof(data)-1) return -1;
-    data[n] = 0;
-    unsigned count = 0, hits, missed;
-    for (char *p = strtok(data, "\n"); p; p = strtok(NULL, "\n")) {
-        if (sscanf(p, "%79s %u %u", name, &hits, &missed) != 3 || missed) return -1;
-        count++;
-    }
-    return count == 25 ? 0 : -1;
-}
-
 static int collect(void)
 {
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
-    int profile = open("../../kprobe_profile", O_RDONLY);
+    profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly65", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly66", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;
@@ -168,7 +188,7 @@ static int collect(void)
         if (ready < 0 && errno == EINTR) continue;
         if (ready < 0 || (pipe.revents & (POLLERR | POLLHUP | POLLNVAL))) return -1;
         if (!ready) {
-            if (ended) return partial ? -1 : check_profile(profile);
+            if (ended) return partial ? -1 : 0;
             continue;
         }
         char buf[4096];
@@ -183,6 +203,7 @@ int main(int argc, char **argv)
 {
     if (argc != 2 || sscanf(argv[1], "%u", &leaf) != 1 || !leaf) return 1;
 #ifdef REPLAY
+    profile = open("kprobe_profile", O_RDONLY);
     output = STDOUT_FILENO;
     char buf[37];
     ssize_t n;
@@ -195,5 +216,9 @@ int main(int argc, char **argv)
     int bad = collect();
 #endif
     // "end" is a transport boundary only. Check the event chain separately.
-    return flush(bad ? "incomplete" : "end") || bad;
+    if (bad) {
+        flush("incomplete");
+        return 1;
+    }
+    return used && flush("tail");
 }

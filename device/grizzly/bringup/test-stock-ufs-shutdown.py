@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: MIT
 """Replay synthetic D1 shutdown records. No tracefs mount or device needed."""
 from pathlib import Path
+import re
+import select
 import subprocess
 import tempfile
 
@@ -31,7 +33,7 @@ def capture(timeout):
         emit("uic_exit", "handled=1", 0)
         emit("gia_irq_handler_exit", parent, 0, False)
 
-    emit("tracing_mark_write", "grizzly65", probe=False)
+    emit("tracing_mark_write", "grizzly66", probe=False)
     emit("wl_begin")
     for attr in ("8118", "d085"):
         late = timeout and attr == "d085"
@@ -62,8 +64,16 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-DREPLAY",
                     HERE / "stock-ufs-shutdown.c", "-o", exe], check=True)
 
+    names = re.findall(r"^    stock_ufs_uic_add (\w+)", (HERE / "stock-ufs-shutdown.sh").read_text(), re.M)
+    shared = (HERE / "stock-ufs-uic-trace.sh").read_text().split("stock_ufs_uic_timing_enable() {")[1].split("\n}")[0]
+    names += re.findall(r"^    stock_ufs_uic_add (\w+)", shared, re.M)
+    assert len(set(names)) == len(names) == 25
+    profile = Path(tmp) / "kprobe_profile"
+    good = "".join(f"{name:44} 1 0\n" for name in sorted(names))
+    profile.write_text(good)
+
     def replay(data, ok):
-        result = subprocess.run([exe, "365"], input=data, text=True, capture_output=True)
+        result = subprocess.run([exe, "365"], input=data, cwd=tmp, text=True, capture_output=True)
         assert result.returncode == int(not ok), result.stdout
         assert "private" not in result.stdout and "ufshcd" not in result.stdout
         records = result.stdout.splitlines()
@@ -72,13 +82,16 @@ with tempfile.TemporaryDirectory() as tmp:
         for seq, record in enumerate(records, 1):
             assert len(record) < 960
             count += record.count("|")
-            assert record.startswith(f"<6>UFS65 {seq} ")
+            assert record.startswith(f"<6>UFS66 {seq} ")
             assert int(record.split()[3]) == count
         if ok:
             assert count == len(data.splitlines())
-            assert " live " in records[0] and " end " in records[-1]
+            assert " live " in records[0]
+            boundary, = [r for r in records if " end " in r]
+            assert boundary.endswith(" wl_end |")
+            assert all(" tail " in r for r in records[records.index(boundary)+1:])
         else:
-            assert " end " not in result.stdout
+            assert " incomplete " in records[-1]
         return result.stdout
 
     assert "uic_reply cmd=2 arg1=0xd0850000" in replay(capture(False), True)
@@ -87,7 +100,39 @@ with tempfile.TemporaryDirectory() as tmp:
     assert output.index("uic_expired") < output.index("suspend_ret ret=-110") < output.index("uic_absent")
     for damaged in (trace[:-3], trace.split("wl_end")[0], trace.replace("irq=365", "irq=364"),
                     trace.replace("wl_end", "LOST EVENTS"), trace.replace("ret=-110", "ret=private"),
-                    trace.replace("grizzly65", "wrong"), trace.replace("wl_begin", "wl_end"),
+                    trace.replace("grizzly66", "wrong"), trace.replace("wl_begin", "wl_end"),
                     trace + trace, trace + "x" * 2048):
         replay(damaged, False)
-    print("shutdown replay passed for success, timeout, late IRQ, loss and malformed streams")
+    for broken in (good.replace("1 0", "1 1", 1), good[:-1], good.split("\n", 1)[1],
+                   good.replace("wl_end", "wl_begin"), good.replace("wl_begin", "unknown"),
+                   good.replace("1 0", "0 0"), good + "extra 1 0\n"):
+        profile.write_text(broken)
+        assert " end " not in replay(trace, False)
+    profile.unlink()
+    assert " end " not in replay(trace, False)
+    profile.write_text(good)
+
+    # Move the late IRQ beyond wl_end and keep stdin open until confirmation.
+    lines = trace.splitlines(keepends=True)
+    split = max(i for i, line in enumerate(lines) if "gia_irq_handler_entry" in line)
+    head = "".join(lines[:split] + [lines[-1]])
+    tail = "".join(lines[split:-1])
+    assert " tail " in replay(head + tail, True)
+    assert " end " in replay(head + "LOST EVENTS\n", False)
+    with subprocess.Popen([exe, "365"], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          bufsize=0) as proc:
+        try:
+            proc.stdin.write(head.encode())
+            output = b""
+            while b" end " not in output:
+                assert select.select([proc.stdout], [], [], 2)[0], "confirmation waited for EOF"
+                chunk = proc.stdout.read(4096)
+                assert chunk
+                output += chunk
+            assert output.endswith(b" wl_end |\n") and proc.poll() is None
+            rest, _ = proc.communicate(tail.encode(), timeout=2)
+            assert proc.returncode == 0 and b" tail " in rest and b"uic_absent" in rest
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+    print("shutdown replay, immediate confirmation, profile rejection and late IRQ tail passed")

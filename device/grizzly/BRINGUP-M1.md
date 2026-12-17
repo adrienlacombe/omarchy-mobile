@@ -15227,6 +15227,38 @@ Verified boot metadata, verity mode and enforcing state matched the
 previous stock A postflight. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7817357816)
 was posted and checked. Private images and captures remain local.
 
+###### Offline v66 D1 shutdown confirmation
+
+The v65 window for a final write was short. Its last retained
+batch contained `wl_end`, then the restart message followed 1,384 µs
+later. v66 checks the pre-opened kprobe profile as soon as it parses
+`wl_end`. It writes that row and the `end` confirmation in the same
+console message. The independent 120-second return never waits for
+the reader. Only the reader changed in the v65 archive. Use the same
+static build command, packing options and NV guard as v65.
+
+Require consecutive `UFS66` sequences from `live`, correct cumulative
+row counts and one `end` message ending in `wl_end`. This requires
+all 25 expected probe names exactly once, zero reported misses and
+one hit each on the opening and closing probes. Inspect command,
+reply and IRQ ordering separately. The optional 2 ms drain now
+follows confirmation. Later IRQ rows use `tail` messages outside
+the profile snapshot. Flag any loss, gap or `incomplete` message.
+If an expected late IRQ is missing, its fate remains unknown.
+
+Offline ARM64 replay reconstructed the 58 retained v65 rows with a
+synthetic clean profile. Message five contained `end 58` and the
+closing row. Open-pipe replay confirmed the boundary before EOF
+and retained a subsequent absent-command IRQ. Invalid profiles,
+loss and truncated input were rejected. BusyBox routing tests,
+signed ramdisk readback, AVB verification and five image checksums
+passed. The v4 header matched except for ramdisk size. The private
+packaging tool deferred its missing legacy GKI import to the unused
+legacy signing path. The AVB signing path was unchanged.
+
+Live profile availability and console retention remain unverified.
+A device run needs separate approval and a fresh verified NV backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
