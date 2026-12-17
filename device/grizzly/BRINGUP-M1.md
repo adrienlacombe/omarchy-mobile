@@ -15259,6 +15259,49 @@ legacy signing path. The AVB signing path was unchanged.
 Live profile availability and console retention remain unverified.
 A device run needs separate approval and a fresh verified NV backup.
 
+###### Attended v66 D1 shutdown confirmation
+
+On 2026-12-17 the rescue recovered one USB framing error. All nine
+unmounted, read-only partitions passed phone and independent host
+digest checks. Fastboot returned to A before staging. The v66 image
+checks and vendor boot readback passed. One B boot parsed 9,958/9,958
+startup events with zero missed hits across 21 startup probes. Both
+lane commands returned zero. The guard passed with five parents and
+nine targets read-only.
+
+The live marker arrived at 117.390222 s. The independent warm return
+request appeared at 120.004779 s. Six consecutive collector messages
+closed with `UFS66 6 end 58` and `wl_end`, confirming the 25-probe
+profile through that row. No tail messages were retained. The final
+write preceded the restart message by 1,545 µs (printk times).
+
+After the successful 0x8118 command the suspend path issued 0xd085=1.
+Offsets below use the mono trace clock relative to the send on CPU 6
+at 120.009356 s.
+
+| Offset (µs) | Observation |
+| ---: | --- |
+| 530,659 | Wait expired |
+| 530,696–530,715 | Command pointer cleared, waiter and suspend call returned -110 |
+| 531,729 | CPU 0 entered HSIO parent IRQ 69 |
+| 531,742–531,746 | IRQ 365 action and UFS handler entered |
+| 531,754–531,769 | IS 0x400, IE 0x171ef5, ack, lock and absent command |
+| 532,001–532,009 | Unhandled exit and parent exit |
+
+CPU 0 entered the parent 1,033 µs after pointer clear. Parent entry
+to UFS handler took 17 µs versus 4 µs on v65. The wait had already
+expired before this parent entry. The trace cannot separate late
+controller assertion from delayed delivery to CPU 0 or identify the
+command from a cleared slot alone. A later handled IRQ had pending
+0x40. The separate hsios_gpio_ref_clk timeout recurred.
+
+The retained SYSTEM_LAST_KMSG tail contained no service starts,
+Composer launches or storageproxyd references. Earlier service
+coverage is incomplete because the log was truncated. Stock A
+completed boot and matched preflight including vbmeta digest, verity
+and SELinux state. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7817798521)
+was posted and checked. Private captures and backups remain local.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
