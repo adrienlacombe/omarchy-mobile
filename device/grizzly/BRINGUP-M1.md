@@ -14529,6 +14529,50 @@ Stock A completed boot with matching D1 fingerprint and VBMeta digest,
 SELinux and verity enforcing. Another trial requires fresh approval
 and a new verified backup.
 
+###### Offline D1 Binder investigation after v61
+
+The latest retained boot has 75 failed handle-zero Composer pings
+with code `0x5f504e47` and error `-22`. System servicemanager was
+ready on `/dev/binder`. The fixture exposes separate binderfs devices
+for binder, hwbinder and vndbinder. Restricted init starts no vendor
+service manager and the payload lacks `/vendor/bin/vndservicemanager`.
+The collector's denied stat does not tell us whether Composer can
+open `/dev/vndbinder`.
+
+The exact D1 payload's vendor linker namespace resolves native
+`libbinder.so` locally and imports `libbinder_ndk.so` from the system
+side. System libbinder defaults to `/dev/binder`. Vendor libbinder
+defaults to `/dev/vndbinder` and falls back to `/dev/binder` if
+the driver readability check fails. When the driver is readable,
+a missing vendor manager executable only triggers a warning.
+
+Composer constructs the name `libdisplaycolor.so` and calls the loader
+at `0x9eb80`, which calls dlopen at `0x155958`. This plugin is the
+only other vendor binary in the payload referencing the native
+`android::defaultServiceManager` symbol besides libbinder itself.
+It calls that function at `0x4ac28` before using the name
+`displaycolor`, listed in vendor vndservice_contexts. Vendor libbinder
+requests the context object at `0x51ad0` and can sleep one second
+at `0x51cac` before retrying. Its handle-zero ping at `0x82cec`
+matches the logged code. The HIDL path uses `0x0f504e47`, but system
+libbinder can send the same ping as vendor libbinder.
+
+An unserved vendor Binder context during display color setup is the
+leading hypothesis. The log cannot establish plugin execution or the
+selected driver. For a passive follow-up, arm before Composer starts
+and correlate by process, thread and time. These D1 ELF file offsets
+match virtual addresses in the executable LOAD segments.
+
+- Check the display color call at `0x4ac28` and return at `0x4ac2c`.
+- In vendor libbinder capture the driver path in x0 at `0x6effc`
+  and the signed open result in w0 at `0x6f000`.
+- Filter IPCThreadState::transact at vendor `0x82f40` and system
+  `0x90b80` for w1 zero and w2 equal to `0x5f504e47`. Match the
+  emitting library to the kernel failures and check trace loss.
+
+Keep the nodes distinct and leave service startup unchanged until
+the driver is identified. No device operation was part of this check.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
