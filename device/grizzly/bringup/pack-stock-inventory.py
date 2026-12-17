@@ -522,7 +522,8 @@ def pack(args):
                 if args.ufs_pre_on_trace:
                     write_payload(root / "grizzly-inventory/ufs-pre-on-trace", b"", 0o644)
                 if args.ufs_uic_trace:
-                    write_payload(root / "grizzly-inventory/ufs-uic-trace", b"", 0o644)
+                    marker = b"irq-timing-v1\n" if args.ram_composer_uic_irq_timing else b""
+                    write_payload(root / "grizzly-inventory/ufs-uic-trace", marker, 0o644)
                     write_payload(root / "grizzly-inventory/stock-ufs-uic-trace.sh",
                                   (HERE / "stock-ufs-uic-trace.sh").read_bytes(), 0o644)
                 if sampler is not None:
@@ -705,6 +706,8 @@ def pack(args):
             print("UFS power trace prototype records stock UFS MMIO reads and power votes.")
         if args.ufs_uic_trace:
             print("Stock UIC trace records capability requests, wait results and interrupt status.")
+        if args.ram_composer_uic_irq_timing:
+            print("UIC IRQ timing stops after the NV guard without starting the Composer receiver.")
         if args.ram_composer_uic_capture_only:
             print("Composer UIC capture-only mode returns at 50 seconds before payload receive.")
         if args.ufs_pre_on_trace:
@@ -805,6 +808,8 @@ def main():
                         help="use bounded 120-second Composer return for delayed USB discovery")
     parser.add_argument("--ram-composer-uic-trace", action="store_true",
                         help="arm the bounded stock UIC lane trace before Composer's UFS load")
+    parser.add_argument("--ram-composer-uic-irq-timing", action="store_true",
+                        help="capture D1 lane IRQ timing and stop after the NV guard with the 120-second return")
     parser.add_argument("--ram-composer-uic-capture-only", action="store_true",
                         help="capture UIC and NV guard, then return in 50 seconds before Composer payload")
     args = parser.parse_args()
@@ -821,6 +826,11 @@ def main():
         if not args.ram_composer:
             parser.error("--ram-composer-uic-trace requires --ram-composer")
         args.ufs_uic_trace = True
+    if args.ram_composer_uic_irq_timing and (
+            not args.ram_composer_uic_trace or not args.ram_composer_late_usb or
+            args.ram_composer_uic_capture_only):
+        parser.error("--ram-composer-uic-irq-timing requires --ram-composer-uic-trace "
+                     "and --ram-composer-late-usb without the 50-second capture marker")
     if args.ram_composer_uic_capture_only and (
             not args.ram_composer_uic_trace or not args.ram_composer_exec_trace or
             args.ram_composer_late_usb):

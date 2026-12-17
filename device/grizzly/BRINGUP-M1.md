@@ -14713,6 +14713,54 @@ window. Record only pointer presence. This can separate late handler
 entry from delay inside the handler without new MMIO, interrupt mask
 changes or longer waits. No device operation was part of this review.
 
+###### Offline v63 D1 UFS IRQ timing fixture
+
+On 2026-12-17 v63 reused the verified v62 boot chain. Add
+`--ram-composer-uic-irq-timing` to the Composer UIC, exec-trace and
+late-USB options. This puts `irq-timing-v1` and a newline in the UIC
+marker. An empty marker keeps the original seven probes. The timing
+mode retains the independent 120-second return, including its fallback.
+It exports the trace before the final partition scan. If the scan
+succeeds it runs the unchanged NV guard and stops before the USB
+receiver. Do not start a Composer sender for this fixture. A failed
+scan cannot establish an NV guard pass.
+
+The additional fourteen probes sample registers and command RAM on
+the same monotonic clock. No extra MMIO, interrupt enable writes or
+wait extensions are needed. Match events by CPU, handler boundaries,
+status, command and time. One handler can loop over several statuses.
+
+| D1 site | What it bounds |
+| --- | --- |
+| `ufshcd_intr+0x4`, `+0x3c`, `+0x44` | Handler entry after PACIASP and either side of the first IS read |
+| `+0xe0`, `+0xec`, `+0xf8` | IS and IE, acknowledgement call and its nonzero enabled-status path |
+| `+0x104`, `+0x110` | Before and after acquiring the host lock |
+| `+0x118`, `+0x1c8` | Active command present or absent after the locked load. The absent probe requires enabled bit 10 to exclude the other path into this block. |
+| `+0x184`, `+0xac8` | Reply and handler return value |
+| `ufshcd_wait_for_uic_cmd+0x80`, `+0x40`, `+0x50`, `+0x54`, `+0x68` | Timeout branch before logging, waiter lock acquisition start, either side of active-pointer clear and signed result |
+
+Require `complete=1`, `profile probes=21 missed=0` and the relevant
+ordered events. The export keeps up to 16 preceding and 16 following
+rows per lane wait and follows a timeout through a late absent-command
+exit. More than 128 selected rows, dropped records, unparsed input or
+an unfinished wait invalidate the timing summary. A complete buffer
+alone does not prove a unique match.
+
+If the matching handler enters after waiter cleanup, the delay precedes
+that entry. If it entered earlier, check for a gap across the IS read,
+acknowledgement or lock before attributing the delay. A late entry
+cannot distinguish late hardware assertion from delayed CPU delivery.
+Treat missing or overlapping evidence as inconclusive. Probe overhead
+can change the race.
+
+Only init, the UIC marker and its trace helper changed in the inventory.
+The four other images matched v62. Offline checks covered the D1 probe
+sites, BusyBox replay of both timing patterns and success, loss and
+profile rejection, mock registration and cleanup, CPIO and ramdisk
+readback, AVB verification and image checksums. No live probes were
+armed. An attended run needs separate approval and a fresh verified
+nine-partition backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

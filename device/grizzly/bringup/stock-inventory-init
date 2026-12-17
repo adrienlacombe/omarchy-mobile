@@ -825,6 +825,7 @@ usb2_requested=no
 refclk_requested=no
 ufs_trace_requested=no
 ufs_uic_requested=no
+ufs_irq_timing=no
 ufs_cpm_requested=no
 ufs_pre_on_requested=no
 ufs_psm1_requested=no
@@ -954,6 +955,16 @@ if [ -e "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ]; then
        [ ! -f "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ] ||
        [ ! -f "$ufs_uic_helper" ] || [ -L "$ufs_uic_helper" ]; then
         end_inventory "UFS UIC trace fixture is ambiguous or incomplete"
+    fi
+    if [ -s "$ufs_uic_marker" ]; then
+        late=/grizzly-inventory/ram-composer-late-usb
+        if [ "$fixture" != composer ] || [ "$nv_guard_requested" != yes ] ||
+           [ ! -f "$late" ] || [ -L "$late" ] || [ -s "$late" ] ||
+           [ "$("$bb" wc -c < "$ufs_uic_marker")" -ne 14 ] ||
+           [ "$("$bb" cat "$ufs_uic_marker")" != irq-timing-v1 ]; then
+            end_inventory "invalid UIC timing fixture"
+        fi
+        ufs_irq_timing=yes
     fi
     # shellcheck source=stock-ufs-uic-trace.sh
     . "$ufs_uic_helper"
@@ -1167,6 +1178,9 @@ if stock_inventory_scan /sys/class/block yes; then
         stock_nv_guard "$bb" /sys/class/block /proc/self/mountinfo /grizzly-inventory/nv-ro "$nv_snapshot_output" ||
             end_inventory "NV guard failed"
         if [ "$fixture" = composer ]; then
+            if [ "$ufs_irq_timing" = yes ]; then
+                end_inventory "UIC IRQ timing finished capture_ok=$ap_trace_ok nv_guard=passed"
+            fi
             if [ "$composer_uic_capture_only" = yes ]; then
                 end_inventory "Composer UIC capture-only finished capture_ok=$ap_trace_ok nv_guard=passed"
             fi
