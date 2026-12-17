@@ -14796,6 +14796,67 @@ completed boot with matching D1 fingerprint and VBMeta digest, SELinux
 and verity enforcing. Another trial requires separate approval and a
 fresh verified backup.
 
+###### Offline D1 CPU 0 interrupt delivery comparison
+
+On 2026-12-17 the saved v62 and v63 boot, vendor_kernel_boot and
+DTBO images compared byte for byte equal. Applying overlay 19 to
+each of the two supplied base trees gives the same UFS route.
+
+* D1 `ufs.ko` calls `ufshcd_pltfrm_init` at module offset `0xe61c`.
+  In the uncompressed kernel, `0xecf034` calls `platform_get_irq`
+  with index zero. The result passes through `0xecf6dc` to the
+  init call and into `devm_request_threaded_irq` at `0xeb9a64`.
+  The primary function is `ufshcd_intr` (`0xebb52c`), with a null
+  thread function and action name `ufshcd`. The later multi-queue
+  interrupt setup is separate.
+* The first `3c2d0000.ufs` interrupt specifier selects level SGIA
+  `0x3c272040` input 26. The parent is level-high GICv3 SPI 378
+  (INTID 410). HSIO pinctrl also references this SGIA on input 31.
+  A parent entry alone cannot identify a UFS completion.
+* In D1 `irq-gia-lib.ko`, `gia_irq_handler_chained` calls
+  `gia_process_each_status_reg` at `0x3c38`. The latter passes
+  the domain and selected input to `generic_handle_domain_irq`
+  at `0x67ac`. Linux IRQ 365 is the v63 leaf number observed
+  at UFS entry. Resolve it again on each boot.
+
+All eight retained v63 UFS entries ran on CPU 0 with IRQ 365.
+These selected windows do not cover the whole boot or establish
+the affinity mask. The previous command's handler exited 18 µs
+before the first lane send. The lane handler entered 1,707 µs
+after send and reached the older post-IS/IE probe 6 µs later.
+That gives 1,713 µs to the same probe that took 875,605 and
+928,851 µs in the two instrumented failures.
+
+For each distinct failed lane timestamp, subtract the printk time
+of the pending IS/IE dump row from the CPU 0 unhandled warning
+time within that same log. All six rows show `0x400 / 0x470`.
+
+| Lane error (s) | Pending row (s) | CPU 0 warning (s) | Gap (µs) |
+| ---: | ---: | ---: | ---: |
+| 3.136753 | 3.137091 | 3.547185 | 410094 |
+| 3.168847 (v62 retry) | 3.169186 | 3.584285 | 415099 |
+| 3.200748 | 3.201074 | 3.308783 | 107709 |
+| 3.200770 | 3.201103 | 3.542542 | 341439 |
+| 3.200787 | 3.201105 | 3.456859 | 255754 |
+| 3.204799 | 3.205144 | 3.579061 | 373917 |
+
+The warning follows acknowledgement. These gaps include any
+remaining handler work. No failure recorded the Linux IRQ number,
+parent entry or UFS entry time. CPU 0 could have entered earlier.
+The saved evidence cannot place hardware assertion relative to the
+deadline or establish a CPU stall, masking or idle wake delay.
+
+For a passive follow-up, first verify tracefs formats and availability
+before UFS probe. The stock module contains `gia_domain_map` and
+`gia_irq_handler_entry` / `gia_irq_handler_exit` events. Match the
+controller and input to the same-boot leaf, then correlate parent
+entry, input 26 dispatch, the `ufshcd` action and v63 probes on one
+trace clock. Keep bounded CPU 0 idle and other IRQ samples as a
+liveness check. An early parent with late input dispatch warrants
+checking SGIA handling. A late parent still leaves source timing
+and upstream delivery unresolved. Avoid synthetic trigger events,
+affinity changes and additional register reads.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
