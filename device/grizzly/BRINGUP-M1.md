@@ -15507,6 +15507,39 @@ These replays do not measure actual CPU 0 activity or prove live
 buffer retention. A trial requires separate approval and a fresh
 verified NV backup.
 
+###### Attended v67 D1 CPU 0 activity during the shutdown wait
+
+On 2026-12-17 the backup rescue recovered one USB framing error.
+All nine fresh read-only, unmounted targets passed phone and
+independent host digest checks. Fastboot returned to A before
+staging. Image checks and full vendor boot readback passed.
+One v67 B boot parsed 10101/10101 startup events with zero loss
+and zero misses across 21 probes. Both lane results were zero.
+The NV guard passed with five parents and nine targets read-only.
+
+The timer requested the warm return at 120.004835 s. Ramoops
+retained kernel start through restart. DropBox truncated earlier
+output but matched all five collector messages through
+`UFS67 5 end 58` with no tail. The checked closing write preceded
+the restart message by 1337 us. Neither capture showed service
+starts or storageproxyd. The fixture stopped before Composer.
+
+After 0x8118 succeeded, CPU 6 sent 0xd085=1 at 120.011161 s.
+The summary recorded `idle=1`, `wait=0,1,2,217,224,217` and no
+expiry. CPU 0 last reported idle before send. One idle entry and
+two exits fell between +217 and +224 us with no other IRQ actions.
+CPU 0 entered parent 69 at +227 us and UFS IRQ 365 at +230 us.
+IS was 0x400, IE was 0x171ef5 and the command was present.
+The reply arrived at +245 us and the waiter returned zero at
++259 us. The 217 us gap measures tracepoint silence. It cannot
+date controller assertion or explain v66's timeout. The
+`hsios_gpio_ref_clk` timeout recurred despite successful UIC
+completion, so that message alone cannot identify a failed wait.
+
+Stock A completed boot with the same fingerprint, VBMeta digest,
+verity and SELinux state as preflight. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7818763223)
+was posted and verified. Captures and backups remain private.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
