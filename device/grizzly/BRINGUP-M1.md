@@ -14606,6 +14606,23 @@ passed AVB verification and ramdisk readback. The other four images
 match v61 byte for byte. A trial requires separate approval and a
 fresh independently verified nine-partition backup.
 
+###### Attended v62 backup rescue stopped before the Binder trial
+
+On 2026-12-17 the rescue passed staging and full 64 MiB vendor_boot_b
+readback. The latest retained rescue log showed a UFS power control
+command `0x2` completion timeout in mode `0x44` at 2.081 seconds.
+Link startup and asynchronous scan failed with `-110`. At 21.591
+seconds init reported incomplete inventory before USB reader setup.
+Neither host discovery window found a verified reader. No fresh
+backup was made and v62 was neither staged nor booted. The retained
+rescue excerpt shows no Android service starts or storageproxyd.
+
+The rescue requested its timed restart at 180.859 seconds. Fastboot
+reported B. The operator selected and confirmed A before starting
+stock Android. Boot completed with matching D1 fingerprint and VBMeta
+digest, SELinux and verity enforcing. The Binder question remains
+open. A retry requires new approval and a fresh verified NV backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
