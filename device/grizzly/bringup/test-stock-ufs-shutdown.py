@@ -3,6 +3,7 @@
 """Replay synthetic D1 shutdown records. No tracefs mount or device needed."""
 from pathlib import Path
 import re
+import runpy
 import select
 import subprocess
 import tempfile
@@ -33,7 +34,7 @@ def capture(timeout):
         emit("uic_exit", "handled=1", 0)
         emit("gia_irq_handler_exit", parent, 0, False)
 
-    emit("tracing_mark_write", "grizzly67", probe=False)
+    emit("tracing_mark_write", "grizzly68", probe=False)
     emit("wl_begin")
     for attr in ("8118", "d085"):
         late = timeout and attr == "d085"
@@ -72,6 +73,14 @@ with tempfile.TemporaryDirectory() as tmp:
     good = "".join(f"{name:44} 1 0\n" for name in sorted(names))
     profile.write_text(good)
 
+    marker = Path(tmp) / ".timer-armed"
+    trial = "0123456789abcdef" * 2
+    for invalid in ("", trial[:-1], trial + "0", "X" * 32, "0" * 31 + "\0"):
+        marker.write_text(invalid)
+        bad = subprocess.run([exe, "365"], input=capture(False), cwd=tmp, text=True, capture_output=True)
+        assert bad.returncode and not bad.stdout
+    marker.write_text(trial)
+
     def replay(data, ok, ignored=0):
         result = subprocess.run([exe, "365"], input=data, cwd=tmp, text=True, capture_output=True)
         assert result.returncode == int(not ok), result.stdout
@@ -82,8 +91,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for seq, record in enumerate(records, 1):
             assert len(record) < 960
             count += record.count("|")
-            assert record.startswith(f"<6>UFS67 {seq} ")
+            assert record.startswith(f"<6>UFS68 {seq} ")
             assert int(record.split()[3]) == count
+            assert record.split()[4] == f"trial={trial}"
         if ok:
             assert count == len(data.splitlines()) - ignored
             assert " live " in records[0]
@@ -98,6 +108,35 @@ with tempfile.TemporaryDirectory() as tmp:
     trace = capture(True)
     output = replay(trace, True)
     assert output.index("uic_expired") < output.index("suspend_ret ret=-110") < output.index("uic_absent")
+    # A clock rollback can change every DropBox header without a new boot.
+    check = runpy.run_path(str(HERE / "check-stock-ufs-shutdown.py"))["check"]
+    header = "2026-10-27 03:39:18 SYSTEM_LAST_KMSG (compressed text, 1 bytes)\n"
+    old = header + "earlier fixture\n"
+    pre = f"grizzly-reset: trial={trial} pre_shutdown mode=warm\n"
+    request = ("grizzly-composer: timed warm return requested deadline_s=120 "
+               f"outer_binds_verified=0 trial={trial}\n")
+    record = (header + "[[TRUNCATED]]\n" + pre + output.splitlines(True)[0] + request +
+              output.split("\n", 1)[1] + "reboot: Restarting system\n")
+    assert "restart_seen=True" in check(old.encode(), (old + record).encode())
+    assert "restart_seen=False" in check(old.encode(), record.split("reboot:")[0].encode())
+    stale = record.replace("2026-10-27", "2026-11-12")
+    for before, after in (
+        (record, stale), (old, old), (old, record + record),
+        (old, record.replace(trial, "a" * 32, 1)),
+        (old, record.replace(trial, "unavailable")),
+        (old, record.replace("mode=warm", "mode=unknown")),
+        (old, record.replace(request, "")),
+        (old, record.replace("UFS68 2 ", "UFS68 8 ")),
+        (old, record.replace(" end ", " data ")),
+        (old, record + f"grizzly-reset: trial={trial} reboot_returned=-1 errno=5\n"),
+    ):
+        try:
+            check(before.encode(), after.encode())
+        except ValueError:
+            continue
+        raise AssertionError("accepted stale or incomplete reset evidence")
+    print("trial ID, stale DropBox, reset evidence and mixed-stream checks passed")
+
     # Insert non-leaf events between existing rows, in microseconds.
     def activity(data, event, after, offset=1):
         lines = data.splitlines(keepends=True)
@@ -130,7 +169,7 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(sample.replace("[000] d....", "[001] d...."), False)
     for damaged in (trace[:-3], trace.split("wl_end")[0], trace.replace("irq=365", "irq=364"),
                     trace.replace("wl_end", "LOST EVENTS"), trace.replace("ret=-110", "ret=private"),
-                    trace.replace("grizzly67", "wrong"), trace.replace("wl_begin", "wl_end"),
+                    trace.replace("grizzly68", "wrong"), trace.replace("wl_begin", "wl_end"),
                     trace + trace, trace + "x" * 2048):
         replay(damaged, False)
     for broken in (good.replace("1 0", "1 1", 1), good[:-1], good.split("\n", 1)[1],

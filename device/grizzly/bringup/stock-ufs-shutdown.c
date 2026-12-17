@@ -12,14 +12,15 @@
 
 static int output, profile, live, started, ended;
 static unsigned leaf, sequence, rows;
+static char trial[33];
 static char batch[870], line[1024];
 static size_t used, partial;
 
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS67 %u %s %u %s\n",
-                     ++sequence, state, rows, batch);
+    int n = snprintf(msg, sizeof(msg), "<6>UFS68 %u %s %u trial=%s %s\n",
+                     ++sequence, state, rows, trial, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
         return -1;
@@ -168,7 +169,7 @@ static int record(char *s)
         return observe(now, name, body);
     }
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly67")) return -1;
+        if (live || strcmp(body, "grizzly68")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -251,7 +252,7 @@ static int collect(void)
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
     profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly67", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly68", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;
@@ -272,10 +273,25 @@ static int collect(void)
 }
 #endif
 
+static int read_trial(const char *path)
+{
+    char buf[33];
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return -1;
+    ssize_t n = read(fd, buf, sizeof(buf));
+    close(fd);
+    if (n != 32) return -1;
+    buf[n] = 0;
+    if (strspn(buf, "0123456789abcdef") != 32) return -1;
+    memcpy(trial, buf, sizeof(trial));
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2 || sscanf(argv[1], "%u", &leaf) != 1 || !leaf) return 1;
 #ifdef REPLAY
+    if (read_trial(".timer-armed")) return 1;
     profile = open("kprobe_profile", O_RDONLY);
     output = STDOUT_FILENO;
     char buf[37];
@@ -286,6 +302,14 @@ int main(int argc, char **argv)
 #else
     output = open("/dev/kmsg", O_WRONLY | O_NONBLOCK);
     if (output < 0) return 1;
+    if (read_trial("/grizzly-composer/.timer-armed")) return 1;
+    // Sample the kernel's existing reboot policy, never a hardware register.
+    char mode[16];
+    int fd = open("/sys/kernel/reboot/mode", O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd < 0 ? -1 : read(fd, mode, sizeof(mode));
+    if (fd >= 0) close(fd);
+    dprintf(output, "<6>grizzly-reset: trial=%s pre_shutdown mode=%s\n", trial,
+            n < 0 ? "unknown" : n == 5 && !memcmp(mode, "warm\n", 5) ? "warm" : "other");
     int bad = collect();
 #endif
     // "end" is a transport boundary only. Check the event chain separately.

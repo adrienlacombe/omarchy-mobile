@@ -7,6 +7,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/mount.h>
+#include <sys/random.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -267,9 +268,22 @@ struct binderfs_device {
 
 #define BINDER_CTL_ADD _IOWR('b', 1, struct binderfs_device)
 
+/* Only the shutdown fixture consumes the RAM-only timer marker.
+ * An entropy or marker failure must never cancel the return. */
+static int trial_id(int marker, char id[33])
+{
+	unsigned char bytes[16];
+
+	if (getrandom(bytes, sizeof(bytes), GRND_NONBLOCK) != sizeof(bytes))
+		return -1;
+	for (unsigned i = 0; i < sizeof(bytes); i++)
+		snprintf(id + 2 * i, 3, "%02x", bytes[i]);
+	return write(marker, id, 32) == 32 ? 0 : -1;
+}
+
 static int timed_return(void)
 {
-	char message[96];
+	char message[224], id[33] = "";
 	struct timespec deadline = { .tv_sec = 90 };
 	struct stat marker_state;
 	struct timespec now;
@@ -305,13 +319,23 @@ static int timed_return(void)
 	marker = open(TIMER, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
 	if (marker < 0)
 		return 1;
+	int shutdown_trace = deadline.tv_sec == 120 &&
+		fstatat(inventory, "ufs-shutdown", &marker_state, AT_SYMLINK_NOFOLLOW) == 0 &&
+		S_ISREG(marker_state.st_mode);
+	if (shutdown_trace && trial_id(marker, id))
+		strcpy(id, "unavailable");
 	close(marker);
+	if (shutdown_trace)
+		dprintf(log, "<6>grizzly-reset: trial=%s armed deadline_s=120 clock=boottime\n", id);
 
 	do {
 		wait_status = clock_nanosleep(CLOCK_BOOTTIME, TIMER_ABSTIME, &deadline, NULL);
 	} while (wait_status == EINTR);
-	if (wait_status)
+	if (wait_status) {
+		if (shutdown_trace)
+			dprintf(log, "<3>grizzly-reset: trial=%s wait_errno=%d\n", id, wait_status);
 		return 1;
+	}
 
 	int binds = fstatat(inventory, BIND_MARKER_NAME, &marker_state,
 			    AT_SYMLINK_NOFOLLOW) == 0 &&
@@ -319,11 +343,16 @@ static int timed_return(void)
 		(marker_state.st_mode & 0777) == 0600;
 	close(inventory);
 	int length = snprintf(message, sizeof(message),
-			      "<6>grizzly-composer: timed warm return requested deadline_s=%ld outer_binds_verified=%d\n",
-			      deadline.tv_sec, binds);
+			      "<6>grizzly-composer: timed warm return requested deadline_s=%ld outer_binds_verified=%d%s%s\n",
+			      deadline.tv_sec, binds, shutdown_trace ? " trial=" : "", id);
 	if (length > 0 && length < (int)sizeof(message))
 		(void)write(log, message, (size_t)length);
-	return reboot(RB_AUTOBOOT) < 0;
+	int result = reboot(RB_AUTOBOOT);
+	int error = errno;
+	if (shutdown_trace)
+		dprintf(log, "<3>grizzly-reset: trial=%s reboot_returned=%d errno=%d\n",
+			id, result, result < 0 ? error : 0);
+	return result < 0;
 }
 
 static int add_binders(void)

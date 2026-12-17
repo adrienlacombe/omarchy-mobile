@@ -15628,6 +15628,69 @@ bootloader reset history and stock RTC, pstore and import messages
 before another restart if available. A per-trial marker can help
 identify a new stream but cannot recover lost RAM.
 
+###### Offline v68 D1 trial IDs and reset evidence
+
+Build the shutdown reader as for v65 and also rebuild the runtime
+from the same revision. Pass that runtime in the Composer bundle
+and the reader via `--ram-composer-uic-shutdown`.
+
+```sh
+zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra -Werror \
+    stock-composer-runtime.c -o "$OUT/runtime"
+python3 test-stock-ufs-shutdown.py
+```
+
+Only these two static binaries changed in the private v67 archive.
+The timer generates a fresh 128-bit random ID per shutdown fixture
+boot using nonblocking getrandom and writes 32 lowercase hex digits
+into the existing private RAM timer marker. The reader requires
+exactly that format. Missing entropy or a short marker write leaves
+the return independent and the sample unusable. There is no new
+persistent store, USB payload, hardware register read or SGIA query.
+The NV guard, startup checks, CPU 0 filters and 25 shutdown probes
+are unchanged.
+
+Keep a private preflight `dumpsys dropbox --print SYSTEM_LAST_KMSG`
+baseline before rescue. At stock A return, preserve the direct
+console first, then a second dump and available reset history.
+Compare the two dumps locally from the bring-up directory.
+
+```sh
+python3 check-stock-ufs-shutdown.py "$BEFORE" "$AFTER"
+```
+
+Require one previously unseen ID shared by the reader and timer.
+Treat an empty baseline, reused ID, mixed stream, multiple candidates,
+incomplete profile or missing request as inconclusive. The checker
+screens freshness and transport. Inspect the event chain and NV
+guard separately. Keep IDs and captures private.
+
+* `grizzly-reset` records arming against CLOCK_BOOTTIME. The early
+  marker may be outside the DropBox tail. Near 117 s the reader
+  samples the existing kernel reboot policy from sysfs before its
+  live marker. Only `mode=warm` confirms the expected policy.
+* Every `UFS68` batch carries the ID after the cumulative row count.
+  Apply the v67 wait and late interpretation. The final profile
+  check and summary still share the closing write.
+* At the absolute 120-second deadline the timer logs the same ID
+  immediately before requesting restart. Check for wait errors or
+  a returned reboot call. Compare the request with the kernel
+  restart message, GCDD context save and any later firmware reset
+  record. No single marker proves a completed warm reset.
+* If the console is lost entirely the ID cannot recover it. Do
+  not substitute a historical sample or infer a specific failure
+  from an absent marker.
+
+Offline ARM64 replay retained both 58-row streams in five and six
+writes, including 30000 simulated CPU 0 events in the timeout case.
+A temporary ARM64 harness substituted the clock wait and reboot
+call, verified distinct IDs and checked interrupted waits, wait
+failure, unavailable entropy, failed ID writes and a returned
+reboot error. Host tests rejected the stale v67 dumps and synthetic
+mixed IDs. BusyBox routing, signed ramdisk readback, AVB and all
+five image checksums passed. Live retention is untested. A trial
+requires separate approval and a fresh verified NV backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
