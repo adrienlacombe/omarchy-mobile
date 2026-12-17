@@ -15726,6 +15726,69 @@ Stock A completed boot with matching fingerprint, VBMeta digest,
 verity and SELinux state. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7820043776)
 was posted and verified. Captures, ID and backup remain private.
 
+###### Offline D1 GPIO reference clock shutdown after v68
+
+The persistent hsios_gpio_ref_clk warning is a CPM reply error.
+The intermittent 0xd085 failure is a Linux UIC completion wait
+expiry. The saved evidence puts the likely clock disable later in
+shutdown and provides no evidence that it caused the earlier delay.
+
+Compare the four original v65–v68 shutdown captures. Exclude the
+v67 retry with stale evidence. Use embedded mono event times for
+the first three intervals and printk times for the last column.
+Parent 69 and the waiter are relative to the 0xd085 send. Hibern8
+is the next pre-ack pending 0x40 relative to the waiter result.
+
+| D1 | Parent 69 (µs) | Waiter (µs, result) | Hibern8 (µs) | Clock warning to restart (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| v65 | 33 | 67, 0 | 5739 | 6929 |
+| v66 | 531729 | 530698, -110 | 6355 | 7414 |
+| v67 | 227 | 259, 0 | 5951 | 7044 |
+| v68 | 197 | 232, 0 | 8357 | 7153 |
+
+On v66 the completion timeout printk at 120.544634 s lies between
+uic_expired and uic_wait_lock (120.540015–120.540048 s mono).
+The attribute error at 120.544664 s lies between uic_read_result
+and suspend_ret (120.540054–120.540071 s). D1 Image calls _dev_err
+at 0xeb3a38 and 0xeb4ab4 respectively. Assuming a stable local
+offset, the overlapping bounds give printk minus mono of about
+4593–4610 µs. That puts the clock warning at 120.551387 s roughly
+368–385 µs after pending 0x40 at 120.546409 s, still inside
+wl_shutdown before wl_end at 120.550242 s mono. This estimates
+log placement only. Neither the CPM send time nor the duration
+of a firmware poll was measured.
+
+D1 Image 0xec2f84 selects shutdown (2). In ufs.ko the PRE_CHANGE
+path calls ufshcd_dme_set_attr at 0xac84. The suspend_ret probe
+at 0xac88 observes that call's result. The driver overwrites it
+and returns zero via 0xaca4 and 0xae4c. This explains how shutdown
+can continue after -110. A successful link transition at Image
+0xec3534 leads via 0xec3594 to POST_CHANGE at 0xec30e0.
+The shutdown branch at ufs.ko 0xac34 reaches 0xadcc and
+ufs_google_set_device_off. When the device state and flag at
+private offset 2028 bit 3 permit it, 0xdef0–0xdf00 disables and
+unprepares the gpio_ref_clk handle saved at 0x9b38 (offset 1832).
+The separate system suspend auto-gating branch is skipped.
+
+D1 DT maps that handle to phandle 0x402, LPCM 8 selector 0,
+without use-smc. On the last unprepare, clk-cpm.ko 0xcd0–0xcd8
+and 0xd44–0xd54 select MBA operation 1 with argument 1. Packing
+at 0x104–0x14c yields 0x01000802. A negative cpm_send_message
+return takes the transport error branch at 0x164. The observed
+message instead comes from reply word 1 at 0x170, status -13
+at 0x228, logged at 0x23c and translated to -110 at 0x240.
+The warning omits the opcode. Disable is the leading candidate.
+Either the selector-0 Q-channel or gate acknowledgment poll in
+CPM 0x18d14–0x18de8 can produce that status.
+
+The warning occurs even with prompt IRQ delivery. A shared
+earlier HSIO condition remains possible. To test the ordering,
+trace the existing device-off call, clock request words, transport
+return and reply status on the same mono clock as parent 69 and
+IRQ 365 through wl_end. Distinguishing the two firmware polls
+would still require CPM-side evidence. No new MMIO is needed
+for the Linux comparison.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
