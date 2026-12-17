@@ -15186,6 +15186,47 @@ These tests do not establish live probe acceptance, reader scheduling
 or console retention. Require separate approval and a fresh verified
 nine-partition backup before a single slot B trial and return to A.
 
+###### Attended v65 shutdown collector trial
+
+On 2026-12-17 the rescue recovered one framing error. All nine
+unmounted, read-only images passed phone and independent host digest
+checks. After returning to Fastboot and selecting A, the checked v65
+bundle passed staging and vendor boot readback. One B boot parsed
+9,654/9,654 startup records with zero misses across 21 startup probes.
+Both lane commands succeeded. All five NV parents and nine targets
+reported read-only and the guard passed.
+
+The marker arrived at 117.360141 s and the independent timer requested
+return at 120.006367 s (printk times). Five consecutive collector
+messages retained 58 rows through `wl_end`. After `0x8118=0` succeeded,
+CPU 6 entered the suspend call site for `0xd085=1`. The table uses
+mono trace time relative to its send at 120.014076 s.
+
+| Offset (µs) | Observed event |
+| ---: | --- |
+| 33 | CPU 0 entered HSIO parent IRQ 69 |
+| 37 | Action 365 and UFS handler entered on CPU 0 |
+| 41–48 | First IS 0x400, IE 0x171ef5, ack, lock and command present |
+| 53 | Matching 0xd085 reply with ARG2 zero |
+| 60–63 | Handled exit and parent exit |
+| 65–71 | Pointer cleared, waiter returned zero at +67 and suspend call returned zero |
+
+The target timeout did not recur. A later interrupt had IS 0x440,
+IE 0x171af5 and pending 0x40. The separate `hsios_gpio_ref_clk`
+timeout still occurred, so it can occur without a failed 0xd085.
+There is no terminal `end` record. Only 1,384 µs separated the
+last batch printk from the restart message, less than the reader's
+2 ms quiet interval. This is consistent with a missed drain window.
+Shutdown loss checks remain unconfirmed. A follow-up could emit a
+profile summary immediately at `wl_end` and mark later rows separately.
+
+The truncated SYSTEM_LAST_KMSG tail showed no service starts, Composer
+launches or storageproxyd references. Earlier service coverage is
+incomplete. Stock A completed boot with the preflight D1 fingerprint.
+Verified boot metadata, verity mode and enforcing state matched the
+previous stock A postflight. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7817357816)
+was posted and checked. Private images and captures remain local.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
