@@ -14936,6 +14936,70 @@ selecting and verifying A, stock Android completed boot with matching
 D1 fingerprint, VBMeta digest, SELinux and verity enforcing. Another
 trial requires separate approval and a fresh verified backup.
 
+###### Offline D1 shutdown and lane timeout comparison
+
+On 2026-12-17 the saved D1 logs and binaries showed a shared
+completion path. They do not establish a shared initiating fault.
+The v64 boot itself completed both lane commands before the later
+shutdown failure.
+
+In stock `ufs.ko`, `ufs_google_link_startup_notify` calls
+`ufshcd_dme_set_attr` at text offset `0xa5a4` for `0x1560=2`.
+Failure branches to the lane error at `0xa690` before the power
+mode change. The shutdown sequence fits `ufs_google_suspend`.
+Its pre-change path sets `0x8118=0` at `0xac68` and only on
+success calls the same helper for `0xd085=1` at `0xac84`.
+The latter return code goes unused. The driver clears bit 16
+at host offset `0xc0` and returns zero via `0xae4c`. The power
+change callback also issues `0xd085=1` at `0xa7b8`, so the
+attribute alone cannot identify the caller.
+
+Both are local DME_SET commands with no peer retries. In the
+uncompressed D1 kernel the helper calls the common sender at
+`0xeb4a28`. The send and wait calls at `0xeb38cc` and `0xeb38dc`
+use the same active-command slot. The image default is 500 ms.
+After expiry the waiter logs the timeout, rechecks command activity
+and clears the slot under lock at `0xeb39f4`. A later bit 10
+completion can find no waiter and produce the CPU 0 warning.
+The warning timestamps do not measure interrupt entry.
+
+Count each error timestamp once across overlapping retained logs.
+Pair the completion timeout with the subsequent unhandled interrupt
+in the same record. All 29 warnings ran on CPU 0 with original
+and enabled status `0x400`. Times below use printk timestamps.
+
+| Phase | Distinct errors | Timeout message to warning | First retained register dump |
+| --- | ---: | ---: | --- |
+| First lane, `0x1560=2` | 6 | 108,065–415,470 µs | Before warning, IS/IE `0x400/0x470`, command and selector retained |
+| Shutdown, `0xd085=1` | 23 | 72–1,667 µs | After warning, IS/IE `0/0x171ef5`, command words zero |
+
+These dumps sample different stages. The shutdown dump cannot
+date completion or show whether IS was pending at expiry. In v64
+the warning followed the timeout by 882 µs. The startup trace
+had closed, so neither the shutdown IRQ number nor the parent
+entry time was observed.
+
+All 23 shutdown attribute errors preceded an `hsios_gpio_ref_clk`
+timeout by 6,501–12,927 µs and a restart by 13,083–21,456 µs.
+Another 42 distinct clock warnings preceded restart without a
+recorded `0xd085` error in the preceding second. No lane failure
+had that clock warning within one second. These are retained
+observations, not failure rates.
+
+D1 maps `gpio_ref_clk` to HSIO LPCM 8 clock 0. The device-off
+path conditionally disables and unprepares this clock at
+`0xdef8` and `0xdf00`. In `clk-cpm.ko` the exact timeout string
+comes from `goog_cpm_clk_send_mba_mail` after transport success
+and a reply status of -13, translated to -110 at `0x240`.
+The log does not identify the clock operation. Its later timestamp
+and occurrence without a UIC timeout do not support blaming that
+warning for the earlier lane failures.
+
+Keep the two populations separate. The most useful comparison
+would be a failing first lane with v64 parent, action, handler,
+waiter and CPU 0 timestamps. Reproducing a shutdown warning alone
+cannot distinguish controller delay from interrupt delivery.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
