@@ -19,7 +19,7 @@ static size_t used, partial;
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS68 %u %s %u trial=%s %s\n",
+    int n = snprintf(msg, sizeof(msg), "<6>UFS69 %u %s %u trial=%s %s\n",
                      ++sequence, state, rows, trial, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
@@ -35,7 +35,7 @@ static int numeric(char *s)
 {
     static const char *const keys[] = {
         "irq", "budget", "status", "enable", "pending", "handled",
-        "cmd", "arg1", "arg2", "arg3", "ret", NULL
+        "cmd", "arg1", "arg2", "arg3", "ret", "lpcm", "id", "op", "active", "flags", NULL
     };
     for (char *p = s; *p;) {
         char *eq = strchr(p, '=');
@@ -64,7 +64,8 @@ static const char *const events[] = {
     "uic_wait_lock", "uic_clear", "uic_cleared", "uic_read_result",
     "uic_enter", "uic_before_is", "uic_first_is", "uic_irq",
     "uic_before_ack", "uic_after_ack", "uic_lock", "uic_locked",
-    "uic_present", "uic_absent", "uic_reply", "uic_exit", NULL
+    "uic_present", "uic_absent", "uic_reply", "uic_exit",
+    "device_off", "clk_request", "clk_transport", "clk_reply", NULL
 };
 
 // The startup probes are gone. Require each shutdown probe exactly once
@@ -91,7 +92,9 @@ static int check_profile(void)
         if (!events[i] || (seen & (1u << i)) || (i < 2 && hits != 1)) return -1;
         seen |= 1u << i;
     }
-    return seen == (1u << 25)-1 ? 0 : -1;
+    enum { probes = sizeof(events) / sizeof(events[0]) - 1 };
+    _Static_assert(probes < 32, "profile mask exhausted");
+    return seen == (1u << probes)-1 ? 0 : -1;
 }
 
 // Count only existing tracepoints. Times are microseconds on the mono clock.
@@ -169,7 +172,7 @@ static int record(char *s)
         return observe(now, name, body);
     }
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly68")) return -1;
+        if (live || strcmp(body, "grizzly69")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -252,7 +255,7 @@ static int collect(void)
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
     profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly68", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly69", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;

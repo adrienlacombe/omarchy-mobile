@@ -34,7 +34,7 @@ def capture(timeout):
         emit("uic_exit", "handled=1", 0)
         emit("gia_irq_handler_exit", parent, 0, False)
 
-    emit("tracing_mark_write", "grizzly68", probe=False)
+    emit("tracing_mark_write", "grizzly69", probe=False)
     emit("wl_begin")
     for attr in ("8118", "d085"):
         late = timeout and attr == "d085"
@@ -56,6 +56,11 @@ def capture(timeout):
             emit("suspend_ret", ret)
         if late:
             irq(selector, True)
+    emit("device_off", "active=1 flags=0x8")
+    clk = "lpcm=8 id=0 op=1 "
+    emit("clk_request", clk + "cmd=0x1000802 arg1=0x1")
+    emit("clk_transport", clk + "ret=0")
+    emit("clk_reply", clk + "ret=-13")
     emit("wl_end")
     return "".join(rows)
 
@@ -68,7 +73,7 @@ with tempfile.TemporaryDirectory() as tmp:
     names = re.findall(r"^    stock_ufs_uic_add (\w+)", (HERE / "stock-ufs-shutdown.sh").read_text(), re.M)
     shared = (HERE / "stock-ufs-uic-trace.sh").read_text().split("stock_ufs_uic_timing_enable() {")[1].split("\n}")[0]
     names += re.findall(r"^    stock_ufs_uic_add (\w+)", shared, re.M)
-    assert len(set(names)) == len(names) == 25
+    assert len(set(names)) == len(names) == 29
     profile = Path(tmp) / "kprobe_profile"
     good = "".join(f"{name:44} 1 0\n" for name in sorted(names))
     profile.write_text(good)
@@ -91,7 +96,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for seq, record in enumerate(records, 1):
             assert len(record) < 960
             count += record.count("|")
-            assert record.startswith(f"<6>UFS68 {seq} ")
+            assert record.startswith(f"<6>UFS69 {seq} ")
             assert int(record.split()[3]) == count
             assert record.split()[4] == f"trial={trial}"
         if ok:
@@ -119,14 +124,29 @@ with tempfile.TemporaryDirectory() as tmp:
               output.split("\n", 1)[1] + "reboot: Restarting system\n")
     assert "restart_seen=True" in check(old.encode(), (old + record).encode())
     assert "restart_seen=False" in check(old.encode(), record.split("reboot:")[0].encode())
+    summary = check(old.encode(), record.encode())
+    assert "irq=365 irq_us=" in summary and "transport=0 firmware=-13" in summary
+    assert "clk_request_us=" in summary and "clk_reply_us=" in summary
+    assert "firmware=0 " in check(old.encode(), record.replace("ret=-13", "ret=0").encode())
+    no_reply = "".join(line for line in trace.splitlines(True) if "clk_reply:" not in line)
+    failed = no_reply.replace("op=1 ret=0", "op=1 ret=-110")
+    failed_record = record.replace(output.split("\n", 1)[1], replay(failed, True).split("\n", 1)[1])
+    assert "transport=-110 firmware=unavailable" in check(old.encode(), failed_record.encode())
     stale = record.replace("2026-10-27", "2026-11-12")
     for before, after in (
+        (old, record.replace(output.split("\n", 1)[1], replay(no_reply, True).split("\n", 1)[1])),
+        (old, record.replace("op=1 ret=0", "op=1 ret=-110")),
+        (old, record.replace("clk_transport", "clk_request")),
+        (old, record.replace("flags=0x8", "flags=0x0")),
+        (old, record.replace("lpcm=8", "lpcm=7")),
+        (old, record.replace("cmd=0x1000802", "cmd=0x2000802")),
+        (old, record.replace("irq=365", "irq=99", 1)),
         (record, stale), (old, old), (old, record + record),
         (old, record.replace(trial, "a" * 32, 1)),
         (old, record.replace(trial, "unavailable")),
         (old, record.replace("mode=warm", "mode=unknown")),
         (old, record.replace(request, "")),
-        (old, record.replace("UFS68 2 ", "UFS68 8 ")),
+        (old, record.replace("UFS69 2 ", "UFS69 8 ")),
         (old, record.replace(" end ", " data ")),
         (old, record + f"grizzly-reset: trial={trial} reboot_returned=-1 errno=5\n"),
     ):
@@ -169,7 +189,7 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(sample.replace("[000] d....", "[001] d...."), False)
     for damaged in (trace[:-3], trace.split("wl_end")[0], trace.replace("irq=365", "irq=364"),
                     trace.replace("wl_end", "LOST EVENTS"), trace.replace("ret=-110", "ret=private"),
-                    trace.replace("grizzly68", "wrong"), trace.replace("wl_begin", "wl_end"),
+                    trace.replace("grizzly69", "wrong"), trace.replace("wl_begin", "wl_end"),
                     trace + trace, trace + "x" * 2048):
         replay(damaged, False)
     for broken in (good.replace("1 0", "1 1", 1), good[:-1], good.split("\n", 1)[1],

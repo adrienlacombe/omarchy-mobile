@@ -15789,6 +15789,46 @@ IRQ 365 through wl_end. Distinguishing the two firmware polls
 would still require CPM-side evidence. No new MMIO is needed
 for the Linux comparison.
 
+###### Offline v69 D1 reference clock and IRQ timing
+
+Use the v68 build procedure with the v69 reader and matching
+stock-ufs-shutdown.sh. The v68 runtime, 120-second return, guard,
+service configuration, payload and other four images are unchanged.
+The private init_boot passed AVB verification and CPIO comparison.
+There are four additional probes in the shutdown mono instance.
+Require both ufs and clk_cpm live and all 29 profile entries with
+zero misses. Keep the existing CPU 0, parent and mapped leaf events.
+
+| D1 symbol | Offset | Existing value sampled |
+| --- | --- | --- |
+| ufs_google_suspend | +0x250 | Device-off branch, active byte and flags in UFS RAM |
+| goog_cpm_clk_send_mba_mail | +0xec | Packed command and argument in the stack frame before send |
+| goog_cpm_clk_send_mba_mail | +0xf4 | Signed transport return in w0 before its sign test |
+| goog_cpm_clk_send_mba_mail | +0x104 | Signed reply in w0 after the existing load, before its sign test |
+
+The three clock sites filter on LPCM 8 and clock 0 from the
+provider in x19. Operation is in w22. D1 places the two request
+words at x29 minus 20 and minus 16. No probe reads MMIO or sends
+a request. The observations bracket Linux processing and include
+probe overhead. They cannot time an individual firmware poll.
+
+Use the v68 private before/after procedure with UFS69 batches.
+The checker reports microseconds from the 0xd085 send to each
+mapped UFS IRQ entry (365 previously), device-off, request,
+transport return and reply. Inspect pending bits and the active
+command to distinguish UIC completion from Hibern8. Require one
+device-off path with active 1 and flag bit 3, then one disable
+0x01000802 argument 1 through wl_end. A negative transport return
+has no firmware reply. Missing, mismatched or ambiguous evidence
+is inconclusive. Keep the raw stream for other opcodes.
+
+Offline replay used saved v65 and v66 timing with synthetic
+clock rows and up to 30,000 injected CPU events. The arm64 replay
+retained the original wait summaries. Synthetic checks covered
+firmware success and -13, transport failure, missing replies,
+incorrect targets, profile loss and stale IDs. Live arming and
+clock ordering remain unverified.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

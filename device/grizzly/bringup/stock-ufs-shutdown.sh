@@ -36,6 +36,17 @@ stock_ufs_shutdown_events() {
     stock_ufs_uic_add uic_reply 'ufshcd_intr+0x184 cmd=+0(%x27):u32 arg1=+4(%x27):x32 arg2=+8(%x27):x32 arg3=%x0:x32' "$lane_filter" ||
         return 1
 
+    # D1 clk-cpm.ko packs the request in its stack frame. Both return
+    # sites precede the sign test of w0. x19/x22 survive the MBA call.
+    clk_site=clk_cpm:goog_cpm_clk_send_mba_mail
+    clk_fields='lpcm=+40(%x19):u32 id=+44(%x19):u32 op=%x22:u32'
+    clk_filter='lpcm == 8 && id == 0'
+    stock_ufs_uic_add device_off 'ufs:ufs_google_suspend+0x250 active=+1081(%x19):u8 flags=+2028(%x19):x8' &&
+    stock_ufs_uic_add clk_request "$clk_site+0xec $clk_fields cmd=-20(%x29):x32 arg1=-16(%x29):x32" "$clk_filter" &&
+    stock_ufs_uic_add clk_transport "$clk_site+0xf4 $clk_fields ret=%x0:s32" "$clk_filter" &&
+    stock_ufs_uic_add clk_reply "$clk_site+0x104 $clk_fields ret=%x0:s32" "$clk_filter" ||
+        return 1
+
     # Bracket __ufshcd_wl_suspend and conditional host suspend. The power
     # callback rejoins after an 8118 failure, so require a matching call.
     stock_ufs_uic_add wl_begin 'ufshcd_wl_shutdown+0xa0' &&
@@ -49,7 +60,8 @@ stock_ufs_shutdown_events() {
 
 stock_ufs_shutdown_watch() (
     [ "$("$bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] &&
-        "$bb" awk '$1=="ufs" && $5=="Live" {live=1} END {exit !live}' /proc/modules &&
+        "$bb" awk '$1=="ufs" && $5=="Live" {live=1}
+            $1=="clk_cpm" && $5=="Live" {clk=1} END {exit !(live && clk)}' /proc/modules &&
         read -r uptime _ < /proc/uptime || exit 1
     delay=$((117 - ${uptime%%.*}))
     [ "$delay" -ge 0 ] && "$bb" sleep "$delay" || exit 1

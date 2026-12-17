@@ -190,11 +190,16 @@ for name in $(awk '$1 == "stock_ufs_uic_add" {print $2}' "$(dirname "$0")"/stock
 done
 : > "$dir/kprobe_events"
 stock_ufs_shutdown_events
-[ "$(grep -c '^p:grizzly_end/' "$dir/kprobe_events")" -eq 25 ]
+[ "$(grep -c '^p:grizzly_end/' "$dir/kprobe_events")" -eq 29 ]
+for name in clk_request clk_transport clk_reply; do
+    grep -Fxq 'lpcm == 8 && id == 0' "$ufs_trace_events/grizzly_end/$name/filter"
+done
+grep -Fq 'clk_cpm:goog_cpm_clk_send_mba_mail+0xec ' "$dir/kprobe_events"
+grep -Fq 'cmd=-20(%x29):x32 arg1=-16(%x29):x32' "$dir/kprobe_events"
 grep -qx 'cpu_id == 0' "$ufs_trace_events/power/cpu_idle/filter"
 grep -Fxq 'CPU == 0 || (irq == 99 && name == "ufshcd")' "$ufs_trace_events/irq/irq_handler_entry/filter"
 grep -q '0x81180000 .*0xd0850000' "$ufs_trace_events/grizzly_end/uic_expired/filter"
 grep -qx 'pending & 0x400' "$ufs_trace_events/grizzly_end/uic_absent/filter"
 stock_ufs_uic_trace_remove
-[ "$(grep -c '^-:grizzly_end/' "$dir/kprobe_events")" -eq 25 ]
+[ "$(grep -c '^-:grizzly_end/' "$dir/kprobe_events")" -eq 29 ]
 echo 'shutdown mapping, filters and cleanup passed'
