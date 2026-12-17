@@ -19,9 +19,10 @@ stock_ufs_shutdown_events() {
             'dev_name ~ "*3c272040*" && hwirq == 410' || return 1
     done
     stock_ufs_delivery_event irq/irq_handler_entry \
-        "irq == $ufs_shutdown_leaf && name == \"ufshcd\"" || return 1
+        "CPU == 0 || (irq == $ufs_shutdown_leaf && name == \"ufshcd\")" &&
+        stock_ufs_delivery_event power/cpu_idle 'cpu_id == 0' || return 1
 
-    # Reuse the handler and wait sites without the startup CPU-wide events.
+    # Reuse the handler and wait sites without rearming the startup filters.
     ufs_delivery=no
     lane_filter='cmd == 2 && (arg1 == 0x81180000 || arg1 == 0xd0850000)'
     stock_ufs_uic_timing_enable || return 1

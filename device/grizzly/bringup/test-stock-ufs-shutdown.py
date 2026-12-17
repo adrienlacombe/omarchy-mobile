@@ -33,7 +33,7 @@ def capture(timeout):
         emit("uic_exit", "handled=1", 0)
         emit("gia_irq_handler_exit", parent, 0, False)
 
-    emit("tracing_mark_write", "grizzly66", probe=False)
+    emit("tracing_mark_write", "grizzly67", probe=False)
     emit("wl_begin")
     for attr in ("8118", "d085"):
         late = timeout and attr == "d085"
@@ -72,7 +72,7 @@ with tempfile.TemporaryDirectory() as tmp:
     good = "".join(f"{name:44} 1 0\n" for name in sorted(names))
     profile.write_text(good)
 
-    def replay(data, ok):
+    def replay(data, ok, ignored=0):
         result = subprocess.run([exe, "365"], input=data, cwd=tmp, text=True, capture_output=True)
         assert result.returncode == int(not ok), result.stdout
         assert "private" not in result.stdout and "ufshcd" not in result.stdout
@@ -82,13 +82,13 @@ with tempfile.TemporaryDirectory() as tmp:
         for seq, record in enumerate(records, 1):
             assert len(record) < 960
             count += record.count("|")
-            assert record.startswith(f"<6>UFS66 {seq} ")
+            assert record.startswith(f"<6>UFS67 {seq} ")
             assert int(record.split()[3]) == count
         if ok:
-            assert count == len(data.splitlines())
+            assert count == len(data.splitlines()) - ignored
             assert " live " in records[0]
             boundary, = [r for r in records if " end " in r]
-            assert boundary.endswith(" wl_end |")
+            assert " wl_end idle=" in boundary and boundary.endswith("|")
             assert all(" tail " in r for r in records[records.index(boundary)+1:])
         else:
             assert " incomplete " in records[-1]
@@ -98,9 +98,39 @@ with tempfile.TemporaryDirectory() as tmp:
     trace = capture(True)
     output = replay(trace, True)
     assert output.index("uic_expired") < output.index("suspend_ret ret=-110") < output.index("uic_absent")
+    # Insert non-leaf events between existing rows, in microseconds.
+    def activity(data, event, after, offset=1):
+        lines = data.splitlines(keepends=True)
+        index = next(i for i, line in enumerate(lines) if after in line)
+        time = int(lines[index].split("120.")[1][:6]) + offset
+        lines.insert(index + 1, f" private-1 [000] d.... 120.{time:06}: {event}\n")
+        return "".join(lines)
+
+    spaced = re.sub(r"120\.(\d{6}):", lambda m: f"120.{int(m[1])*10:06}:", trace)
+    send = "uic_sent: (private+0x100 [ufs]) cmd=2 arg1=0xd085"
+    other = "irq_handler_entry: irq=42 name=private"
+    entry = "cpu_idle: state=1 cpu_id=0"
+    leave = "cpu_idle: state=4294967295 cpu_id=0"
+    sample = activity(spaced, entry, "wl_begin")
+    sample = activity(sample, other, send, 8)
+    sample = activity(sample, entry, send, 4)
+    sample = activity(sample, leave, send, 2)
+    sample = activity(sample, other, "uic_expired", 3)
+    sample = activity(sample, leave, "uic_exit", 2)
+    result = replay(sample, True, 6)
+    assert "wl_end idle=0 " in result
+    assert "wait=1,1,1,2,8,4 late=1,0,0,3,3,57|" in result
+    assert "wl_end idle=-1 expiry=0 " in replay(capture(False), True)
+    assert "wait=0,0,0,0,0,1 late=0,0,0,0,0,0|" in replay(capture(False), True)
+    assert "wait=0,0,0,0,0,1 " in replay(trace, True)
+    for invalid in (entry.replace("cpu_id=0", "cpu_id=1"), entry + "x",
+                    "irq_handler_entry: irq=365 name=private", "LOST EVENTS"):
+        replay(activity(spaced, invalid, send), False)
+    replay(activity(spaced, other, send, 15), False)
+    replay(sample.replace("[000] d....", "[001] d...."), False)
     for damaged in (trace[:-3], trace.split("wl_end")[0], trace.replace("irq=365", "irq=364"),
                     trace.replace("wl_end", "LOST EVENTS"), trace.replace("ret=-110", "ret=private"),
-                    trace.replace("grizzly66", "wrong"), trace.replace("wl_begin", "wl_end"),
+                    trace.replace("grizzly67", "wrong"), trace.replace("wl_begin", "wl_end"),
                     trace + trace, trace + "x" * 2048):
         replay(damaged, False)
     for broken in (good.replace("1 0", "1 1", 1), good[:-1], good.split("\n", 1)[1],
@@ -129,7 +159,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 chunk = proc.stdout.read(4096)
                 assert chunk
                 output += chunk
-            assert output.endswith(b" wl_end |\n") and proc.poll() is None
+            assert b" wl_end idle=" in output and output.endswith(b"|\n") and proc.poll() is None
             rest, _ = proc.communicate(tail.encode(), timeout=2)
             assert proc.returncode == 0 and b" tail " in rest and b"uic_absent" in rest
         finally:

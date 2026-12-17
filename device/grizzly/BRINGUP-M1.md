@@ -15463,6 +15463,50 @@ packing only. Live buffer retention, scheduling and restart timing
 remain untested. The NV guard, 120-second return and device images
 are unchanged.
 
+###### Offline v67 D1 CPU 0 activity during the shutdown wait
+
+Use the v65 build command and packing options with the current
+reader and shutdown script. Only these two archive members changed
+from v66. The verified startup mapping still selects the UFS leaf
+on any CPU. Keep both existing HSIO-S parent tracepoints on all
+CPUs. In the same monotonic instance also enable IRQ action entries
+on CPU 0 and idle transitions for CPU 0. No direct SGIA query,
+new MMIO access, power vote or additional kprobe is involved.
+The NV guard and independent 120-second return are unchanged.
+
+Apply the v66 sequence, profile, loss and tail checks to `UFS67`.
+The checked `end` message carries one summary on its `wl_end` row.
+Only retained rows contribute to the cumulative row count. Never
+export other IRQ names, task names or individual CPU activity rows.
+
+* `idle` records the last observed CPU 0 idle state at the 0xd085
+  send (-1 unknown, 0 exited, 1 entered). State 4294967295 is exit.
+* `wait` spans send to the first matching parent entry, 0xd085
+  expiry or wl_end, whichever comes first. If expiry comes first,
+  `late` spans expiry to parent entry or wl_end. Both tuples give
+  other IRQ entries, idle entries, idle exits, first and last
+  activity offsets and longest gap including the two edges. Times
+  are microseconds relative to each window's start. For an empty
+  window first and last are zero and the gap covers its duration.
+* `expiry` and `parent` give absolute monotonic microseconds for
+  observed closing edges, zero if absent from these windows.
+  Examine any later tail separately. Check parent-to-leaf pairing
+  before attributing an entry to UFS. Other IRQ activity shows
+  progress on CPU 0. Silence cannot establish IRQ masking or when
+  the controller asserted its signal.
+
+ARM64 replay of the reconstructed v65 and v66 streams with a
+synthetic clean profile retained all 58 rows each. The v65 parent
+arrived 33 us after send. The v66 wait lasted 530659 us followed
+by 1070 us to parent entry. Injecting 30000 activity events into
+the v66 wait produced 10000 of each type in six total writes.
+Host tests checked the expiry split, loss rejection and immediate
+confirmation with an open pipe. BusyBox filter tests, AVB verification,
+signed ramdisk readback and all five image checksums passed.
+These replays do not measure actual CPU 0 activity or prove live
+buffer retention. A trial requires separate approval and a fresh
+verified NV backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

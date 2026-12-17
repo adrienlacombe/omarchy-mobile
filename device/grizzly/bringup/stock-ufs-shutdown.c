@@ -18,7 +18,7 @@ static size_t used, partial;
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS66 %u %s %u %s\n",
+    int n = snprintf(msg, sizeof(msg), "<6>UFS67 %u %s %u %s\n",
                      ++sequence, state, rows, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
@@ -93,10 +93,62 @@ static int check_profile(void)
     return seen == (1u << 25)-1 ? 0 : -1;
 }
 
+// Count only existing tracepoints. Times are microseconds on the mono clock.
+struct activity {
+    unsigned irq, enter, exit, first, last, gap;
+};
+static struct activity during, late;
+static unsigned sent, expiry, parent, previous;
+static int idle = -1, initial = -1;
+
+static int observe(unsigned now, const char *name, const char *body)
+{
+    if (!started || ended) return 0;
+    if (now < previous) return -1;
+    previous = now;
+    if (!strcmp(name, "uic_sent") && strstr(body, "arg1=0xd0850000")) {
+        if (sent) return -1;
+        sent = now;
+        initial = idle;
+    }
+    if (!sent || parent) return 0;
+    struct activity *a = expiry ? &late : &during;
+    unsigned delta = now - (expiry ? expiry : sent);
+    if (!strcmp(name, "gia_irq_handler_entry")) parent = now;
+    else if (!strcmp(name, "uic_expired") && strstr(body, "arg1=0xd0850000")) {
+        if (expiry) return -1;
+        expiry = now;
+    } else if (strcmp(name, "wl_end")) {
+        if (!strcmp(name, "irq_handler_entry")) a->irq++;
+        else if (!strcmp(name, "cpu_idle")) {
+            if (idle) a->enter++;
+            else a->exit++;
+        } else return 0;
+        if (a->irq + a->enter + a->exit == 1) a->first = delta;
+        if (delta - a->last > a->gap) a->gap = delta - a->last;
+        a->last = delta;
+        return 0;
+    }
+    // Include the gap from the last event to the closing edge.
+    if (delta - a->last > a->gap) a->gap = delta - a->last;
+    return 0;
+}
+
+static int summary(char *buf, size_t size)
+{
+    if (!sent) return -1;
+    int n = snprintf(buf, size,
+        "idle=%d expiry=%u parent=%u wait=%u,%u,%u,%u,%u,%u late=%u,%u,%u,%u,%u,%u",
+        initial, expiry, parent, during.irq, during.enter, during.exit, during.first,
+        during.last, during.gap, late.irq, late.enter, late.exit, late.first,
+        late.last, late.gap);
+    return n < 0 || (size_t)n >= size ? -1 : 0;
+}
+
 static int record(char *s)
 {
     unsigned cpu, sec, us, irq, hw;
-    char name[32], clean[64], row[192];
+    char name[32], clean[224], row[288];
     int offset = 0;
     char *start = strstr(s, " [");
     if (start) start++;
@@ -105,8 +157,18 @@ static int record(char *s)
                &cpu, &sec, &us, name, &offset) != 4 || !offset)
         return -1;
     char *body = start + offset;
+    if (sec > 123 || us >= 1000000) return -1;
+    unsigned now = sec * 1000000 + us;
+    if (!strcmp(name, "cpu_idle")) {
+        unsigned state;
+        int end = 0;
+        if (cpu || sscanf(body, "state=%u cpu_id=0%n", &state, &end) != 1 ||
+            !end || body[end]) return -1;
+        idle = state != ~0u;
+        return observe(now, name, body);
+    }
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly66")) return -1;
+        if (live || strcmp(body, "grizzly67")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -124,8 +186,15 @@ static int record(char *s)
             snprintf(clean, sizeof(clean), "virq=%u", irq);
             body = clean;
         } else if (!strcmp(name, "irq_handler_entry")) {
-            if (sscanf(body, "irq=%u", &irq) != 1 || irq != leaf ||
-                !strstr(body, " name=ufshcd")) return -1;
+            int end = 0;
+            if (sscanf(body, "irq=%u name=%n", &irq, &end) != 1 || !end || !body[end])
+                return -1;
+            int ufs = !strcmp(body + end, "ufshcd");
+            if (irq != leaf) {
+                if (cpu || ufs) return -1;
+                return observe(now, name, body);
+            }
+            if (!ufs) return -1;
             snprintf(clean, sizeof(clean), "irq=%u", irq);
             body = clean;
         } else {
@@ -135,7 +204,11 @@ static int record(char *s)
             body++;
             while (*body == ' ') body++;
             if (!numeric(body) || (!*body && strncmp(name, "wl_", 3))) return -1;
-            if (ended && !strcmp(name, "wl_end")) return -1;
+        }
+        if (strcmp(name, "irq_handler_entry") && observe(now, name, body)) return -1;
+        if (!strcmp(name, "wl_end")) {
+            if (ended || *body || summary(clean, sizeof(clean))) return -1;
+            body = clean;
         }
     }
     int n = snprintf(row, sizeof(row), "%u.%06u/%u %s %s|", sec, us, cpu, name, body);
@@ -178,7 +251,7 @@ static int collect(void)
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
     profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly66", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly67", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;
