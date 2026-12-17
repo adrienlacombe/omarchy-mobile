@@ -14894,6 +14894,48 @@ Live event availability, filter acceptance and timing remain untested.
 A hardware trial requires separate approval and a fresh verified NV
 backup. Return to stock A after the single boot.
 
+###### Attended v64 D1 UFS delivery trial
+
+On 2026-12-17 the rescue reader recovered framing twice in the
+same session. All nine unmounted read-only NV targets passed
+phone-side and independent Mac verification. Both staging checks
+matched the full vendor_boot readback. One v64 slot B boot ran
+`6.12.81-android16-6-gf5369e7496cb-ab16467452-4k`.
+
+In the latest retained SYSTEM_LAST_KMSG the delivery events armed
+at 2.144861 s and the UIC trace at 2.151606 s, before factory
+ufs.ko loaded at 2.541741 s. The exporter parsed 10523/10523
+events, selected 104 and reported zero lost or malformed rows.
+All 21 probes reported zero misses. Both chains paired and closed.
+CPU 6 sent both commands. CPU 0 handled parent INTID 410 (virtual
+IRQ 69), the mapped input 26 action and UFS IRQ 365.
+
+| Lane | Send to parent | Parent to action | Action to UFS entry | UFS entry to exit | Dispatch to result |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 130 µs | 3 µs | 2 µs | 26 µs | 175 µs |
+| Second | 259 µs | 5 µs | 1 µs | 28 µs | 306 µs |
+
+Both first IS reads showed `0x400`. Both locked tests found the
+command present. Both replies had zero ARG2 and ARG3 and both
+waiters returned zero. CPU 0 recorded four and six idle transitions
+respectively and no other action entries in those short windows.
+The measured interval was mostly before parent entry. Neither lane
+timed out, so the earlier failures remain unexplained.
+
+Capture and the NV guard passed at 6.418054 s for five parents
+and nine targets. The retained excerpt shows no Composer receiver,
+Android service starts or storageproxyd. After the 120.006013 s
+warm return request, shutdown logged a separate `0xd085=1` timeout
+at 120.545831 s, a CPU 0 unhandled `0x400` at 120.546713 s and an
+`hsios_gpio_ref_clk` timeout at 120.558743 s. The trace had closed
+before shutdown. These messages cannot establish the shutdown IRQ
+route or its latency.
+
+Linux restarted at 120.565755 s. Fastboot reported B. After
+selecting and verifying A, stock Android completed boot with matching
+D1 fingerprint, VBMeta digest, SELinux and verity enforcing. Another
+trial requires separate approval and a fresh verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
