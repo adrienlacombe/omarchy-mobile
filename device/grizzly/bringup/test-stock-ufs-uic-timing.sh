@@ -171,3 +171,29 @@ sed '1s/ 0$/ 1/' "$dir/kprobe_profile" > "$dir/missed"
 mv "$dir/missed" "$dir/kprobe_profile"
 reject
 echo 'UIC timing replay and loss checks passed'
+
+# Use the validated mapping above, with a different simulated IRQ from D1.
+[ "$ufs_shutdown_leaf" = 99 ]
+. "$(dirname "$0")/stock-ufs-shutdown.sh"
+ufs_trace_instance=$dir/late
+ufs_trace_events=$ufs_trace_instance/events
+ufs_uic_group=grizzly_end
+ufs_uic_probes=
+mkdir -p "$ufs_trace_instance/options"
+echo '[mono]' > "$ufs_trace_instance/trace_clock"
+for path in irq_gia/gia_irq_handler_entry irq_gia/gia_irq_handler_exit irq/irq_handler_entry; do
+    mkdir -p "$ufs_trace_events/$path"
+    touch "$ufs_trace_events/$path/format"
+done
+for name in $(awk '$1 == "stock_ufs_uic_add" {print $2}' "$(dirname "$0")"/stock-ufs-*.sh); do
+    mkdir -p "$ufs_trace_events/grizzly_end/$name"
+done
+: > "$dir/kprobe_events"
+stock_ufs_shutdown_events
+[ "$(grep -c '^p:grizzly_end/' "$dir/kprobe_events")" -eq 25 ]
+grep -qx 'irq == 99 && name == "ufshcd"' "$ufs_trace_events/irq/irq_handler_entry/filter"
+grep -q '0x81180000 .*0xd0850000' "$ufs_trace_events/grizzly_end/uic_expired/filter"
+grep -qx 'pending & 0x400' "$ufs_trace_events/grizzly_end/uic_absent/filter"
+stock_ufs_uic_trace_remove
+[ "$(grep -c '^-:grizzly_end/' "$dir/kprobe_events")" -eq 25 ]
+echo 'shutdown mapping, filters and cleanup passed'

@@ -2,8 +2,9 @@
 # shellcheck shell=sh
 
 stock_ufs_uic_add() {
-    ufs_uic_event=$ufs_trace_events/grizzly_uic/$1
-    printf 'p:grizzly_uic/%s %s\n' "$1" "$2" >> "$ufs_trace_mount/kprobe_events" || return 1
+    ufs_group=${ufs_uic_group:-grizzly_uic}
+    ufs_uic_event=$ufs_trace_events/$ufs_group/$1
+    printf 'p:%s/%s %s\n' "$ufs_group" "$1" "$2" >> "$ufs_trace_mount/kprobe_events" || return 1
     ufs_uic_probes="$ufs_uic_probes $1"
     if [ "$#" -eq 3 ]; then
         printf '%s\n' "$3" > "$ufs_uic_event/filter" || return 1
@@ -107,8 +108,8 @@ stock_ufs_uic_trace_enable() {
 stock_ufs_uic_trace_remove() {
     ufs_uic_cleanup=0
     for ufs_uic_name in $ufs_uic_probes; do
-        printf '0\n' > "$ufs_trace_events/grizzly_uic/$ufs_uic_name/enable" || ufs_uic_cleanup=1
-        printf '%s\n' "-:grizzly_uic/$ufs_uic_name" >> "$ufs_trace_mount/kprobe_events" ||
+        printf '0\n' > "$ufs_trace_events/${ufs_uic_group:-grizzly_uic}/$ufs_uic_name/enable" || ufs_uic_cleanup=1
+        printf '%s\n' "-:${ufs_uic_group:-grizzly_uic}/$ufs_uic_name" >> "$ufs_trace_mount/kprobe_events" ||
             ufs_uic_cleanup=1
     done
     return "$ufs_uic_cleanup"
@@ -284,6 +285,11 @@ stock_ufs_uic_timing_dump() {
     ' "$ufs_trace_instance/trace") || return 1
     while IFS= read -r timing_line; do
         stock_inventory_log "UFS UIC $timing_line" || return 1
+        case $timing_line in
+            "delivery leaf="*)
+                mapped_leaf=${timing_line#delivery leaf=}
+                ufs_shutdown_leaf=${mapped_leaf%% *} ;;
+        esac
         timing_summary=$timing_line
     done <<EOF_TIMING
 $timing_output

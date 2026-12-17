@@ -15129,6 +15129,63 @@ A first retention test should verify that records from inside
 timeout does not recur. Require fresh approval and a verified NV
 backup before any trial. No device action was taken for this review.
 
+###### Offline v65 D1 UFS shutdown collector
+
+On 2026-12-17 v65 added a second trace window to the checked v64
+delivery fixture. Build the static reader in the private output
+directory with the following command from the bring-up directory.
+
+```sh
+zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra -Werror \
+    stock-ufs-shutdown.c -o "$OUT/ufs-shutdown"
+```
+
+Add `--ram-composer-uic-shutdown "$OUT/ufs-shutdown"` to the v64
+delivery options. The marker is `irq-timing-v3` followed by a newline.
+The private build used the verified v64 archive, replacing PID 1,
+the marker and the UIC helper and adding the reader and shutdown
+script. The other four images, NV guard, timer and 120-second
+selection markers are unchanged. PID 1 still stops before Composer
+or USB payload reception. The reader has no control over the return.
+
+Require successful startup capture and cleanup, the final scan,
+the NV guard and a validated input 26 mapping from this boot. The
+background watcher checks the D1 kernel and live UFS module. Around
+117–118 s it creates a fresh mono trace instance with 512 KiB per
+CPU, a zero wakeup threshold and the separate `grizzly_end` group.
+The 25 probes use existing register values and RAM. There are no
+additional controller reads, IRQ changes or UIC commands.
+
+* `wl_begin` and `wl_end` at `ufshcd_wl_shutdown+0xa0/+0xc8`
+  bracket the suspend calls. Pair `suspend_call` and `suspend_ret`
+  around the call at module offset `0xac84`. The alternative call at
+  `0xa7b8` has a shared join at `0xa7c0`. Require `power_call` before
+  attributing `power_join` to that command.
+* Follow local SET for `0x8118` through its result, then `0xd085=1`
+  through dispatch, send, any expiry, pointer clear and result.
+  For each completion match parent 410 entry and exit on the same
+  CPU and virtual IRQ, the mapped UFS action and handler entry,
+  first status, IS/IE, ack, lock, presence test and handler exit.
+  Preserve bit 10 with an absent pointer even after timeout.
+* In the new retained kernel log require consecutive `UFS65` records
+  from sequence 1 with a live marker through `end`. Each header gives
+  sequence, state and cumulative row count. Count pipe delimiters
+  and use each row's mono seconds and CPU for comparisons. The
+  reader caps output at nine writes under 960 bytes each. A trace
+  loss indication, malformed row, failed profile check, missing
+  terminal record or broken event chain is inconclusive. The end
+  record only indicates transport completion after the closing
+  probe and a 2 ms drain interval. Check the IRQ chain separately.
+  The reader stops at 123 s if the kernel is still running.
+
+Static ARM64 compilation, BusyBox mock arming and cleanup,
+`test-stock-ufs-uic-timing.sh`, `python3 test-stock-ufs-shutdown.py`,
+ARM64 success and timeout replays, archive comparison, signed
+ramdisk readback, AVB verification and all five checksums passed.
+These tests do not establish live probe acceptance, reader scheduling
+or console retention. Require separate approval and a fresh verified
+nine-partition backup before a single slot B trial and return to A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
