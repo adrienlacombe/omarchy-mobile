@@ -14857,6 +14857,43 @@ checking SGIA handling. A late parent still leaves source timing
 and upstream delivery unresolved. Avoid synthetic trigger events,
 affinity changes and additional register reads.
 
+###### Offline v64 D1 UFS interrupt delivery fixture
+
+On 2026-12-17 v64 added `--ram-composer-uic-delivery` to the v63
+IRQ timing options. Its marker is `irq-timing-v2` with a newline.
+The private image differs from v63 only in init, the marker and
+the UIC helper inside init_boot. Keep the v63 NV guard, capture-only
+stop and independent 120-second return. No Composer sender is needed.
+
+Before factory UFS load, enable six filtered stock events in the
+same non-overwriting 512 KiB per CPU monotonic instance as the 21
+probes. Failure to arm stops inventory. No IRQ routing, affinity,
+mask, timeout or MMIO changes are involved.
+
+| Evidence | Check |
+| --- | --- |
+| GIA domain map or unmask | Resolve input 26 on the controller at `0x3c272040`. Never assume IRQ 365. |
+| GIA handler entry and exit | Match parent INTID 410 and the same parent virtual IRQ on one CPU. Other inputs share this parent. |
+| IRQ action entry | Match `ufshcd` to the mapped leaf and the UFS entry argument inside the parent. Inspect IS, command and reply before assigning a completion. |
+| CPU 0 activity | Summarize idle transitions and other action entries from dispatch to result or late absent-command exit. Counts after expiry start at the waiter timeout probe. The widest gap between other action entries includes the window edges. |
+
+Require paired and closed counts to agree, at least one pair in
+each lane window, `complete=1`, zero missed probes and the NV guard
+pass separately. At most four windows and 192 selected event rows
+are accepted. CPU 0 activity is summarized outside that row budget.
+A quiet interval cannot prove interrupts were disabled. An early
+parent with a late UFS action can include sibling handling. Late
+parent entry alone cannot time the controller signal.
+
+Offline checks passed AVB verification, all five image checksums,
+archive comparison and arm64 BusyBox replay. Adding synthetic routing
+events to the saved v63 windows yielded 123/123 parsed rows and two
+lane windows. Negative cases included a missing event format, missing
+parent boundaries, wrong CPU, wrong IRQ and an incomplete late exit.
+Live event availability, filter acceptance and timing remain untested.
+A hardware trial requires separate approval and a fresh verified NV
+backup. Return to stock A after the single boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

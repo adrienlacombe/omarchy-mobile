@@ -103,6 +103,70 @@ reject
 reject
 grep -q 'complete=0' "$dir/result"
 { begin_lane; handler 2.650630 2.650640 present; finish_lane 2.650660 0; } > "$dir/rows"
+# The parent is shared. Only a same-CPU chain through the mapped action
+# qualifies. The virtual numbers deliberately differ from the v63 boot.
+ufs_delivery=yes
+ufs_trace_events=$dir/events
+for path in irq_gia/gia_irq_handler_entry irq_gia/gia_irq_handler_exit \
+    irq_gia/gia_domain_map irq_gia/gia_irq_unmask irq/irq_handler_entry power/cpu_idle; do
+    mkdir -p "$ufs_trace_events/$path"
+    touch "$ufs_trace_events/$path/format"
+done
+stock_ufs_delivery_enable > "$dir/arm"
+grep -q 'hwirq == 26' "$ufs_trace_events/irq_gia/gia_domain_map/filter"
+grep -q 'CPU == 0 || name == "ufshcd"' "$ufs_trace_events/irq/irq_handler_entry/filter"
+grep -q 'cpu_id == 0' "$ufs_trace_events/power/cpu_idle/filter"
+test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
+rm "$ufs_trace_events/power/cpu_idle/format"
+if stock_ufs_delivery_enable; then exit 1; fi
+route() {
+    echo "  private-task-1 [003] d.... $1: gia_$2: dev_name=hsios_multicast_aggr_2@3c272040, $3"
+}
+delivery_rows() {
+    route 2.600000 domain_map 'virq=99, hwirq=26'
+    route 2.610000 irq_unmask 'hwirq=26, virq=99'
+    begin_lane
+    echo '  private-task-1 [000] d.... 2.650624: cpu_idle: state=4294967295 cpu_id=0'
+    echo '  private-task-1 [000] d.... 2.650625: irq_handler_entry: irq=44 name=private'
+    if [ "$1" = absent ]; then
+        finish_lane 3.164027 -110
+        echo '  private-task-1 [000] d.... 3.400000: irq_handler_entry: irq=45 name=private'
+        at=3.579460
+    else
+        at=2.650630
+    fi
+    route "$at" irq_handler_entry 'hwirq=410, virq=88'
+    echo "  private-task-1 [003] d.... $at: irq_handler_entry: irq=99 name=ufshcd"
+    handler "$at" "$at" "$1"
+    route "$at" irq_handler_exit 'hwirq=410, virq=88'
+    if [ "$1" = present ]; then finish_lane 2.650660 0; fi
+}
+delivery_rows present > "$dir/rows"
+replay
+grep -q 'delivery leaf=99 paired=1 closed=1' "$dir/result"
+grep -q 'kind=idle count=1' "$dir/result"
+grep -q 'kind=other_irq count=1 .*gap_us=35' "$dir/result"
+if grep -q private "$dir/result"; then exit 1; fi
+delivery_rows absent > "$dir/good"
+cp "$dir/good" "$dir/rows"
+replay
+grep -q 'kind=other_irq count=2 .*after_expiry=1' "$dir/result"
+grep -q 'gia_irq_handler_exit' "$dir/result"
+for edit in '/gia_irq_handler_entry/d' '/gia_irq_handler_exit/d' '/gia_domain_map/d; /gia_irq_unmask/d' \
+    's/irq=99 name=ufshcd/irq=98 name=ufshcd/' '/name=ufshcd/s/003/002/' \
+    's/hwirq=410/hwirq=411/' 's/hwirq=26/hwirq=27/' '/uic_absent/d' '/uic_exit/d'; do
+    sed "$edit" "$dir/good" > "$dir/rows"
+    reject
+done
+{
+    delivery_rows present
+    delivery_rows present
+} > "$dir/rows"
+replay
+grep -q 'paired=2 closed=2' "$dir/result"
+grep -q 'lane=2 kind=other_irq count=1' "$dir/result"
+ufs_delivery=no
+{ begin_lane; handler 2.650630 2.650640 present; finish_lane 2.650660 0; } > "$dir/rows"
 sed '1s/ 0$/ 1/' "$dir/kprobe_profile" > "$dir/missed"
 mv "$dir/missed" "$dir/kprobe_profile"
 reject

@@ -11,12 +11,38 @@ stock_ufs_uic_add() {
     printf '1\n' > "$ufs_uic_event/enable"
 }
 
+# Use only the temporary instance. Let tracefs validate each filter
+# against this kernel before the stock UFS module can load.
+stock_ufs_delivery_event() {
+    route_dir=$ufs_trace_events/$1
+    [ -r "$route_dir/format" ] &&
+        printf '%s\n' "$2" > "$route_dir/filter" &&
+        printf '1\n' > "$route_dir/enable"
+}
+
+stock_ufs_delivery_enable() {
+    route_node='dev_name ~ "*3c272040*"'
+    for route_event in gia_irq_handler_entry gia_irq_handler_exit; do
+        stock_ufs_delivery_event "irq_gia/$route_event" "$route_node" || return 1
+    done
+    # Mapping may predate arming. Unmask also carries the child mapping.
+    for route_event in gia_domain_map gia_irq_unmask; do
+        stock_ufs_delivery_event "irq_gia/$route_event" "$route_node && hwirq == 26" || return 1
+    done
+    stock_ufs_delivery_event irq/irq_handler_entry 'CPU == 0 || name == "ufshcd"' &&
+        stock_ufs_delivery_event power/cpu_idle 'cpu_id == 0' || return 1
+    stock_inventory_log 'UFS delivery armed HSIO input=26 CPU0 IRQ and idle'
+}
+
 # Exact D1 only. Sample existing CPU registers, never the MMIO window.
 # Entry is just after PACIASP. Exit is after w0 receives the return code.
 stock_ufs_uic_timing_enable() {
     IFS= read -r timing_clock < "$ufs_trace_instance/trace_clock" || return 1
     case $timing_clock in *'[mono]'*) ;; *) return 1 ;; esac
     printf '0\n' > "$ufs_trace_instance/options/overwrite" || return 1
+    if [ "${ufs_delivery:-no}" = yes ]; then
+        stock_ufs_delivery_enable || return 1
+    fi
     stock_ufs_uic_add uic_enter 'ufshcd_intr+0x4 irq=%x0:u32' &&
     stock_ufs_uic_add uic_before_is 'ufshcd_intr+0x3c budget=%x25:u32' &&
     stock_ufs_uic_add uic_first_is 'ufshcd_intr+0x44 status=%x0:x32' &&
@@ -92,15 +118,92 @@ stock_ufs_uic_trace_remove() {
 # each lane dispatch, its entire wait and 16 following rows. On timeout
 # continue through the late completion and handler exit even across noise.
 stock_ufs_uic_timing_dump() {
-    timing_output=$("$ufs_trace_bb" awk -v names="$ufs_uic_probes" '
+    delivery=0
+    if [ "${ufs_delivery:-no}" = yes ]; then delivery=1; fi
+    timing_output=$("$ufs_trace_bb" awk -v delivery="$delivery" -v names="$ufs_uic_probes" '
         BEGIN {
+            limit=(delivery ? 192 : 128)
             n=split(names, list, " ")
             for (i=1; i<=n; i++) allowed[list[i]]=1
+        }
+        function activity(kind, ts) {
+            if (!(active || late)) return
+            if (!hits[kind]++) first[kind]=ts
+            last_ts[kind]=ts
+            if (expired) after[kind]++
+            if (kind=="other_irq") {
+                if (ts-prev_irq>gap) { gap=ts-prev_irq; gap_start=prev_irq }
+                prev_irq=ts
+            }
+            if (kind=="idle") idle_state=body
+        }
+        function report(ts,    i,k) {
+            if (!delivery || !window || lanes>4) return
+            for (i=1; i<=2; i++) {
+                k=(i==1 ? "idle" : "other_irq")
+                printf "cpu0 lane=%d kind=%s count=%d first=%s last=%s", lanes,k,hits[k],first[k],last_ts[k]
+                printf " after_expiry=%d",after[k]
+                if (i==2 && ts!="") {
+                    if (ts-prev_irq>gap) { gap=ts-prev_irq; gap_start=prev_irq }
+                    printf " gap_start=%s gap_us=%.0f", gap_start, gap*1000000
+                }
+                after[k]=0
+                if (i==1 && hits[k]) printf " %s", idle_state
+                print ""
+                hits[k]=0
+                first[k]=last_ts[k]=""
+            }
+            window=0
+        }
+        function route(    f,n,irq,hw) {
+            if (name=="cpu_idle") {
+                if (cpu+0 || body !~ /^state=[0-9]+ cpu_id=0$/) bad++
+                else activity("idle",event[1])
+                return 0
+            }
+            if (name=="irq_handler_entry") {
+                if (body !~ /^irq=[0-9]+ name=.+$/) { bad++; return 0 }
+                if (body !~ / name=ufshcd$/) {
+                    if (cpu+0) bad++
+                    else activity("other_irq",event[1])
+                    return 0
+                }
+                sub(/ name=.*/, "", body)
+                action[cpu]=substr(body,5)
+                return 1
+            }
+            if (body !~ /^dev_name=[^, ]*3c272040[^, ]*, (virq=[0-9]+, hwirq=[0-9]+|hwirq=[0-9]+, virq=[0-9]+)$/) {
+                bad++
+                return 0
+            }
+            split(body,f,", ")
+            for (n=2; n<=3; n++) {
+                if (f[n] ~ /^virq=/) irq=substr(f[n],6)
+                else hw=substr(f[n],7)
+            }
+            body="hwirq=" hw " virq=" irq
+            if (name=="gia_domain_map" || name=="gia_irq_unmask") {
+                if (hw!=26 || !irq || (leaf && leaf!=irq)) bad++
+                leaf=irq
+                return 1
+            }
+            if (name=="gia_irq_handler_entry") {
+                if (hw!=410 || parent[cpu]) bad++
+                parent[cpu]=irq
+                action[cpu]=0
+            } else if (name=="gia_irq_handler_exit") {
+                if (paired[cpu]) {
+                    if (hw!=410 || parent[cpu]!=irq || !returned[cpu]) bad++
+                    else closed++
+                }
+                parent[cpu]=paired[cpu]=0
+            } else bad++
+            return 1
         }
         function emit(i, text) {
             if (i <= last) return
             last=i
-            if (++selected <= 128) print text
+            if (++selected <= limit) print text
         }
         /entries-in-buffer\/entries-written:/ && match($0, /[0-9]+\/[0-9]+/) {
             split(substr($0, RSTART, RLENGTH), counts, "/")
@@ -110,25 +213,46 @@ stock_ufs_uic_timing_dump() {
         {
             if (!match($0, /\[[0-9]+\]/)) { bad++; next }
             cpu=substr($0, RSTART+1, RLENGTH-2)
-            if (!match($0, /[0-9]+\.[0-9]+: uic_[a-z_]+: /)) { bad++; next }
+            if (!match($0, /[0-9]+\.[0-9]+: [a-z_]+: /)) { bad++; next }
             split(substr($0, RSTART, RLENGTH), event, ": ")
             body=substr($0, RSTART+RLENGTH)
             name=event[2]
-            if (!(name in allowed) || !sub(/^\([^)]*\) /, "", body) ||
-                body !~ /^([a-z][a-z0-9]*=(0x[0-9a-fA-F]+|-?[0-9]+) ?)+$/) {
-                bad++
-                next
+            parsed++
+            if (name in allowed) {
+                if (!sub(/^\([^)]*\) /, "", body) ||
+                    body !~ /^([a-z][a-z0-9]*=(0x[0-9a-fA-F]+|-?[0-9]+) ?)+$/) {
+                    bad++
+                    next
+                }
+            } else {
+                if (!delivery) { bad++; next }
+                if (!route()) next
             }
             row=event[1] " cpu=" cpu " " name " " body
             total++
             lane=(body ~ /(^| )arg1=0x15600000( |$)/)
             if (lane && name=="uic_dispatch") {
-                if (active) bad++
+                if (active || (delivery && late)) bad++
+                window=1
+                expired=gap=0
+                prev_irq=gap_start=event[1]
                 active=1
                 lanes++
                 for (i=total-16; i<total; i++)
                     if (i>0) emit(i, history[i%16])
             }
+            if (lane && name=="uic_expired") expired=1
+            if (delivery && name=="uic_enter" && (active || late)) {
+                if (!parent[cpu] || !leaf || action[cpu]!=leaf || body!="irq=" leaf) bad++
+                else {
+                    paired[cpu]=1
+                    returned[cpu]=0
+                    pairs++
+                    matched[lanes]=1
+                }
+                action[cpu]=0
+            }
+            if (delivery && name=="uic_exit" && paired[cpu]) returned[cpu]=1
             history[total%16]=row
             if (active || total<=through || late) emit(total, row)
             if (lane && name=="uic_read_result") {
@@ -136,18 +260,26 @@ stock_ufs_uic_timing_dump() {
                 active=0
                 through=total+16
                 late=(body ~ /ret=-110( |$)/)
+                if (!late) report(event[1])
             }
             if (late && name=="uic_absent") late_cpu=cpu
             if (late && name=="uic_exit" && cpu==late_cpu) {
                 late=0
                 late_cpu=""
+                report(event[1])
             }
         }
         END {
-            ok=(counts[1]!="" && counts[1]==counts[2] && total==counts[1] &&
-                lanes>0 && !active && !lost && !bad && selected<=128)
+            report()
+            if (delivery) {
+                for (i=1; i<=lanes; i++) if (!matched[i]) bad++
+                if (lanes>4 || late || !leaf || !pairs || pairs!=closed) bad++
+                printf "delivery leaf=%d paired=%d closed=%d\n",leaf,pairs,closed
+            }
+            ok=(counts[1]!="" && counts[1]==counts[2] && parsed==counts[1] &&
+                lanes>0 && !active && !lost && !bad && selected<=limit)
             printf "timing entries=%s/%s parsed=%d selected=%d malformed=%d lost=%d lanes=%d complete=%d\n",
-                counts[1], counts[2], total, selected, bad, lost, lanes, ok
+                counts[1], counts[2], parsed, selected, bad, lost, lanes, ok
         }
     ' "$ufs_trace_instance/trace") || return 1
     while IFS= read -r timing_line; do

@@ -523,6 +523,8 @@ def pack(args):
                     write_payload(root / "grizzly-inventory/ufs-pre-on-trace", b"", 0o644)
                 if args.ufs_uic_trace:
                     marker = b"irq-timing-v1\n" if args.ram_composer_uic_irq_timing else b""
+                    if args.ram_composer_uic_delivery:
+                        marker = b"irq-timing-v2\n"
                     write_payload(root / "grizzly-inventory/ufs-uic-trace", marker, 0o644)
                     write_payload(root / "grizzly-inventory/stock-ufs-uic-trace.sh",
                                   (HERE / "stock-ufs-uic-trace.sh").read_bytes(), 0o644)
@@ -810,6 +812,8 @@ def main():
                         help="arm the bounded stock UIC lane trace before Composer's UFS load")
     parser.add_argument("--ram-composer-uic-irq-timing", action="store_true",
                         help="capture D1 lane IRQ timing and stop after the NV guard with the 120-second return")
+    parser.add_argument("--ram-composer-uic-delivery", action="store_true",
+                        help="include HSIO GIA routing and CPU 0 activity in UIC IRQ timing")
     parser.add_argument("--ram-composer-uic-capture-only", action="store_true",
                         help="capture UIC and NV guard, then return in 50 seconds before Composer payload")
     args = parser.parse_args()
@@ -826,6 +830,8 @@ def main():
         if not args.ram_composer:
             parser.error("--ram-composer-uic-trace requires --ram-composer")
         args.ufs_uic_trace = True
+    if args.ram_composer_uic_delivery and not args.ram_composer_uic_irq_timing:
+        parser.error("--ram-composer-uic-delivery requires --ram-composer-uic-irq-timing")
     if args.ram_composer_uic_irq_timing and (
             not args.ram_composer_uic_trace or not args.ram_composer_late_usb or
             args.ram_composer_uic_capture_only):

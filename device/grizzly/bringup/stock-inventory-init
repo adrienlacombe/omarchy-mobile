@@ -826,6 +826,7 @@ refclk_requested=no
 ufs_trace_requested=no
 ufs_uic_requested=no
 ufs_irq_timing=no
+ufs_delivery=no
 ufs_cpm_requested=no
 ufs_pre_on_requested=no
 ufs_psm1_requested=no
@@ -960,10 +961,14 @@ if [ -e "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ]; then
         late=/grizzly-inventory/ram-composer-late-usb
         if [ "$fixture" != composer ] || [ "$nv_guard_requested" != yes ] ||
            [ ! -f "$late" ] || [ -L "$late" ] || [ -s "$late" ] ||
-           [ "$("$bb" wc -c < "$ufs_uic_marker")" -ne 14 ] ||
-           [ "$("$bb" cat "$ufs_uic_marker")" != irq-timing-v1 ]; then
+           [ "$("$bb" wc -c < "$ufs_uic_marker")" -ne 14 ]; then
             end_inventory "invalid UIC timing fixture"
         fi
+        case $("$bb" cat "$ufs_uic_marker") in
+            irq-timing-v1) ;;
+            irq-timing-v2) ufs_delivery=yes ;;
+            *) end_inventory "invalid UIC timing marker" ;;
+        esac
         ufs_irq_timing=yes
     fi
     # shellcheck source=stock-ufs-uic-trace.sh
