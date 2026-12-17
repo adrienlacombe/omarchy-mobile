@@ -15566,6 +15566,68 @@ outcome, service starts, storageproxyd activity or timer execution.
 The point of interruption is unknown. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7819251433)
 was posted and verified.
 
+###### Offline D1 console retention after the v67 retry
+
+**Finding.** There is no second shutdown sample. The retry's two
+DropBox dumps agree byte for byte. All 11 ordered SYSTEM_LAST_KMSG
+bodies match the first trial's set after stripping entry headers,
+separators and outer whitespace. The newest excerpt's kernel text
+matches the final 65536 bytes of the first v67 ramoops console,
+including all five UFS67 messages. The total DropBox entry count
+rose from 35 to 36 across all tags, while this tag stayed at 11.
+
+**Clock evidence.** The 11 distinct November dates all moved to
+2026-10-27 03:39:18 local time. At retrieval Android reported
+02:39:27 UTC on that date. A saved D1 bugreport from the earlier
+v25 rescue recovery shows Europe/Paris time, an RTC starting in
+2020 and Android explicitly advancing the clock to D1 build time
+(2026-10-27 02:39:15 UTC). The retry's common timestamp is three
+seconds after that build time in the same zone. This strongly
+suggests existing future-dated entries were retimed after a clock
+rollback. The earlier bugreport is a control. The retry lacks its
+own RTC startup log. Timestamp changes explain the false freshness
+signal but do not establish why a new console was absent.
+
+**Ramoops lifetime.** Both direct console-ramoops-0 attempts
+returned ENOENT. The unnumbered console, console-ramoops-1,
+dmesg-ramoops-0 and /proc/last_kmsg were absent too. Directory
+listing was denied separately. D1 reserves 4 MiB at 0x95200000
+split equally between console and pmsg, without a dedicated
+crash-record bank. Absence of a dmesg file adds little here.
+
+The saved kernel matched the factory boot kernel before and after
+LZ4 expansion. In the decompressed Image, ramoops_probe initializes
+the console at 0x8da9d4. The helper supplies signature seed zero
+and flag 2 (zap old) at 0x8db1f8–0x8db204. At 0x8dc264–0x8dc2d0
+the kernel checks the persistent signature and ring bounds.
+An empty ring supplies no old data. A signature mismatch or
+invalid bounds resets the ring without saving it. A valid nonempty
+ring is copied to kernel memory at 0x8dc2b4 before the live indices
+are reset. The console read path skips a missing or zero-length
+old copy at 0x8db580–0x8db5a0. A normal read does not consume it.
+A later kernel initialization can replace the retained console.
+This is a one-boot handoff, not a history of boots.
+
+Loss of retained RAM across recovery, another kernel starting,
+or an absent, invalid or removed old record could all leave no
+console to import. Earlier v25 button recovery also lacked a new
+record, while v27 retained a console despite button recovery.
+The buttons alone do not identify the cause. No retry-specific
+reset record establishes a reset type, intermediate boot, pstore
+probe result or Android import decision. Neither the UIC wait nor
+the user's timing can be blamed from this evidence.
+
+**Capture rule.** Save a private preflight DropBox baseline.
+On return preserve the direct console first and compare every
+candidate body and collector stream with that baseline before
+checking its event chain. Reject reused streams even if metadata
+changed. The local parser accepted the first v67 against v66 and
+rejected both retry dumps, metadata-only changes and an ambiguous
+double candidate. For a future attended trial, capture the
+bootloader reset history and stock RTC, pstore and import messages
+before another restart if available. A per-trial marker can help
+identify a new stream but cannot recover lost RAM.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
