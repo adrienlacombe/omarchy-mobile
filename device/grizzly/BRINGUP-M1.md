@@ -14651,6 +14651,68 @@ selected and verified A. Android completed boot with matching D1
 fingerprint and VBMeta digest, SELinux and verity enforcing.
 Another trial requires separate approval and a fresh verified backup.
 
+###### Offline D1 lane completion comparison after v62
+
+On 2026-12-17 a comparison of retained records found seven successful
+first lane commands and two timed-out first lane commands with UIC
+probes. Count each dispatch timestamp once across overlapping DropBox
+and pstore copies. Require zero lost, omitted or malformed rows and
+seven probes with zero misses. These are command outcomes, not boot
+success rates. Six second lane commands also succeeded, with a different
+interrupt enable mask (`0x171ef5`). Keep them out of the first-lane
+comparison.
+
+All first commands below set `0x1560=2`. Times are differences between
+trace events in microseconds. The IRQ column measures the probe after
+IS and IE reads. It cannot measure hardware assertion time.
+
+| First lane sample | Send to IRQ probe | Dispatch to wait result | IRQ after timeout result |
+| --- | ---: | ---: | ---: |
+| First inventory success | 152 | 685 | — |
+| Second inventory success | 13 | 37 | — |
+| v23 | 14 | 39 | — |
+| v59 | 38 | 64 | — |
+| Other three successful first commands | 10–292 | 35–878 | — |
+| Earlier timeout at trace dispatch 2.698683 s | 875605 | 501344 | 374269 |
+| v62 retry | 928851 | 513413 | 415447 |
+
+Every successful first command recorded `IS=0x400 IE=0x470` with
+the lane command active, a reply with ARG2 and ARG3 zero and a zero
+wait result. Both failures had the same IS and IE at the late probe,
+zero command fields and no lane reply. Across six distinct retained
+lane timeout timestamps, including four without these probe sequences,
+the timeout dump already showed `IS=0x400 IE=0x470` and command words
+`2 / 0x15600000 / 0 / 0`. All six later logged an unhandled
+`0x400` on CPU 0. A separate rescue power-mode timeout also showed
+pending enabled status (`0x410 & 0x70`) before a late CPU 0 warning.
+That command used a different completion path.
+
+The exact D1 boot kernel explains the missing reply. On the observed
+timeout path `ufshcd_wait_for_uic_cmd` logs the timeout, sees the
+command still active and selects `-110`. It clears the HBA active
+command pointer at offset `+0x50` under the lock before the existing
+result probe at `+0x68`. In `ufshcd_intr`, the existing `+0xe0` probe
+precedes the status acknowledgement at `+0xf0`. Only afterwards does
+the handler lock and load the active pointer at `+0x110`. A null
+pointer skips the ARG2/ARG3 reply and wakeup. Thus the late warning
+is consistent with timeout cleanup. The probe's nested reads alone
+cannot distinguish a null pointer from a failed fetch.
+
+The controller had completion pending by the dump. A zero status in
+the later warning is the handler's reread after acknowledgement.
+Neither the dump nor the previous interrupt timestamp proves that
+this command completed before the wait expired. The filtered probe
+also misses unrelated commands and does not mark handler entry.
+Do not subtract printk timestamps from trace timestamps.
+
+For the next passive diagnostic, retain the lane probes and bracket
+the first IS read, acknowledgement, locked pointer test and waiter
+cleanup on one clock. Correlate CPU and IRQ entry/exit with the
+existing status values, including earlier commands in a bounded
+window. Record only pointer presence. This can separate late handler
+entry from delay inside the handler without new MMIO, interrupt mask
+changes or longer waits. No device operation was part of this review.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
