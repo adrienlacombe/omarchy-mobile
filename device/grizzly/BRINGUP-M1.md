@@ -15302,6 +15302,115 @@ completed boot and matched preflight including vbmeta digest, verity
 and SELinux state. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7817798521)
 was posted and checked. Private captures and backups remain local.
 
+###### Offline D1 shutdown comparison after v66
+
+The difference is upstream of the first observed HSIO parent entry.
+The two captures cannot distinguish a controller that finished late
+from an interrupt that was pending but reached CPU 0 late. A third
+possibility is a delay between the controller and the aggregator.
+No change to the UIC deadline or IRQ routing follows from these data.
+
+**Timing.** Replaying the saved console batches yielded 58 rows per
+boot. Only v66 has the closing profile confirmation. Use mono row
+timestamps throughout, independent of the console write times.
+The previous 0x8118 command completed on both boots. Its parent
+exited exactly 23 µs before the next send on each boot. Its waiter
+returned 15 µs before send on v65 and 13 µs before send on v66.
+
+| Interval in µs | v65 | v66 |
+| --- | ---: | ---: |
+| 0x8118 send to parent | 365 | 186 |
+| 0xd085 send to next parent | 33 | 531,729 |
+| Parent to UFS handler | 4 | 17 |
+| Parent to first IS sample | 8 | 25 |
+| Parent to locked pointer branch | 15 | 40 |
+| Pointer clear to parent (signed) | −33 | +1,033 |
+
+On both boots parent IRQ 69 enclosed the mapped action 365 on CPU 0.
+The handler observed IS 0x400 and IE 0x171ef5. Those samples establish
+the state at service time only. On v65 the reply identifies 0xd085.
+On v66 the command pointer was already null. The next bit 10 event
+fits a late completion, but its command identity is unavailable.
+The later IS 0x440 event had only 0x40 enabled in the pending mask.
+
+**Reconstructed D1 control flow.** This is a manual translation of
+the saved ARM64 instructions and ELF relocations. Names for values
+and operations below describe their roles. Offsets are relative to
+the uncompressed Image or the named module's text section.
+
+```text
+ufs_google_suspend, shutdown pre-change branch in ufs.ko
+    if (variant_flags & 0x14) != 0x14: return 0
+    rc = local_set(0x8118, 0)
+    if rc != 0: return rc
+    local_set(0xd085, 1)                 # return value ignored
+    clear bit 16 in HCI word at +0xc0
+    return 0
+
+D1 local command path, simplified
+    serialize send and wait with the UIC mutex
+    publish the active command, write arguments and issue command
+    if wait expires: log timeout and recheck command activity
+    under host lock: clear active pointer
+    return result
+
+D1 interrupt path, simplified
+    on parent entry: dispatch SGIA status intersected with enabled inputs
+    on UFS entry: read IS, intersect with IE and acknowledge IS
+    for bit 10 under host lock:
+        if active pointer exists: copy result and complete waiter
+        otherwise: no matching waiter to complete
+```
+
+* Operation 2 branches at `0xab98` to `0xac34`, bypassing the
+  operation 1 auto-gate calls. The SET calls are at `0xac68` and
+  `0xac84`. The latter flows straight to the HCI update and the
+  zero return at `0xae4c`. The trace label `suspend_ret` measures
+  that second SET's return, **not the callback's return**. The update
+  follows the expiry on v66. Its effect on subsequent delivery is
+  unknown. The traces do not timestamp that write.
+* The send landmark at `0x254554` follows the command write at
+  `0x254530`. The wait branches on expiry at `0xeb39dc` and clears
+  HBA slot +0x1b0 at `0xeb39f4`. There is no intervening IS sample in
+  the waiter. The handler reads IS at `0xebb56c`, IE at `0xebb608`,
+  acknowledges at `0xebb61c` and tests that same slot at
+  `0xebb63c–0xebb640`. The host dump follows acknowledgement.
+* The local mainline-based UFS review tree at `fe3040121` has the
+  same core wait and null-pointer behavior. Its Malibu link callback
+  sets 0x8118 to **one** and commits 0xd085 at link startup.
+  Its variant table has no matching shutdown suspend callback.
+  The D1 failure alone does not establish a mainline shutdown bug.
+
+**Pending-state readback.** The stock DT routes UFS input 26 to
+`google,level-sgia` at 0x3c272040, SPI 378 (INTID 410). The
+`irq-gia-google.ko` match relocation at rodata +0x3e8 selects
+`level_sgia_data` at +0x688. Its status offset is zero and the
+second status bank flag is clear. In `irq-gia-lib.ko`, the map
+installs the chip at data +0x1d28. The +0xc8 callback relocation
+points to `gia_irq_get_irqchip_state` at 0x55fc. For pending state
+(selector zero) it reads the existing status word at 0x56b0 and
+extracts the input bit at 0x56b4–0x56c4. The masked selector uses a
+different word. The chained handler reads status at 0x66bc, applies
+the software enable mask and dispatches at 0x67ac. Its sample is
+already downstream of the delay.
+
+The D1 kernel exports `irq_get_irqchip_state`. No direct call from
+the UFS wait path was found. Of 199 saved vendor ramdisk modules,
+only the DesignWare I2C core and vs_drm import that symbol. Neither
+is part of this inventory load. The local mainline-based SGIA tree
+at `2d4a1730a` accepts only the masked selector. Its API cannot
+substitute for the stock pending query.
+
+**Next discriminator.** A passive follow-up can retain CPU 0 idle
+and other interrupt activity during the wait, plus SGIA mask and
+unmask events for input 26. This tests CPU liveness and routing
+changes. It cannot date the controller signal. A positive pending
+sample before expiry would place the signal at the SGIA by that
+time. A negative sample would leave the source and routing unresolved.
+Calling the stock query adds an MMIO read. First establish a supported
+caller, powered lifetime and safe locking outside the interrupt and
+probe contexts. No such call or device operation was made here.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
