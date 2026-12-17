@@ -15000,6 +15000,46 @@ would be a failing first lane with v64 parent, action, handler,
 waiter and CPU 0 timestamps. Reproducing a shutdown warning alone
 cannot distinguish controller delay from interrupt delivery.
 
+###### Attended v64 D1 delivery retry
+
+On 2026-12-17 the rescue recovered serial framing once. All nine
+read-only, unmounted targets passed phone-side and independent Mac
+verification. Both staging checks matched full vendor_boot readback.
+One unchanged v64 slot B boot ran
+`6.12.81-android16-6-gf5369e7496cb-ab16467452-4k`.
+
+The new SYSTEM_LAST_KMSG shows HSIO tracing armed at 2.098147 s
+and UIC tracing at 2.112002 s before factory ufs.ko at 2.478725 s.
+All 10102 events parsed, with 104 selected, zero lost or malformed
+and zero misses on 21 probes. CPU 6 issued both commands. CPU 0
+handled both complete chains from parent INTID 410 (virtual IRQ 69)
+through input 26 and UFS IRQ 365.
+
+| Lane | Send to parent | Parent to UFS entry | UFS entry to exit | Dispatch to result |
+| --- | ---: | ---: | ---: | ---: |
+| First | 133 µs | 3 µs | 28 µs | 176 µs |
+| Second | 131 µs | 4 µs | 30 µs | 179 µs |
+
+Each first IS was `0x400`. Both locked tests found the command,
+both replies had zero ARG2 and ARG3 and both waiters returned zero.
+Each window had four CPU 0 idle transitions and no other action
+entries. The early lane failure remains uncaptured with v64.
+
+Capture and the NV guard passed for five parents and nine targets
+at 6.338125 s. The retained excerpt shows no Android service starts
+or storageproxyd. After the 120.005760 s return request the completion
+timeout at 120.544847 s identified with `0xd085=1` was followed by
+the CPU 0 unhandled `0x400` warning 900 µs later (first v64 boot,
+882 µs). The dump again showed IS/IE `0/0x171ef5` and zero command
+words. The clock timeout at 120.557421 s preceded restart at
+120.562628 s. The warning interval is not a measurement of shutdown
+IRQ delivery because tracing had stopped.
+
+Fastboot returned on B. After selection and verification of A,
+stock Android completed boot with matching D1 fingerprint and
+VBMeta digest, SELinux and verity enforcing. Another boot requires
+separate approval and a fresh verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
