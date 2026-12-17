@@ -14623,6 +14623,34 @@ stock Android. Boot completed with matching D1 fingerprint and VBMeta
 digest, SELinux and verity enforcing. The Binder question remains
 open. A retry requires new approval and a fresh verified NV backup.
 
+###### Attended v62 retry stopped at UFS lane setup
+
+On 2026-12-17 the rescue and independent Mac verification passed for
+all nine read-only, unmounted NV partitions (3,392,151,552 bytes).
+Both staging checks matched the full 64 MiB vendor_boot_b readback.
+Android stayed off between rescue and the one v62 boot.
+
+The retained UIC trace had four of four records with zero loss,
+omissions or malformed entries. D1 dispatched `DME_SET 0x1560=2` at
+2.650614 s, sent it at 2.650623 s and returned `-110` at 3.164027 s.
+The timeout dump showed `IS=0x400`, `IE=0x470` and command registers
+`2 / 0x15600000 / 0 / 0`. At 3.579474 s the IRQ probe saw
+`status=0x400 enable=0x470 cmd=0 arg1=0`, 415 ms after the timeout
+result. The driver logged an unhandled interrupt and the next dump
+showed IS clear. Zero command fields alone do not prove a null
+pointer. The samples do not establish when the bit first asserted
+or why the handler ran late. Compare IRQ delivery and completion
+handling with the successful lane traces offline.
+
+Inventory stopped incomplete at 22.717 s. No verified USB endpoint
+appeared and no Composer payload transferred. The retained excerpt
+shows no Android service starts, storageproxyd or Binder samples.
+The timer requested warm return at 120.007 s with outer binds
+unverified. After USB reconnection Fastboot reported B. The operator
+selected and verified A. Android completed boot with matching D1
+fingerprint and VBMeta digest, SELinux and verity enforcing.
+Another trial requires separate approval and a fresh verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
