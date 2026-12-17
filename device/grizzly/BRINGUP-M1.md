@@ -15040,6 +15040,95 @@ stock Android completed boot with matching D1 fingerprint and
 VBMeta digest, SELinux and verity enforcing. Another boot requires
 separate approval and a fresh verified backup.
 
+###### Offline D1 shutdown trace retention investigation
+
+On 2026-12-17 the saved v64 kernel, its embedded configuration,
+factory modules and two retained logs identified a candidate for
+capturing `0xd085=1` during a normal return. Live scheduling and
+console retention during device shutdown remain unverified.
+
+**Where v64 stops.** After the initial scan loop,
+`stock_ufs_power_trace_close` stops tracing, exports the static trace,
+removes the probes and instance and unmounts tracefs. The final scan
+and NV guard follow. PID 1 then sleeps in `end_inventory`. The
+independent Composer timer writes its marker and calls
+`reboot(RB_AUTOBOOT)` at 120 seconds. It cannot export a trace after
+a successful restart syscall. Extending the pre-reboot wait cannot
+capture a command issued inside that syscall.
+
+**Ordering in the D1 image.** Offsets below refer to the uncompressed
+`6.12.81-android16-6-gf5369e7496cb-ab16467452-4k` Image unless
+marked as module offsets.
+
+* `kernel_restart` disables new usermode helpers and calls
+  `device_shutdown` at `0x4ff964`, before migration to the reboot CPU,
+  `syscore_shutdown` and the restart message. `machine_restart` calls
+  `smp_send_stop` later. An already running reader is a candidate.
+  No direct call to `tracing_off` was found in the restart sequence.
+  Neither fact guarantees that a reader will run in time.
+* `ufshcd_wl_shutdown` calls `__ufshcd_wl_suspend` with operation 2
+  at `0xec2f84`. Its pre-change callback at `0xec34f4` uses variant
+  slot `+0x80`. In `ufs.ko`, the relocation at `0xe028` in
+  `ufs_hba_google_vops` selects `ufs_google_suspend`. The conditional
+  host suspend at `0xec2fa0` and its `disable_irq` at `0xeb81ac`
+  come later. That disable cannot by itself explain an earlier
+  pre-change command timing out.
+* D1 has trace events and kprobes. The 4 MiB ramoops node assigns
+  2 MiB each to console and pmsg, with no ftrace area. The ordinary
+  trace buffer is volatile. The `tracepoint_printk` sysctl at
+  `0x5d63b4` resets the switch to zero if the formatter is absent.
+  Its allocation at `0x219eab8` depends on the early boot flag.
+  Avoid global event printing and changes to boot arguments or
+  reserved memory.
+
+**Time available.** These intervals use printk timestamps from the
+same retained record. They measure log spacing, not IRQ latency.
+
+| v64 boot | Timer marker to timeout | Timeout to CPU 0 warning | Warning to restart message |
+| --- | ---: | ---: | ---: |
+| First | 539,818 µs | 882 µs | 19,042 µs |
+| Retry | 539,087 µs | 900 µs | 16,881 µs |
+
+In the earlier 23 shutdown samples the last interval ranged from
+12,295 to 20,484 µs. A final shell dump after the warning could
+miss the entire window.
+
+**Proposed passive follow-up, not implemented or booted.**
+
+1. Keep v64 startup capture and cleanup, the unchanged independent
+   deadline and fallback, and the capture-only stop before Composer.
+   Only after successful capture, final scan and NV guard, prepare a
+   second isolated tracefs instance with its own event group. The
+   original startup helper rejects an already loaded UFS module.
+   Use a separate late-arm path that checks the loaded D1 modules,
+   exact kernel, event formats and same-boot input 26 mapping.
+2. Start a bounded RAM-resident reader before shutdown. Pre-open
+   nonblocking `trace_pipe` and `/dev/kmsg`, preallocate storage and
+   verify a trace marker round trip. Use one monotonic trace clock,
+   low wakeup threshold and a short late window, for example from
+   boot time 118 s. Keep the 120 s timer independent of the reader.
+   Do not change IRQ masks, affinity, clocks, UIC waits or MMIO.
+3. Distinguish the two module call sites by sampling existing
+   registers before and after the calls at `0xac84` (suspend) and
+   `0xa7b8` (power change). Include the preceding `0x8118`, send,
+   expiry, pointer clear, result, HSIO parent, mapped UFS action,
+   first IS/IE, acknowledgement, locked pointer test and exit.
+   Keep the post-clear handler even when command fields are zero.
+   Do not reuse the lane-only filters or wait for a lane dispatch.
+4. Stream compact, numbered numeric records immediately. D1
+   `devkmsg_write` checks a 1024-byte limit and can rate limit.
+   Budget a few small writes, omit names and pointers, and preserve
+   original trace times separately from printk times. Avoid logging
+   every CPU 0 interrupt. Require a live marker, ordered command and
+   IRQ records, loss checks and a terminal record covering the late
+   handler. A partial tail or missing IRQ is inconclusive. Never
+   delay or cancel the return to finish tracing.
+
+A first retention test should verify that records from inside
+`ufshcd_wl_shutdown` survive in the new SYSTEM_LAST_KMSG even if the
+timeout does not recur. Require fresh approval and a verified NV
+backup before any trial. No device action was taken for this review.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
