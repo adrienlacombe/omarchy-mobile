@@ -5,6 +5,13 @@
 # shellcheck disable=SC2016,SC2154
 
 stock_composer_trace_cleanup() {
+    if [ -d "$composer_binder_instance" ]; then
+        printf '0\n' > "$composer_binder_instance/tracing_on" || :
+        if [ -f "$composer_binder_instance/events/grizzly_binder/enable" ]; then
+            printf '0\n' > "$composer_binder_instance/events/grizzly_binder/enable" || :
+        fi
+        "$bb" rmdir "$composer_binder_instance" || :
+    fi
     if [ -d "$composer_egl_instance" ]; then
         printf '0\n' > "$composer_egl_instance/tracing_on" || :
         if [ -f "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" ]; then
@@ -30,6 +37,11 @@ stock_composer_trace_cleanup() {
         "$bb" rmdir "$composer_fatal_instance" || :
     fi
     if [ -f "$composer_tracefs/uprobe_events" ]; then
+        for probe in vendor_open vendor_fd vendor_ping system_open system_fd system_ping color_call color_return; do
+            if [ -d "$composer_tracefs/events/grizzly_binder/$probe" ]; then
+                printf '%s\n' "-:grizzly_binder/$probe" >> "$composer_tracefs/uprobe_events" || :
+            fi
+        done
         printf '%s\n' '-:grizzly_fatal/fatal_log' >> "$composer_tracefs/uprobe_events" || :
         for probe in context_failure context_attribute context_api variant_result; do
             printf '%s\n' "-:grizzly_egl/$probe" >> "$composer_tracefs/uprobe_events" || :
@@ -62,10 +74,46 @@ stock_composer_bad_attr_arm() {
     done
 }
 
+# Match the inner D1 inodes. The vendor library can select the system
+# driver, so trace the actual __open_2 argument and signed result in both.
+stock_composer_binder_arm() (
+    vendor=/grizzly-composer-root/vendor/lib64/libbinder.so
+    system=/grizzly-composer-root/system/lib64/libbinder.so
+    color=/grizzly-composer-root/vendor/lib64/libdisplaycolor.so
+    for lib in "$vendor" "$system" "$color"; do
+        [ -f "$lib" ] && [ ! -L "$lib" ] || return 1
+    done
+    [ "$("$bb" sha256sum < "$vendor")" = '57c95e14f7d58943404af478b7f1d7d9d637958e919fee54293c3c60b4cb9aee  -' ] &&
+    [ "$("$bb" sha256sum < "$system")" = '45ef8c2b9caa41e01a9af8ae2122acaf0b90dc62273358616b2b65297237c8a1  -' ] &&
+    [ "$("$bb" sha256sum < "$color")" = '70e3b496005a80cf2cfa49dae646aedbe2cd99416a4f8c6562a3ad4d1ac9793d  -' ] || return 1
+    ring=$composer_binder_instance
+    "$bb" mkdir "$ring" &&
+    printf '0\n' > "$ring/tracing_on" &&
+    printf 'mono\n' > "$ring/trace_clock" &&
+    printf '0\n' > "$ring/options/overwrite" &&
+    printf '256\n' > "$ring/buffer_size_kb" || return 1
+    # transact + 4 skips PACIASP with w1 and w2 still intact.
+    for side in vendor system; do
+        case "$side" in
+            vendor) lib=$vendor; before=6effc; after=6f000; ping=82f44 ;;
+            system) lib=$system; before=7a280; after=7a284; ping=90b84 ;;
+        esac
+        printf 'p:grizzly_binder/%s_open %s:0x%s driver=+0(%%x0):string\n' "$side" "$lib" "$before" >> "$composer_tracefs/uprobe_events" &&
+        printf 'p:grizzly_binder/%s_fd %s:0x%s fd=%%x0:s32\n' "$side" "$lib" "$after" >> "$composer_tracefs/uprobe_events" &&
+        printf 'p:grizzly_binder/%s_ping %s:0x%s handle=%%x1:u32 code=%%x2:u32\n' "$side" "$lib" "$ping" >> "$composer_tracefs/uprobe_events" &&
+        printf '%s\n' 'handle == 0 && code == 1599098439' > "$ring/events/grizzly_binder/${side}_ping/filter" || return 1
+    done
+    printf 'p:grizzly_binder/color_call %s:0x4ac28\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/color_return %s:0x4ac2c\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf '1\n' > "$ring/events/grizzly_binder/enable" &&
+    printf '1\n' > "$ring/tracing_on"
+)
+
 stock_composer_trace_arm() {
     composer_tracefs=/grizzly-composer/tracefs
     composer_instance=$composer_tracefs/instances/grizzly_composer
     composer_fatal_instance=$composer_tracefs/instances/grizzly_composer_fatal
+    composer_binder_instance=$composer_tracefs/instances/grizzly_composer_binder
     composer_egl_instance=$composer_tracefs/instances/grizzly_composer_egl
     composer_fatal_lib=/grizzly-composer-root/system/lib64/liblog.so
     composer_egl_lib=/grizzly-composer-root/vendor/lib64/libIMGegl.so
@@ -94,6 +142,7 @@ stock_composer_trace_arm() {
     "$bb" mkdir -m 0700 "$composer_tracefs" &&
         "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
     if [ -e "$composer_instance" ] || [ -e "$composer_fatal_instance" ] ||
+       [ -e "$composer_binder_instance" ] || [ -e "$composer_tracefs/events/grizzly_binder" ] ||
        [ -e "$composer_egl_instance" ] ||
        [ -e "$composer_tracefs/events/grizzly_exec" ] ||
        [ -e "$composer_tracefs/events/grizzly_fatal" ] ||
@@ -152,6 +201,7 @@ stock_composer_trace_arm() {
            printf '%s\n' 'prio >= 5 && prio <= 6 && (comm == "surfaceflinger" || comm == "RenderEngine")' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/filter" &&
            printf '1\n' > "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" &&
            printf '1\n' > "$composer_egl_instance/tracing_on" &&
+           stock_composer_binder_arm &&
            "$bb" mkdir "$composer_instance" &&
            printf '0\n' > "$composer_instance/tracing_on" &&
            printf 'mono\n' > "$composer_instance/trace_clock" &&
@@ -222,7 +272,7 @@ stock_composer_trace_arm() {
         stock_composer_trace_cleanup
         return 1
     fi
-    stock_inventory_log 'Composer init exec trace and separate exact D1 display fatal and EGL error-site buffers armed before stock init'
+    stock_inventory_log 'Composer init exec trace and separate exact D1 Binder, display fatal and EGL error-site buffers armed before stock init'
 }
 
 stock_composer_trace_start() {

@@ -27,6 +27,7 @@
 
 #define COLLECTOR "/grizzly-composer/trace-collector"
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
+#define BINDER_INSTANCE INSTANCE "_binder"
 #define FATAL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_fatal"
 #define EGL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_egl"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
@@ -440,6 +441,87 @@ static void collect_egl_trace(FILE *source)
     snprintf(report, sizeof(report),
              "display IMGeglCreateContext variant-result hits=%u reported=%u complete=%d",
              variant_hits, variant_reported, complete);
+    trace_log(report);
+}
+
+/* Keep original monotonic times and TIDs for matching kernel failures.
+ * No arbitrary paths, task names, pointers or transaction data in kmsg. */
+static bool binder_event(char *line, char *report, size_t size)
+{
+    char *cpu = strstr(line, "[");
+    if (!cpu)
+        return false;
+    *cpu = 0;
+    char *task = strrchr(line, '-');
+    int tid, end = 0;
+    unsigned int sec, usec;
+    char event[24], detail[40] = "";
+    if (!task || sscanf(task + 1, "%d %n", &tid, &end) != 1 ||
+        tid <= 0 || !end || task[1 + end])
+        return false;
+    end = 0;
+    if (sscanf(cpu + 1, "%*u] %*s %u.%6u: %23[a-z_]:%n",
+               &sec, &usec, event, &end) != 3 || !end || cpu[end] != ':')
+        return false;
+    char *args = strchr(cpu + 1 + end, ')');
+    if (!args)
+        return false;
+    args++;
+    args[strcspn(args, "\n")] = 0;
+    if (!strcmp(event, "vendor_open") || !strcmp(event, "system_open")) {
+        if (!strcmp(args, " driver=\"/dev/vndbinder\""))
+            strcpy(detail, " driver=/dev/vndbinder");
+        else if (!strcmp(args, " driver=\"/dev/binder\""))
+            strcpy(detail, " driver=/dev/binder");
+        else
+            return false;
+    } else if (!strcmp(event, "vendor_fd") || !strcmp(event, "system_fd")) {
+        int fd;
+        end = 0;
+        if (sscanf(args, " fd=%d%n", &fd, &end) != 1 || !end || args[end])
+            return false;
+        snprintf(detail, sizeof(detail), " fd=%d", fd);
+    } else if (!strcmp(event, "vendor_ping") || !strcmp(event, "system_ping")) {
+        if (strcmp(args, " handle=0 code=1599098439"))
+            return false;
+    } else if ((strcmp(event, "color_call") && strcmp(event, "color_return")) || *args) {
+        return false;
+    }
+    snprintf(report, size, "Binder tid=%d mono=%u.%06u %s%s", tid, sec, usec, event, detail);
+    return true;
+}
+
+static void collect_binder_trace(FILE *source)
+{
+    char line[1024], report[160];
+    unsigned int present = 0, written = 0, lines = 0, hits = 0, reported = 0;
+    bool header = false, complete = true;
+    while (fgets(line, sizeof(line), source)) {
+        if (++lines > 4096 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
+            complete = false;
+            break;
+        }
+        if (*line == '#') {
+            if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u",
+                       &present, &written) == 2)
+                header = true;
+            continue;
+        }
+        if (!binder_event(line, report, sizeof(report))) {
+            complete = false;
+            continue;
+        }
+        hits++;
+        if (reported < 96) {
+            trace_log(report);
+            reported++;
+        }
+    }
+    complete = complete && header && !ferror(source) && present == written &&
+               hits == written && reported == hits;
+    snprintf(report, sizeof(report),
+             "Binder hits=%u written=%u reported=%u complete=%d",
+             hits, written, reported, complete);
     trace_log(report);
 }
 
@@ -1409,6 +1491,19 @@ static bool export_trace(bool *intact)
         return false;
     }
     close(fd);
+    fd = open(BINDER_INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
+    if (fd < 0 || write(fd, "0\n", 2) != 2) {
+        trace_log("Binder trace stop failed");
+    } else {
+        FILE *source = fopen(BINDER_INSTANCE "/trace", "r");
+        if (source) {
+            collect_binder_trace(source);
+            fclose(source);
+        } else {
+            trace_log("Binder trace unavailable");
+        }
+    }
+    if (fd >= 0) close(fd);
     fd = open(FATAL_INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
     if (fd < 0 || write(fd, "0\n", 2) != 2) {
         if (fd >= 0) close(fd);
@@ -1722,12 +1817,15 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
-    if (argc == 3 && !strcmp(argv[1], "egl-replay")) {
+    if (argc == 3 && (!strcmp(argv[1], "egl-replay") || !strcmp(argv[1], "binder-replay"))) {
         FILE *source = fopen(argv[2], "r");
         if (!source)
             return EXIT_FAILURE;
         log_fd = STDOUT_FILENO;
-        collect_egl_trace(source);
+        if (!strcmp(argv[1], "binder-replay"))
+            collect_binder_trace(source);
+        else
+            collect_egl_trace(source);
         fclose(source);
         return EXIT_SUCCESS;
     }

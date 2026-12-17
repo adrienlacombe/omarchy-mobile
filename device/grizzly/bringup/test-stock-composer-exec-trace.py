@@ -61,6 +61,36 @@ def main():
             subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-DTRACE_REPLAY", SOURCE, "-o", binary], check=True)
 
+        def binder_replay(events, lost=0):
+            path = directory / "binder"
+            path.write_text(
+                f"# entries-in-buffer/entries-written: {len(events)}/{len(events)+lost}\n"
+                + "".join(f"  drm-hwc-427   [001] ....1 38.43625{i%10}: {event}\n"
+                          for i, event in enumerate(events)))
+            return subprocess.run([binary, "binder-replay", path], check=True,
+                                  capture_output=True, text=True).stdout
+
+        ping = "vendor_ping: (0x82f44) handle=0 code=1599098439"
+        events = ['vendor_open: (0x6effc) driver="/dev/vndbinder"',
+                  'vendor_fd: (0x6f000) fd=8', 'color_call: (0x4ac28)', ping,
+                  'color_return: (0x4ac2c)', 'system_open: (0x7a280) driver="/dev/binder"',
+                  'system_fd: (0x7a284) fd=9', ping.replace("vendor", "system").replace("82f44", "90b84")]
+        result = binder_replay(events)
+        assert "Binder hits=8 written=8 reported=8 complete=1" in result, result
+        assert "tid=427 mono=38.436253 vendor_ping" in result
+        assert "vendor_open driver=/dev/vndbinder" in result
+        assert "system_open driver=/dev/binder" in result and "system_ping" in result
+        fallback = binder_replay([events[0].replace("vndbinder", "binder"), events[1], ping])
+        assert "vendor_open driver=/dev/binder" in fallback and "vendor_ping" in fallback
+        assert "vendor_fd fd=-1" in binder_replay(["vendor_fd: (0x6f000) fd=-1"])
+        assert "complete=0" in binder_replay(events, lost=1)
+        assert "reported=96 complete=0" in binder_replay([ping] * 97)
+        for bad in [ping.replace("handle=0", "handle=1"), ping.replace("1599098439", "2"),
+                    events[0].replace("/dev/vndbinder", "private"), "LOST EVENTS",
+                    "vendor_open: (0x6effc) driver=(fault)", "unknown: (0x1234)"]:
+            result = binder_replay([bad])
+            assert "reported=0 complete=0" in result and "private" not in result, result
+
         # A separate fatal buffer remains readable even when the exec trace
         # overflows. Do not copy other processes or priorities into kmsg.
         fatal_trace = directory / "fatal-trace"

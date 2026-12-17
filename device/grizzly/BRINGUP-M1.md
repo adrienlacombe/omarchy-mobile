@@ -14573,6 +14573,39 @@ match virtual addresses in the executable LOAD segments.
 Keep the nodes distinct and leave service startup unchanged until
 the driver is identified. No device operation was part of this check.
 
+###### Offline v62 Composer Binder fixture
+
+On 2026-12-17 v62 reused the verified v61 payload and changed only
+the pre-init trace script and static arm64 collector in the inventory.
+Service configuration, Binder nodes, enforcing checks, NV guard and
+120-second warm return are unchanged. No device operation was run.
+
+Before stock init, verify all three inner D1 library hashes and arm
+a separate non-overwriting monotonic trace. Record the driver argument
+and signed open result at vendor offsets `0x6effc/0x6f000` and system
+offsets `0x7a280/0x7a284`. Filter transactions to handle zero and
+`_PNG` at `0x82f44` and `0x90b84`, four bytes into each function
+after PACIASP. Bracket the display color manager call with the two
+sites above. At the 50-second export, retain at most 96 sanitized
+events with TID and original time. Check the Binder completion summary
+separately from the exec trace.
+
+Match the Composer main TID from this boot to a driver open, a
+nonnegative descriptor result and a ping in the same library. Compare
+its time to the kernel failure on that TID. A vendor ping can still
+use `/dev/binder`. A color call without a return only bounds the wait
+through export. Treat missing, ambiguous, malformed or lost evidence
+as inconclusive. Do not infer the driver from library identity alone.
+
+Offline checks reproduced the previous collector byte for byte,
+verified all eight instructions and replayed both driver paths,
+vendor fallback, failed opens, malformed records and trace loss.
+BusyBox emitted the expected definitions and filters against a mock
+tracefs. Live probe acceptance remains untested. The signed init_boot
+passed AVB verification and ramdisk readback. The other four images
+match v61 byte for byte. A trial requires separate approval and a
+fresh independently verified nine-partition backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
