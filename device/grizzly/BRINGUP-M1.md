@@ -14761,6 +14761,41 @@ readback, AVB verification and image checksums. No live probes were
 armed. An attended run needs separate approval and a fresh verified
 nine-partition backup.
 
+###### Attended v63 D1 UFS IRQ timing trial
+
+On 2026-12-17 the rescue and independent Mac verification passed for
+all nine read-only, unmounted NV partitions (3,392,151,552 bytes).
+The reader recovered a serial framing error and all hashes matched.
+Both stages passed full 64 MiB vendor_boot_b readback. Android stayed
+off between the verified rescue and the single v63 slot B boot.
+
+The latest retained SYSTEM_LAST_KMSG shows UIC arming at 2.097087 s
+before factory ufs.ko loaded at 2.464567 s. The trace parsed 622/622
+entries, selected 98, lost none and reported no malformed rows.
+All 21 probes reported zero misses. CPU 6 issued both lane commands.
+IRQ 365 on CPU 0 saw IS bit 10 set on the first read in both cases.
+Both locked pointer tests took the present path. Both replies had zero
+ARG2 and ARG3, followed by handled exits, waiter cleanup and result 0.
+
+| Lane DME_SET | IE | Send to entry | Entry to reply | Lock interval | Entry to exit | Dispatch to result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| First | `0x470` | 1,707 µs | 18 µs | 2 µs | 25 µs | 1,748 µs |
+| Second | `0x171ef5` | 5 µs | 22 µs | 1 µs | 28 µs | 49 µs |
+
+The first command spent most of its time before handler entry.
+Neither command expired. This successful comparison cannot locate
+the v62 timeout or separate device completion from CPU delivery.
+The intervals include probe overhead.
+
+At 5.429772 s the capture and NV guard passed for five parents and
+nine targets. Capture-only init stopped before the Composer receiver.
+The retained excerpt shows no Android service starts or storageproxyd.
+The timer requested warm return at 120.006048 s. After USB reconnection
+Fastboot reported B. The operator selected and confirmed A. Stock Android
+completed boot with matching D1 fingerprint and VBMeta digest, SELinux
+and verity enforcing. Another trial requires separate approval and a
+fresh verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
