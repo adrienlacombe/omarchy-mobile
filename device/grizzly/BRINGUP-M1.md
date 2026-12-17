@@ -15691,6 +15691,41 @@ mixed IDs. BusyBox routing, signed ramdisk readback, AVB and all
 five image checksums passed. Live retention is untested. A trial
 requires separate approval and a fresh verified NV backup.
 
+###### Attended v68 D1 trial ID and reset evidence
+
+On 2026-12-17 the NV rescue recovered one USB framing error.
+All nine fresh read-only, unmounted targets passed phone and
+independent host digest checks. Fastboot returned to A before
+staging. All five images and the full vendor boot readback passed.
+One B boot parsed 10290/10290 startup events without loss or
+malformed records. The 21 startup probes reported zero misses.
+Both lane results were zero. The guard passed with five parents
+and nine targets read-only.
+
+DropBox grew from 11 to 12 SYSTEM_LAST_KMSG entries. The truncated
+excerpt and direct console agreed on one previously unseen trial
+ID and all five batches through `UFS68 5 end 58`. The timer armed
+at 0.949464 s. The reader confirmed warm policy at 117.826939 s.
+The request at 120.004896 s preceded the checked closing message
+at 120.030400 s, kernel restart at 120.031696 s and GCDD context
+save at 120.032216 s. No wait or reboot error was logged. These
+markers establish the software sequence through context save.
+They do not independently classify the hardware reset.
+
+After 0x8118 succeeded, CPU 6 sent 0xd085=1 at 120.010859 s.
+CPU 0 last reported idle. One entry and two exits fell between
++186 and +193 us with no other IRQ actions before parent 69 at
++197 us. IRQ 365 entered at +202 us. IS was 0x400, IE was
+0x171ef5 and the command was present. The reply arrived at
++218 us and the waiter returned zero at +232 us. There was no
+expiry. The separate hsios_gpio_ref_clk timeout recurred.
+
+The direct console covered kernel start through context save
+with no service starts or storageproxyd references observed.
+Stock A completed boot with matching fingerprint, VBMeta digest,
+verity and SELinux state. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7820043776)
+was posted and verified. Captures, ID and backup remain private.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
