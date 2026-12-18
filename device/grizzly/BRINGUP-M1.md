@@ -15876,6 +15876,79 @@ Stock A matched preflight and Android marked the slot successful.
 The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7838211954)
 was posted and verified. Captures and backups remain private.
 
+###### Offline D1 Composer Binder follow-up after v69
+
+The missing vendor manager explains the v61 failures if Composer
+sent the pings on vndbinder while its context manager slot was empty.
+Neither condition is proven by the error text. The latest v61 record
+pairs 75 missing targets with 75 handle-zero calls from the Composer
+main thread (code 1599098439, reply 29189, errno -22, line 3453).
+The system manager readiness wait finished at 38.250389 s and the
+first failed ping followed at 38.436312 s. The v62 retry stopped
+before Composer. The v69 shutdown trial launched no Android services.
+
+The saved D1 Image distinguishes two ways to get the same failure.
+Offsets below are Image byte offsets. The symbol offsets are specific
+to this D1 kernel.
+
+* binder_open stores the device context in the process at +0x260
+  (0x3c9e50). binder_transaction starts at 0xa1e18, keeps the
+  transaction in x24 and the context in x21. The log path at
+  0xa1f54 reads the context name pointer at context +0x40.
+* Handle zero at 0xa2090 selects the locked manager lookup. A null
+  node at 0xa4080 branches to 0xa6dd4, unlocks and sets 29189.
+  A non-null node with a vanished owner at 0xa40ac can also set
+  29189 via 0xa4b90 and 0xa4168. Both join the missing-target path
+  at 0xa6de4, with line 3453 and -22. Neither reaches the transaction
+  permission check at 0xa236c. The separate light and thermal call
+  rules do not supply a missing manager.
+
+**First test, unchanged services.** Retain the v62 driver open,
+descriptor, ping and display color probes. Add passive evidence
+in the same monotonic trace before restricted init starts.
+
+| Candidate D1 probe | Observation |
+| --- | --- |
+| binder_ioctl_set_ctx_mgr+0xf8 | After unlock, signed w19 result and context name via x23 +0x40. Zero confirms registration. |
+| binder_transaction+0x4fc4 | After unlock on the empty-manager path only, context name via x21 +0x40 and transaction code at x24 +0x10. |
+| binder_transaction+0x226c | Non-null lookup branch. Count filtered handle-zero pings separately if needed. |
+
+Validate live probe arming, zero misses and trace loss before
+interpreting absence. Keep only allowlisted context names, numeric
+results, TIDs and timestamps. Do not log addresses or Parcel contents.
+Pair a Composer ping with the empty-manager branch on the same thread
+and context, then check the kernel error. A system Binder result,
+vendor fallback to binder or an owner loss requires a different test.
+The collector's denied stat is in the init domain. It cannot establish
+the driver's accessibility to Composer.
+
+**Conditional comparison.** If the empty context is vndbinder, add
+only the D1 vendor manager to the restricted RAM fixture. Stock D1
+passes /dev/vndbinder explicitly. The executable calls initWithDriver
+at 0xf410 and becomeContextManager at 0xf5a0. Preserve the executable
+label vndservicemanager_exec, system user, system and readproc groups
+and existing vndservice_contexts. Start it explicitly before graphics
+as a disabled oneshot. Do not import class restarts or shutdown-critical
+behavior. Require successful vendor registration before the first
+Composer ping. The system ready property alone cannot establish that.
+
+The v61 payload and saved D1 vendor image match on precompiled policy,
+vendor CIL and vndservice_contexts. The policy covers the init transition,
+vendor manager registration, Composer device access, manager calls and
+displaycolor add/find. The D1 manager's ten direct dependencies resolve
+to five vendor libraries and five system imports. All 154 strong imports
+have matching direct exports, including the 88 versioned imports checked
+against their named providers. The static dependency walk found 17
+libraries including runtime APEX targets. Actual loading and registration
+remain untested. No policy change is indicated.
+
+Compare identical trace windows and require successful open on the
+same driver, disappearance of the matched failures and return from
+the color manager call. Check the subsequent displaycolor registration
+result separately. A stopped process or a lost trace is inconclusive.
+Keep the NV guard, 120-second return and existing hardware access limits.
+Neither variant has been booted with these new kernel probes.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
