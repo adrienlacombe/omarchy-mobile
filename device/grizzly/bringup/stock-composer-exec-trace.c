@@ -484,6 +484,29 @@ static bool binder_event(char *line, char *report, size_t size)
     } else if (!strcmp(event, "vendor_ping") || !strcmp(event, "system_ping")) {
         if (strcmp(args, " handle=0 code=1599098439"))
             return false;
+    } else if (!strncmp(event, "ctx_", 4)) {
+        char ctx[12];
+        end = 0;
+        if (sscanf(args, " ctx=\"%11[a-z]\"%n", ctx, &end) != 1 || !end ||
+            (strcmp(ctx, "binder") && strcmp(ctx, "vndbinder") && strcmp(ctx, "hwbinder")))
+            return false;
+        args += end;
+        if (!strcmp(event, "ctx_register")) {
+            int rc;
+            end = 0;
+            if (sscanf(args, " rc=%5d%n", &rc, &end) != 1 || !end ||
+                args[end] || rc > 0 || rc < -4095)
+                return false;
+            snprintf(detail, sizeof(detail), " ctx=%s rc=%d", ctx, rc);
+        } else if (!strcmp(event, "ctx_empty") && !strcmp(args, " handle=0 code=1599098439")) {
+            snprintf(detail, sizeof(detail), " ctx=%s", ctx);
+        } else if (!strcmp(event, "ctx_lookup") &&
+                   (!strcmp(args, " handle=0 code=1599098439 result=0") ||
+                    !strcmp(args, " handle=0 code=1599098439 result=29189"))) {
+            snprintf(detail, sizeof(detail), " ctx=%s%s", ctx, strrchr(args, ' '));
+        } else {
+            return false;
+        }
     } else if ((strcmp(event, "color_call") && strcmp(event, "color_return")) || *args) {
         return false;
     }
@@ -491,11 +514,35 @@ static bool binder_event(char *line, char *report, size_t size)
     return true;
 }
 
-static void collect_binder_trace(FILE *source)
+static bool binder_profile(FILE *source)
+{
+    const char *names[] = { "ctx_register", "ctx_empty", "ctx_lookup" };
+    unsigned int seen = 0;
+    char line[256], name[80];
+    unsigned long hits, missed;
+
+    while (fgets(line, sizeof(line), source)) {
+        int end = 0;
+        if (!strchr(line, '\n') || sscanf(line, "%79s", name) != 1)
+            return false;
+        for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+            if (strcmp(name, names[i]))
+                continue;
+            if ((seen & (1u << i)) ||
+                sscanf(line, "%*s %lu %lu %n", &hits, &missed, &end) != 2 ||
+                !end || line[end] || missed || (!i && !hits))
+                return false;
+            seen |= 1u << i;
+        }
+    }
+    return !ferror(source) && seen == 7;
+}
+
+static void collect_binder_trace(FILE *source, bool profile_ok)
 {
     char line[1024], report[160];
     unsigned int present = 0, written = 0, lines = 0, hits = 0, reported = 0;
-    bool header = false, complete = true;
+    bool header = false, complete = profile_ok;
     while (fgets(line, sizeof(line), source)) {
         if (++lines > 4096 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
             complete = false;
@@ -512,7 +559,8 @@ static void collect_binder_trace(FILE *source)
             continue;
         }
         hits++;
-        if (reported < 96) {
+        /* v61 saw 75 retries, now with both user and kernel events. */
+        if (reported < 256) {
             trace_log(report);
             reported++;
         }
@@ -1497,7 +1545,11 @@ static bool export_trace(bool *intact)
     } else {
         FILE *source = fopen(BINDER_INSTANCE "/trace", "r");
         if (source) {
-            collect_binder_trace(source);
+            FILE *profile = fopen("/grizzly-composer/tracefs/kprobe_profile", "r");
+            bool ok = profile && binder_profile(profile);
+            if (profile) fclose(profile);
+            trace_log(ok ? "Binder profile intact" : "Binder profile incomplete");
+            collect_binder_trace(source, ok);
             fclose(source);
         } else {
             trace_log("Binder trace unavailable");
@@ -1839,13 +1891,21 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
+    if (argc == 3 && !strcmp(argv[1], "binder-profile")) {
+        FILE *profile = fopen(argv[2], "r");
+        if (!profile)
+            return EXIT_FAILURE;
+        puts(binder_profile(profile) ? "intact" : "incomplete");
+        fclose(profile);
+        return EXIT_SUCCESS;
+    }
     if (argc == 3 && (!strcmp(argv[1], "egl-replay") || !strcmp(argv[1], "binder-replay"))) {
         FILE *source = fopen(argv[2], "r");
         if (!source)
             return EXIT_FAILURE;
         log_fd = STDOUT_FILENO;
         if (!strcmp(argv[1], "binder-replay"))
-            collect_binder_trace(source);
+            collect_binder_trace(source, true);
         else
             collect_egl_trace(source);
         fclose(source);

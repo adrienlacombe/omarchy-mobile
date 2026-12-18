@@ -15949,6 +15949,45 @@ result separately. A stopped process or a lost trace is inconclusive.
 Keep the NV guard, 120-second return and existing hardware access limits.
 Neither variant has been booted with these new kernel probes.
 
+###### Offline D1 Composer Binder context fixture v70
+
+Use the v62 Composer baseline with the unchanged v61 payload, restricted
+init, system manager and graphics startup. No vendor manager was added.
+This is a separate experiment from the v69 shutdown collector. The NV
+guard, 120-second return and hardware access limits remain in place.
+
+Before service startup the private monotonic Binder ring now combines
+the eight existing user probes with three D1 kernel probes. All three
+sample after the context mutex unlock. The non-null path uses +0x2350
+instead of the earlier candidate +0x226c so the owner check has finished.
+Both transaction probes filter the kernel copy of the header for
+handle zero and code 1599098439. No Parcel data is fetched.
+
+| Event | D1 site | Interpretation |
+| --- | --- | --- |
+| ctx_register | binder_ioctl_set_ctx_mgr+0xf8 | Context name and signed registration result. Zero indicates success at that point. |
+| ctx_empty | binder_transaction+0x4fc4 | The manager node was absent at lookup. |
+| ctx_lookup | binder_transaction+0x2350 | A node existed. Result 29189 means its owner was gone. Zero means the lookup found an owner, with delivery still unproven. |
+
+Require an armed trace, intact Binder profile, complete=1 and matching
+retained row counts. The profile check requires all three counters,
+zero misses and at least one registration hit. Profile hits can include
+filtered transactions. The export accepts binder, hwbinder and vndbinder
+only. Its 256-row bound accommodates both sides of the 75 v61 retries.
+A missing profile, rejected row, truncated export or absent matching ping
+leaves the diagnosis open.
+
+Match the driver open and descriptor, color call, user ping and kernel
+branch by thread and monotonic order against the D1 failure log. Only a
+matched ctx_empty on vndbinder supports testing a vendor manager next.
+Check registration timing separately. A manager can exit after registering.
+
+Offline checks covered all eleven instruction sites, simulated tracefs
+setup and cleanup, arm64 replay including loss and malformed records,
+NV transport, image checksums and the signed init_boot footer. Of 46
+archive members only the collector and tracing script changed from v62.
+Live probe acceptance and the failed context remain unverified.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

@@ -84,12 +84,39 @@ def main():
         assert "vendor_open driver=/dev/binder" in fallback and "vendor_ping" in fallback
         assert "vendor_fd fd=-1" in binder_replay(["vendor_fd: (0x6f000) fd=-1"])
         assert "complete=0" in binder_replay(events, lost=1)
-        assert "reported=96 complete=0" in binder_replay([ping] * 97)
+        assert "reported=256 complete=0" in binder_replay([ping] * 257)
         for bad in [ping.replace("handle=0", "handle=1"), ping.replace("1599098439", "2"),
                     events[0].replace("/dev/vndbinder", "private"), "LOST EVENTS",
                     "vendor_open: (0x6effc) driver=(fault)", "unknown: (0x1234)"]:
             result = binder_replay([bad])
             assert "reported=0 complete=0" in result and "private" not in result, result
+
+        register = 'ctx_register: (binder_ioctl_set_ctx_mgr+0xf8/0x120) ctx="binder" rc=0'
+        empty = 'ctx_empty: (binder_transaction+0x4fc4/0x6000) ctx="vndbinder" handle=0 code=1599098439'
+        lookup = empty.replace("ctx_empty", "ctx_lookup").replace("4fc4", "2350") + " result=0"
+        assert "reported=151 complete=1" in binder_replay([register] + [ping, empty] * 75)
+        result = binder_replay([register, register.replace('"binder" rc=0', '"hwbinder" rc=-16'),
+                                ping, empty, lookup, lookup.replace("result=0", "result=29189")])
+        assert "reported=6 complete=1" in result and "ctx_register ctx=hwbinder rc=-16" in result
+        assert "tid=427 mono=38.436253 ctx_empty ctx=vndbinder" in result
+        assert "ctx_lookup ctx=vndbinder result=29189" in result and "0x" not in result
+        for bad in [empty.replace("vndbinder", "private"), empty.replace("handle=0", "handle=1"),
+                    empty.replace("1599098439", "2"), lookup + " private", lookup + "1",
+                    register + "1", register.replace("rc=0", "rc=-4096"), empty.replace("empty", "other")]:
+            result = binder_replay([bad])
+            assert "reported=0 complete=0" in result and "private" not in result, result
+
+        def profile(text):
+            path = directory / "profile-binder"
+            path.write_text(text)
+            return subprocess.run([binary, "binder-profile", path], check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        good = "other_probe 1 4\nctx_register 1 0\nctx_lookup 81 0\nctx_empty 0 0\n"
+        assert profile(good) == "intact"
+        for bad in [good + good, good[:-1], good.split("ctx_empty")[0],
+                    good.replace("81 0", "81 1"), good.replace("register 1", "register 0")]:
+            assert profile(bad) == "incomplete"
 
         # A separate fatal buffer remains readable even when the exec trace
         # overflows. Do not copy other processes or priorities into kmsg.

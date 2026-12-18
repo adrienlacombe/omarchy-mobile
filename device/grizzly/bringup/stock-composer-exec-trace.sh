@@ -36,6 +36,13 @@ stock_composer_trace_cleanup() {
         fi
         "$bb" rmdir "$composer_fatal_instance" || :
     fi
+    if [ -f "$composer_tracefs/kprobe_events" ]; then
+        for probe in ctx_register ctx_empty ctx_lookup; do
+            if [ -d "$composer_tracefs/events/grizzly_binder/$probe" ]; then
+                printf '%s\n' "-:grizzly_binder/$probe" >> "$composer_tracefs/kprobe_events" || :
+            fi
+        done
+    fi
     if [ -f "$composer_tracefs/uprobe_events" ]; then
         for probe in vendor_open vendor_fd vendor_ping system_open system_fd system_ping color_call color_return; do
             if [ -d "$composer_tracefs/events/grizzly_binder/$probe" ]; then
@@ -105,6 +112,14 @@ stock_composer_binder_arm() (
     done
     printf 'p:grizzly_binder/color_call %s:0x4ac28\n' "$color" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/color_return %s:0x4ac2c\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    # D1 only, after the context mutex unlocks. x24 holds the kernel copy
+    # of the transaction header. Never fetch the Parcel or the node pointer.
+    printf '%s\n' 'p:grizzly_binder/ctx_register binder_ioctl_set_ctx_mgr+0xf8 ctx=+0(+64(%x23)):string rc=%x19:s32' >> "$composer_tracefs/kprobe_events" &&
+    printf '%s\n' 'p:grizzly_binder/ctx_empty binder_transaction+0x4fc4 ctx=+0(+64(%x21)):string handle=+0(%x24):u32 code=+16(%x24):u32' >> "$composer_tracefs/kprobe_events" &&
+    printf '%s\n' 'p:grizzly_binder/ctx_lookup binder_transaction+0x2350 ctx=+0(+64(%x21)):string handle=+0(%x24):u32 code=+16(%x24):u32 result=%x19:u32' >> "$composer_tracefs/kprobe_events" || return 1
+    for probe in ctx_empty ctx_lookup; do
+        printf '%s\n' 'handle == 0 && code == 1599098439' > "$ring/events/grizzly_binder/$probe/filter" || return 1
+    done
     printf '1\n' > "$ring/events/grizzly_binder/enable" &&
     printf '1\n' > "$ring/tracing_on"
 )
@@ -135,7 +150,9 @@ stock_composer_trace_arm() {
                $3 == "avc_has_perm" { avc++ }
                $3 == "security_bprm_check" { check++ }
                $3 == "security_bprm_creds_from_file" { file_creds++ }
-               END { exit (exec != 1 || main != 1 || interpreter != 1 ||
+               $3 == "binder_transaction" { transaction++ }
+               $3 == "binder_ioctl_set_ctx_mgr" { manager++ }
+               END { exit (transaction != 1 || manager != 1 || exec != 1 || main != 1 || interpreter != 1 ||
                             creds != 1 || selinux != 1 || parent_context != 1 || sid_context != 1 || sidtab_context != 1 || setns != 1 || ns_switch != 1 ||
                             parent_transition != 1 || transition != 1 ||
                             nnp != 1 || avc != 1 || check != 1 || file_creds != 1) }' /proc/kallsyms || return 1
