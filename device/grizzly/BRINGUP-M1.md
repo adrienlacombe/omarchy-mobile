@@ -16033,6 +16033,51 @@ Stock A completed boot with matching D1 fingerprint and VBMeta digest,
 verity and SELinux enforcing. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7841537759)
 covers both boots. A further trial needs fresh approval and backup.
 
+###### Offline D1 Composer v71 vendor manager comparison
+
+Keep the v70 boot chain, trace probes, stock policy, service definitions,
+NV guard and independent 120-second return. Use the private v61 inputs
+with repack-stock-composer-erofs.py, --v61-outer-labels, --offline-tools,
+the pinned erofs-utils 1.9.4 build and --v71-manager pointing at the
+exact D1 vendor executable. Build the static arm64 exec collector with
+-DVND_MANAGER_GATE. Replace only the collector, payload.bytes and
+payload.sha256 in the v70 inventory. The rebuilt RAM stream is
+131,027,802 bytes, SHA-256
+`52aac6583924f86476c4bf36f7e127652a1f9acd4626a5763e69f0c2a4ebe88f`.
+
+Only the restricted init.rc and /vendor/bin/vndservicemanager differ
+in the extracted payload. The executable has the vndservicemanager_exec
+label and mode 0755. Init starts it explicitly as a disabled oneshot
+with /dev/vndbinder, user system and groups system and readproc after
+servicemanager.ready. It waits for sys.grizzly.vnd_registered=true
+before starting the allocator, Composer, SurfaceFlinger and bootanim.
+The property has no preset value in the fixture.
+
+At the existing 50-second collector deadline, after the init-domain
+and enforcing checks, read the probe profile and a non-consuming
+Binder snapshot. Require a complete trace, one successful system
+registration followed by one successful vendor registration, and no
+color call or return. Close the snapshot before sending the single
+nonpersistent readiness flag to PID 1's system property socket.
+No registration evidence means no release. The collector waits another
+12 seconds on acknowledgement before freezing the trace. This shifts
+graphics startup relative to v70. A missing acknowledgement makes the
+test inconclusive even if init received the request. The independent
+return timer runs regardless.
+
+Two offline builds agreed on the payload. Extracted images, executable
+label, arm64 replay, simulated PID 1 socket success and rejection,
+NV transport, image hashes and init_boot AVB verification passed.
+Live property delivery, registration and graphics startup remain untested.
+
+For an attended run require a fresh verified backup and separate approval.
+Check the actual init service starts and storageproxyd evidence. Require
+ctx_register ctx=vndbinder rc=0 before the gate log and the init start
+of vendor.hwcomposer-3. Match subsequent Composer pings to ctx_lookup
+result=0 on the same thread, check color_return and verify displaycolor
+registration separately. A startup line alone cannot prove registration.
+Treat an incomplete trace, early manager exit or missing order as inconclusive.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

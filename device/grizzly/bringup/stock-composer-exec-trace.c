@@ -538,11 +538,12 @@ static bool binder_profile(FILE *source)
     return !ferror(source) && seen == 7;
 }
 
-static void collect_binder_trace(FILE *source, bool profile_ok)
+static bool collect_binder_trace(FILE *source, bool profile_ok, bool gate)
 {
     char line[1024], report[160];
     unsigned int present = 0, written = 0, lines = 0, hits = 0, reported = 0;
     bool header = false, complete = profile_ok;
+    unsigned int registrations = 0, system_registrations = 0;
     while (fgets(line, sizeof(line), source)) {
         if (++lines > 4096 || !strchr(line, '\n') || strstr(line, "LOST EVENTS")) {
             complete = false;
@@ -561,17 +562,82 @@ static void collect_binder_trace(FILE *source, bool profile_ok)
         hits++;
         /* v61 saw 75 retries, now with both user and kernel events. */
         if (reported < 256) {
-            trace_log(report);
+            if (!gate)
+                trace_log(report);
+            if (strstr(report, " ctx_register ctx=binder rc=0"))
+                system_registrations++;
+            if (strstr(report, " ctx_register ctx=vndbinder rc=0")) {
+                if (gate && system_registrations != 1)
+                    complete = false;
+                registrations++;
+            }
+            if (gate && (strstr(report, " color_call") || strstr(report, " color_return")))
+                complete = false;
             reported++;
         }
     }
     complete = complete && header && !ferror(source) && present == written &&
                hits == written && reported == hits;
+    if (gate)
+        return complete && system_registrations == 1 && registrations == 1;
     snprintf(report, sizeof(report),
              "Binder hits=%u written=%u reported=%u complete=%d",
              hits, written, reported, complete);
     trace_log(report);
+    return complete;
 }
+
+/* D1 PROP_MSG_SETPROP2. Only a fixed, nonpersistent readiness flag. */
+#ifdef VND_MANAGER_GATE
+static bool send_ready(int fd)
+{
+    static const char key[] = "sys.grizzly.vnd_registered";
+    static const char value[] = "true";
+    uint32_t packet[] = { 0x20001, sizeof(key) - 1, sizeof(value) - 1 };
+    uint32_t reply;
+    return send(fd, packet, 8, MSG_NOSIGNAL) == 8 &&
+           send(fd, key, sizeof(key) - 1, MSG_NOSIGNAL) == sizeof(key) - 1 &&
+           send(fd, packet + 2, 4, MSG_NOSIGNAL) == 4 &&
+           send(fd, value, sizeof(value) - 1, MSG_NOSIGNAL) == sizeof(value) - 1 &&
+           recv(fd, &reply, sizeof(reply), MSG_WAITALL) == sizeof(reply) && !reply;
+}
+
+static bool release_graphics(void)
+{
+    /* A non-consuming snapshot. Close trace before releasing init so
+     * the same instance records the first Composer transaction. */
+    FILE *profile = fopen("/grizzly-composer/tracefs/kprobe_profile", "r");
+    if (!profile)
+        return false;
+    bool ok = binder_profile(profile);
+    fclose(profile);
+    FILE *source = fopen(BINDER_INSTANCE "/trace", "r");
+    if (!source)
+        return false;
+    ok = collect_binder_trace(source, ok, true);
+    fclose(source);
+    if (!ok)
+        return false;
+    trace_log("Binder gate verified vndbinder registration before graphics");
+    struct sockaddr_un address = {
+        .sun_family = AF_UNIX,
+        .sun_path = PID1_ROOT "/dev/socket/property_service_for_system",
+    };
+    struct timeval limit = { .tv_sec = 1 };
+    struct ucred peer;
+    socklen_t len = sizeof(peer);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0)
+        return false;
+    ok = !setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit)) &&
+         !setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit)) &&
+         !connect(fd, (struct sockaddr *)&address, sizeof(address)) &&
+         !getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &len) &&
+         len == sizeof(peer) && peer.pid == 1 && peer.uid == 0 && send_ready(fd);
+    close(fd);
+    return ok;
+}
+#endif
 
 static void read_egl_trace(void)
 {
@@ -1532,6 +1598,15 @@ static bool export_trace(bool *intact)
     close(fd);
     if (pid1_root)
         trace_log("SELinux enforcing verified via PID1 root");
+#ifdef VND_MANAGER_GATE
+    if (release_graphics()) {
+        trace_log("Binder gate readiness acknowledged");
+        struct timespec window = { .tv_sec = 12 };
+        while (nanosleep(&window, &window) && errno == EINTR) {}
+    } else {
+        trace_log("Binder gate missing registration or readiness acknowledgement");
+    }
+#endif
     fd = open(INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
     if (fd < 0 || write(fd, "0\n", 2) != 2) {
         if (fd >= 0) close(fd);
@@ -1549,7 +1624,7 @@ static bool export_trace(bool *intact)
             bool ok = profile && binder_profile(profile);
             if (profile) fclose(profile);
             trace_log(ok ? "Binder profile intact" : "Binder profile incomplete");
-            collect_binder_trace(source, ok);
+            collect_binder_trace(source, ok, false);
             fclose(source);
         } else {
             trace_log("Binder trace unavailable");
@@ -1902,6 +1977,15 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
+    if (argc == 3 && !strcmp(argv[1], "gate-replay")) {
+        FILE *source = fopen(argv[2], "r");
+        if (!source)
+            return EXIT_FAILURE;
+        bool ready = collect_binder_trace(source, true, true);
+        fclose(source);
+        puts(ready ? "ready" : "blocked");
+        return EXIT_SUCCESS;
+    }
     if (argc == 3 && !strcmp(argv[1], "attr-replay")) {
         log_fd = STDOUT_FILENO;
         report_attr(argv[2]);
@@ -1921,7 +2005,7 @@ int main(int argc, char **argv)
             return EXIT_FAILURE;
         log_fd = STDOUT_FILENO;
         if (!strcmp(argv[1], "binder-replay"))
-            collect_binder_trace(source, true);
+            collect_binder_trace(source, true, false);
         else
             collect_egl_trace(source);
         fclose(source);

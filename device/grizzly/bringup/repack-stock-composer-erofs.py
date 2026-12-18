@@ -60,6 +60,13 @@ INIT_RC_SHA256 = "6e01b402f692c30ae1f6e10594a8265232a0213c52688c693653fce1ae0236
 MKFS_SHA256 = "2d788644a67d905e6d2e5d27d35533f7e2207133526d575bfed905e1e8140f09"
 OUTPUT_SIZE = 127_569_766
 OUTPUT_SHA256 = "f96e714dfaca1bb6c77998fbcaea5a056f9b1158a114ceb38c6e9dfc9e575dbe"
+V71_MANAGER = "1117931c974a306654530a0873c21dbcb4e282497928e11f525a81912ac4df56"
+V71_MKFS = "3f9eb6067f21f69a0b6a4fdfe701ffc2e9873e5bf0bcb333daca80d14e132696"
+V71_IMAGES = {
+    "system": (65_724_416, "40e4bddb71eab8d1bfcb940cf91fa86d7015957ed45523fca7679cb5758cb90d"),
+    "vendor": (52_359_168, "2d20dcfcbb6bf43365d4a81eff7c2196705e93577cb2066ff8cd0216a958260a"),
+}
+V71_PAYLOAD = (131_027_802, "52aac6583924f86476c4bf36f7e127652a1f9acd4626a5763e69f0c2a4ebe88f")
 MAX_PAYLOAD = 150_000_000
 
 
@@ -159,7 +166,35 @@ def stage_labeled_parents(root):
     target.chmod(0o644)
 
 
-def build_images(work, image, offline_tools=False, *, vendor_link=False):
+def add_vendor_manager(root, manager):
+    """Keep the original v61 script pinned and add just one D1 service."""
+    if not manager.is_file() or manager.is_symlink() or digest(manager) != V71_MANAGER:
+        raise ValueError("expected exact D1 vndservicemanager")
+    dest = root / "vendor/bin/vndservicemanager"
+    with dest.open("xb") as stream:
+        stream.write(manager.read_bytes())
+    dest.chmod(0o755)
+    init = root / "system/etc/init/hw/init.rc"
+    if digest(init) != INIT_RC_SHA256:
+        raise ValueError("unexpected base init")
+    script = init.read_text().replace(
+        "    start pixel.graphics.allocator-aidl",
+        "    start vndservicemanager\n"
+        "    wait_for_prop sys.grizzly.vnd_registered true\n"
+        "    start pixel.graphics.allocator-aidl",
+    ).replace(
+        "service pixel.graphics.allocator-aidl ",
+        "service vndservicemanager /vendor/bin/vndservicemanager /dev/vndbinder\n"
+        "    user system\n    group system readproc\n    disabled\n    oneshot\n\n"
+        "service pixel.graphics.allocator-aidl ",
+    )
+    init.write_text(script)
+    if digest(init) != "96c39fdcf28535c96196d0f1a43d182c614c1911d9f966c73c32e319d7ef65cf":
+        raise ValueError("unexpected v71 init")
+
+
+def build_images(work, image, offline_tools=False, *, vendor_link=False, v71=False):
+    mkfs = V71_MKFS if v71 else MKFS_SHA256
     commands = ([
         "test -x /usr/bin/mkfs.erofs",
         "test -x /usr/bin/fsck.erofs",
@@ -169,7 +204,7 @@ def build_images(work, image, offline_tools=False, *, vendor_link=False):
         "  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq erofs-utils >/dev/null",
         "fi",
     ]) + [
-        f'test "$(sha256sum /usr/bin/mkfs.erofs | cut -d " " -f1)" = "{MKFS_SHA256}"',
+        f'test "$(sha256sum /usr/bin/mkfs.erofs | cut -d " " -f1)" = "{mkfs}"',
     ]
     for part in PARTS:
         commands.extend((
@@ -190,11 +225,13 @@ def build_images(work, image, offline_tools=False, *, vendor_link=False):
         path = work / "images" / f"{part}.erofs"
         if vendor_link and part == "system":
             expected = (65_724_416, "addd565ebdcfdec17117ffcbcf9d3b59c014fba21888287ac02adf0c451f0035")
+        if v71:
+            expected = V71_IMAGES.get(part, expected)
         if (path.stat().st_size, digest(path)) != expected:
             raise ValueError(f"non-reproducible {part} EROFS image")
 
 
-def pack_images(images, output, *, outer_labels=None):
+def pack_images(images, output, *, outer_labels=None, v71=False):
     parts = PARTS
     expected = (OUTPUT_SIZE, OUTPUT_SHA256)
     if outer_labels is not None:
@@ -203,6 +240,8 @@ def pack_images(images, output, *, outer_labels=None):
         shutil.copyfile(outer_labels, images / "outer_labels.erofs")
         parts = (*PARTS, "outer_labels")
         expected = (130_997_712, "34fed639b60828805fc1f4795619acf773d1c202abacadab27295c7ea9537590")
+        if v71:
+            expected = V71_PAYLOAD
     with NamedTemporaryFile(prefix=".grizzly-erofs-", suffix=".tar.zst",
                             dir=output.parent, delete=False) as temporary:
         temporary_path = Path(temporary.name)
@@ -243,7 +282,11 @@ def main():
                      help="require local Docker image and pinned preinstalled EROFS tools; disable network and pulls")
     cli.add_argument("--v61-outer-labels", type=Path,
                      help="use the pinned v54 outer_labels.erofs and add D1 /system/vendor -> /vendor")
+    cli.add_argument("--v71-manager", type=Path,
+                     help="exact D1 vndservicemanager, requires offline erofs-utils 1.9.4 and v61 labels")
     args = cli.parse_args()
+    if args.v71_manager and not (args.offline_tools and args.v61_outer_labels):
+        cli.error("--v71-manager requires --offline-tools and --v61-outer-labels")
     try:
         archive = args.composer_tar_zst.resolve(strict=True)
         output = args.output.resolve()
@@ -264,9 +307,12 @@ def main():
             if args.v61_outer_labels:
                 # GlobalDataInit opens both GLES modules via /system/vendor.
                 (root / "system/vendor").symlink_to("/vendor")
+            if args.v71_manager:
+                add_vendor_manager(root, args.v71_manager)
             build_images(work, args.docker_image, args.offline_tools,
-                         vendor_link=args.v61_outer_labels is not None)
-            size, sha256 = pack_images(work / "images", output, outer_labels=args.v61_outer_labels)
+                         vendor_link=args.v61_outer_labels is not None, v71=bool(args.v71_manager))
+            size, sha256 = pack_images(work / "images", output, outer_labels=args.v61_outer_labels,
+                                       v71=bool(args.v71_manager))
         print(f"{output}: {size} bytes sha256={sha256}")
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         cli.exit(1, f"D1 Composer EROFS repack failed: {error}\n")

@@ -82,13 +82,13 @@ def main():
         attr.mkdir()
         assert "read=errno" in attr_replay()
 
-        def binder_replay(events, lost=0):
+        def binder_replay(events, lost=0, mode="binder-replay"):
             path = directory / "binder"
             path.write_text(
                 f"# entries-in-buffer/entries-written: {len(events)}/{len(events)+lost}\n"
                 + "".join(f"  drm-hwc-427   [001] ....1 38.43625{i%10}: {event}\n"
                           for i, event in enumerate(events)))
-            return subprocess.run([binary, "binder-replay", path], check=True,
+            return subprocess.run([binary, mode, path], check=True,
                                   capture_output=True, text=True).stdout
 
         ping = "vendor_ping: (0x82f44) handle=0 code=1599098439"
@@ -126,6 +126,17 @@ def main():
                     register + "1", register.replace("rc=0", "rc=-4096"), empty.replace("empty", "other")]:
             result = binder_replay([bad])
             assert "reported=0 complete=0" in result and "private" not in result, result
+
+        vendor = register.replace('"binder"', '"vndbinder"')
+        def gate(rows, lost=0):
+            return binder_replay(rows, lost, "gate-replay").strip()
+
+        assert gate([register, events[0], events[1], vendor]) == "ready"
+        assert gate([register, vendor], lost=1) == "blocked"
+        for rows in ([register], [vendor], [vendor, register], [register, vendor, vendor],
+                     [register, vendor.replace("rc=0", "rc=-16")],
+                     [register, vendor, events[2]], [register, vendor, "LOST EVENTS"]):
+            assert gate(rows) == "blocked"
 
         def profile(text):
             path = directory / "profile-binder"
