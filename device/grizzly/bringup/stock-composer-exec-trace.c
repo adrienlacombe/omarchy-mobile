@@ -1654,6 +1654,27 @@ static void report_path(const char *label, const char *path)
     trace_log(report);
 }
 
+/* PID1's own domain, not a file label: this is the source type the exec
+ * transition is keyed on, so it decides between the transition and
+ * execute_no_trans. Reporting it is what makes the v41 comparison possible. */
+static void report_attr(const char *name, const char *path)
+{
+	char context[80], report[192];
+	ssize_t length;
+	int failure;
+
+	errno = 0;
+	length = readlink(path, context, sizeof(context) - 1);
+	failure = length < 0 ? errno : 0;
+	if (length > 0) {
+		context[length] = '\0';
+		snprintf(report, sizeof(report), "default-ns %s source=%s", name, context);
+	} else {
+		snprintf(report, sizeof(report), "default-ns %s readlink=errno%d", name, failure);
+	}
+	trace_log(report);
+}
+
 /* Measure the exact, fixed files considered for an outer-root label repair.
  * This is passive: no bind mount, relabel, or file content read occurs here.
  * A missing or unreadable xattr is evidence to retain, not a reason to guess
@@ -1758,6 +1779,7 @@ static void inspect_default_ns(void)
                 _exit(1);
             }
             trace_log("default-ns two PID1 fds match current; checking PID1 root");
+            report_attr("pid1-current-scontext", "/proc/1/attr/current");
             report_path("pid1-current-init", "/system/bin/init");
             report_path("pid1-current-alias", "/grizzly-composer-root/system/bin/init");
             report_path("pid1-current-bootstrap-linker", "/system/bin/bootstrap/linker64");
