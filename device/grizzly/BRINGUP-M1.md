@@ -16273,6 +16273,61 @@ SELinux, SurfaceFlinger running and the default Composer service present.
 The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7844334360)
 was posted and verified.
 
+###### Offline D1 displaycolor and Composer publication after v72
+
+**First missing evidence.** The vendor Binder manager answered. The
+next unmeasured operation is registering the plugin's own service.
+The HAL also needs to publish IComposer on system Binder before
+SurfaceFlinger can create a client through that service.
+
+The console and new DropBox tail agree on all 16 Binder rows through
+the collector freeze at about 62 s. Matching init's service PIDs to
+the recorded TIDs gives exactly three system driver opens, from
+servicemanager, SurfaceFlinger and bootanim. The Composer main thread
+has six rows ending with `color_return` at 50.190539 s, with no system
+open. The later FD scan failed on all nine descriptors, and logdr
+returned EACCES. Neither establishes which devices were open. The
+separate init trace was incomplete. There is no evidence here of a
+particular policy denial blocking Composer, or of what happened after
+the Binder window.
+
+**Two service registrations.** The following offsets are in the D1
+ELF executable segments where file offsets equal virtual addresses.
+Checked the v72 payload inputs against the existing HAL and plugin
+hashes. The v72 `color_return` site at `0x4ac2c` follows
+`defaultServiceManager` in libdisplaycolor.so. It precedes construction
+of the String16 name at `0xd8d9`. The two virtual slots match the D1
+libbinder_ndk addService and checkService wrappers. The vendor service
+contexts map displaycolor to vendor_displaycolor_service.
+
+| Passive follow-up site | What to check |
+| --- | --- |
+| Plugin `0x4ac88` and `0x4ac8c` | Pair addService entry with signed w0 on return. Nonzero skips lookup. |
+| Plugin `0x4ace0` and `0x4ace8` | After a zero add result, checkService returns through an output slot. Record only whether x8 is nonzero after the load. Null sets status to INT32_MIN. |
+| Plugin `0x4ad3c` | Signed w19 combines the two results. Failure can log and return normally. A completed constructor alone cannot certify registration. |
+| HAL `0x155b2c`, `0x106d54`, `0x1069ac` | Check GetDisplayColorRdo return and the later virtual result for null, then signed w0 from initialization. The first two calls are distinct. Only zero init status takes the publication path. |
+| HAL `0x106ab0` and `0x106ab4` | Pair AServiceManager_addService with signed w0. The IComposer descriptor relocation at `0x2936d8` and suffix `/default` identify this site. Exclude the other call at `0x1c5c08`. Zero reaches thread pool setup and join at `0x106bd0`. |
+| HAL `0xf5224` | Match createClient entry to its AStatus_newOk path at `0xf5630` or service errors at `0xf5440` and `0xf5564`. |
+
+The vendor namespace imports libbinder_ndk from system. Its addService
+wrapper calls the system default manager at `0x23a74` for valid inputs.
+First initialization runs through the once callbacks at `0x98ac0`,
+`0x74b10` and `0x7a120` in system libbinder to the monitored open at
+`0x7a280`. The missing Composer open makes initialization or publication
+the first place to investigate. It cannot prove a hang, an add error
+or permanent absence. Pair by thread, keep only statuses and boolean
+presence, and require complete probe coverage before interpreting silence.
+
+**First scanout.** The panel and vs-drm probed. RenderEngine reached
+EGL attributes without a captured fatal or null-return event. Neither
+proves an active display. The packed v72 script was the exec collector
+and omitted the older pending and DMA fence probes. After confirming
+client creation, correlate the existing MODE_ID path at `0xa4af8`,
+flags w2 at `0xa529c` and signed return w0 at `0xa52a0`. Exclude
+TEST_ONLY and cleanup commits. Require a matching present fence and
+frame-start evidence before claiming first scanout. Keep services,
+policy, NV guard, timer and hardware access unchanged for diagnosis.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
