@@ -15829,6 +15829,53 @@ firmware success and -13, transport failure, missing replies,
 incorrect targets, profile loss and stale IDs. Live arming and
 clock ordering remain unverified.
 
+###### Attended v69 D1 GPIO reference clock and IRQ timing
+
+On 2026-12-18 the rescue recovered two USB framing timeouts.
+All nine fresh read-only, unmounted targets passed phone and
+independent host verification. Fastboot returned to A before
+staging. Both image sets and both 64 MiB vendor boot readbacks
+passed. One v69 B boot parsed all 10,502 startup events without
+loss or malformed records. The 21 startup probes had zero misses.
+Both lane results were zero. The NV guard confirmed five parents
+and nine targets read-only.
+
+The direct console covered kernel start through GCDD context save.
+One ID absent from the preflight baseline tied the timer and reader
+to five ordered batches through UFS69 5 end 62. The checked end
+confirms the 29-probe profile. The timer armed at 0.860018 s,
+the reader reported warm policy at 117.374020 s and the return
+request at 120.005857 s preceded kernel restart at 120.030937 s.
+After unlock, BootReceiver imported the console and DropBox grew
+from 12 to 13 SYSTEM_LAST_KMSG entries. The truncated excerpt and
+direct console matched on the fresh trial ID and all 62 rows.
+The checker confirmed the warm request and restart markers.
+
+Use the embedded mono timestamps relative to CPU 6 sending
+0xd085=1 at 120.011950 s.
+
+| Offset (µs) | Observation |
+| ---: | --- |
+| 186, 189 | CPU 0 entered parent 69 and leaf 365 |
+| 206, 225 | UIC reply and successful waiter result |
+| 6034, 6052 | Second IRQ 365 and Hibern8 pending 0x40 |
+| 6098 | Device-off branch, active 1, flags 0xef |
+| 6104 | LPCM 8 selector 0, command 0x01000802, argument 1 |
+| 6411, 6413 | Transport returned 0, firmware status was -13 |
+
+The disable request came 5,879 µs after successful UIC completion.
+The 309 µs request-to-reply interval includes Linux and probe time.
+The warning corresponds to a firmware timeout of disable even
+when UIC delivery is prompt. Neither the failing CPM poll nor the
+cause of intermittent late UIC delivery is identified.
+
+No service starts, Composer launches or storageproxyd references
+appeared in the direct console. Fastboot reported B after USB
+reconnection. A was selected and verified before Android boot.
+Stock A matched preflight and Android marked the slot successful.
+The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7838211954)
+was posted and verified. Captures and backups remain private.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
