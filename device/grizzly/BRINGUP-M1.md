@@ -15997,6 +15997,42 @@ for an earlier child's source SID. The arm64 replay covered both expected
 domains, empty and oversized input, embedded data, symlinks and I/O errors.
 Only the collector changed in the rebuilt v70 archive.
 
+###### Attended D1 Composer v70 Binder context trial
+
+On 2026-12-18 the rescue verified nine unmounted read-only NV targets.
+Independent verification matched all nine sizes and SHA-256 sums
+(3,392,151,552 bytes). Both staging passes matched the full 64 MiB
+vendor_boot_b readback. The single B trial logged six completed NV
+guards (five parents and nine targets each) and verified the unchanged
+130,997,712-byte payload.
+
+The direct console and the truncated DropBox SYSTEM_LAST_KMSG tail
+both show init starting logd, servicemanager, pixel.graphics.allocator-aidl,
+vendor.hwcomposer-3, surfaceflinger and bootanim. Neither shows a
+storageproxyd or vndservicemanager start. The Binder profile was intact
+and both copies agree on all 34 records (complete=1). The separate exec
+trace was incomplete. PID 1 reported u:r:init:s0 at export.
+
+System binder registration succeeded at 38.446654 s. The Composer
+main thread entered the color call at 38.621823 s, opened /dev/vndbinder
+and got fd 4. Its first ping at 38.622382 s hit ctx_empty on vndbinder
+33 microseconds later. All 12 captured pings had same-thread empty
+lookups within 4 to 54 microseconds. Ten have matching line 3453
+failures (29189, -22) within 5 ms of lookup. The other two gaps precede
+Binder suppression notices. Do not extrapolate to all 73 printed
+failures across the boot. No owner-loss lookup, vendor registration or
+color return appeared in the Binder window ending near 50 s.
+
+The empty vendor manager slot explains the captured failures. The
+next comparison can add only the D1 vendor manager as described above,
+requiring registration before the first ping and checking the color
+call return and service registration separately.
+
+The warm return request at 120.005033 s preceded restart at 120.023461 s.
+Stock A completed boot with matching D1 fingerprint and VBMeta digest,
+verity and SELinux enforcing. The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7841537759)
+covers both boots. A further trial needs fresh approval and backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
