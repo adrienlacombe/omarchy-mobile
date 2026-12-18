@@ -16368,9 +16368,50 @@ emitted the expected definitions against mock tracefs. The arm64
 replay covered success, nonzero results, null lookup, malformed fields,
 pre-gate graphics activity and loss. NV transport and return observer
 tests passed. The saved v72 slot variables and unchanged vendor boot
-readback are offline controls only. Live probe installation and startup
-remain untested. Require separate approval, fresh independently
-verified NV backup and live staging checks before an attended boot.
+readback are offline controls only.
+
+###### Attended D1 Composer v73 startup trace
+
+On 2026-12-18 the first rescue verified the nine partitions but
+missed the attended return. The last console and DropBox show a
+subsequent rescue with no host probe and restart at 180.907211 s.
+Android reported ab_recovery_switch_slots. Stock A matched baseline
+and Fastboot later showed zero B retries remaining. No Composer
+fixture ran on that attempt.
+
+The retry used a fresh backup. All nine targets were read-only and
+unmounted and passed both phone and independent host verification.
+Both staging checks included the complete 64 MiB vendor boot
+readback. The fixture verified 131,027,802 payload bytes. The last
+guard check reported five parents and nine targets at 33.534119 s.
+
+The direct console shows init starting logd, servicemanager and
+vndservicemanager. Vendor context registration succeeded at
+33.941489 s. The gate acknowledged readiness at 50.008006 s before
+init started pixel.graphics.allocator-aidl, vendor.hwcomposer-3,
+surfaceflinger and bootanim. No storageproxyd start appears in the
+retained console. The separate init exec capture reported loss or a
+parse failure and the later Composer fd sample had nine errors.
+
+The new DropBox entry and direct console agree on all 27 Binder
+rows. The profile was intact and hits, written and reported matched
+with complete=1. Init's Composer PID matched the startup TID.
+
+* hal_init at 50.087921 s led to a successful vendor lookup.
+  color_added returned zero at 50.101257 s, followed by color_found
+  and color_status zero at 50.101394 s.
+* hal_plugin, hal_loader zero and hal_device preceded hal_initialized
+  zero at 50.101879 s. The IComposer/default publication call began
+  at 50.101992 s. No hal_published, hal_join or client_create appeared
+  before the 12 s window closed. Publication is the first unresolved
+  step. This cannot establish a permanent stall or first scanout.
+
+The timer requested restart at 120.004796 s. Linux logged restart at
+120.554976 s and GCDD saved context. USB monitoring saw Fastboot
+162.704 s after the host boot request with no observed B re-entry.
+Before selecting A, B retries fell from three to two and A stayed at
+three. Stock A matched the preflight baseline with SurfaceFlinger
+running and the Composer service present.
 
 ###### Attended stock D1 BE trace
 
