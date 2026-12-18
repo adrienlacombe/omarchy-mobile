@@ -16413,6 +16413,64 @@ Before selecting A, B retries fell from three to two and A stayed at
 three. Stock A matched the preflight baseline with SurfaceFlinger
 running and the Composer service present.
 
+###### Offline D1 Composer v73 publication boundary
+
+The last Composer marker at 50.101992 s is the call instruction.
+About 11.9 s remained in the capture. The 27 matching Binder rows
+contain only three system opens. Init's service PIDs identify them
+as servicemanager (33.901410 s), SurfaceFlinger (50.118691 s) and
+bootanim (50.373784 s). Composer used vendor Binder for displaycolor.
+It has no observed system open on any traced thread. A successful
+vendor registration does not provide the system manager.
+
+Compared the HAL, system libbinder_ndk and libbinder, restricted
+init.rc, property contexts and precompiled policy against the system
+and vendor EROFS images in the transferred payload. The HAL calls
+AServiceManager_addService through the PLT at 0x106ab0. Its next
+instruction at 0x106ab4 preserves w0 for the return probe. The NDK
+wrapper rejects null arguments early. Otherwise it gets the default
+manager before converting the name and Binder object and calling
+the virtual add method. v73 cannot establish that a publication
+transaction reached servicemanager.
+
+Two repeatable waits precede a first system open in this D1 build.
+Neither was instrumented in v73.
+
+* System libbinder defaultServiceManager at 0x64030 uses nested
+  call_once callbacks through 0x98ac0 and 0x74b10. If
+  servicemanager.installed (default true) is true, the callback
+  waits for servicemanager.ready=true in 1000 ms intervals. False
+  returns log and loop at 0x74fa0. Init observed readiness at
+  33.910988 s. The earlier property relabel warning at 33.812122 s
+  does not measure Composer's read. Both properties map to
+  servicemanager_prop. The packaged policy allows the expected
+  hal_graphics_composer_default domain to read and map that type.
+* When installed, selfIfKernelBinderEnabled checks /dev/binder
+  with access(R_OK) before ProcessState opens it. A failure returns
+  null and selects the RPC path at 0x74fa4. The restricted rc
+  declares no /dev/socket/rpc_servicemanager listener. A failed
+  connection can lead to a one-second sleep and retry. The fixture
+  bind-mounts the mode 0666 Binder inode and the expected domain
+  has binder_device read, open and ioctl permissions. There is no
+  direct evidence that this check failed.
+
+For a passive follow-up, pair by Composer TID and monotonic time.
+Use the exact system inodes and check profile completeness. Record
+only branch markers, booleans and signed results.
+
+| File | D1 offsets and interpretation |
+| --- | --- |
+| libbinder_ndk.so | 0x23a74 and 0x23a78 bracket manager acquisition. 0x23ab8 and 0x23abc bracket virtual add, with signed w0 on return. |
+| libbinder.so | 0x64080 and 0x64084 bound the outer once call on the cold path. Check installed at 0x74cd8 and 0x74de4, readiness at 0x74d58 and 0x74d5c, and the timeout path at 0x74f84. |
+| libbinder.so | Check signed access results at 0x74b4c and 0x7a168. Pair RPC connect at 0xa2f0c with signed w0 at 0xa2f10 and look for sleep at 0x7509c. Sleep alone also fits a missing kernel manager. |
+
+If access succeeds but open is absent, bracket the ProcessState
+once call at 0x74b94, atfork registration at 0x7a1a0 and mutex
+lock at 0x7a1b0. If manager acquisition returns, follow the virtual
+add boundary before investigating the remote handler. Keep services,
+policy, guard and timer unchanged. The saved trace cannot distinguish
+a blocked call from a later return outside the window.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
