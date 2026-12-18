@@ -16233,7 +16233,45 @@ window on a black screen. Record button use and screen observations.
   state require review. Even a clean exit only covers sampled events.
 * After recovery verify stock A and compare fresh logs as for v71.
   Keep JSONL private. Run `python3 test-stock-return.py` offline for
-  simulated USB and Fastboot cases. Live v72 behavior remains untested.
+  simulated USB and Fastboot cases.
+
+###### Attended D1 Composer v72 return observation
+
+The rescue recovered two framing errors. All nine fresh read-only,
+unmounted NV targets (3,392,151,552 bytes) passed phone and independent
+Mac verification. Fastboot reported two B tries before A reselection.
+Both stages matched the full 64 MiB vendor boot readback. Android stayed
+off between backup and the single requested fixture boot.
+
+Relative to the Mac boot request, the diagnostic USB device appeared
+at +24.002 s, the sender confirmed 131,027,802 bytes at +34.109 s and
+the device disappeared at +35.560 s. Fastboot appeared on USB at
++162.339 s. No second diagnostic enumeration or sampling error was
+observed. Before A reselection the observer and a separate read agreed
+on B active, Volume Down entry, A still at three tries and B down from
+three to two, bootable and unmarked. This supports one B attempt.
+The screen reports varied during the window. USB detection time cannot
+date screen entry, and polling can miss a short disconnect.
+
+The direct console and new truncated SYSTEM_LAST_KMSG tail agree on
+all 16 Binder rows. Init started logd, servicemanager, vndservicemanager,
+pixel.graphics.allocator-aidl, vendor.hwcomposer-3, surfaceflinger and
+bootanim. No storageproxyd start appeared. On the kernel timeline
+vendor registration succeeded at 38.911280 s, gate verification at
+50.008075 s and readiness acknowledgement at 50.009110 s preceded the
+Composer start at 50.017368 s. Its color call included a vendor ping
+at 50.189191 s and a same-thread vndbinder lookup with result zero at
+50.189224 s, followed by color return. This resolves the empty manager
+observation from v70 for this boot. The separate init exec trace lost
+events or failed parsing. Displaycolor registration, modeset and first
+scanout remain unconfirmed.
+
+The timer requested restart at 120.004969 s. Linux logged restart at
+120.024432 s and GCDD saved context at 120.024654 s. Stock A completed
+boot with matching D1 identity and VBMeta digest, enforcing verity and
+SELinux, SurfaceFlinger running and the default Composer service present.
+The [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7844334360)
+was posted and verified.
 
 ###### Attended stock D1 BE trace
 
