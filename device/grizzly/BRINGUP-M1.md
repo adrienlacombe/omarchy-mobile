@@ -16328,6 +16328,50 @@ TEST_ONLY and cleanup commits. Require a matching present fence and
 frame-start evidence before claiming first scanout. Keep services,
 policy, NV guard, timer and hardware access unchanged for diagnosis.
 
+###### Offline D1 Composer v73 passive startup trace
+
+Use the v72 return observer and the same five-image layout. Rebuild
+the static arm64 stock-composer-exec-trace.c collector with
+`-DVND_MANAGER_GATE` and replace only grizzly-composer/trace-collector
+and grizzly-inventory/stock-composer-trace.sh (from
+stock-composer-exec-trace.sh) in the verified v72 inventory. Preserve
+the four other images and the v71/v72 payload byte for byte. The
+services, policy, nine-target guard, 50 s registration check, 12 s
+post-acknowledgement window and 120 s return stay unchanged.
+
+The script checks the exact D1 HAL and plugin hashes. Nineteen new
+uprobes share the non-overwriting Binder instance. Match the startup
+thread against init's vendor.hwcomposer-3 PID and use the embedded
+monotonic times. A client transaction may run on another Binder
+worker. Require the existing manager gate, intact profile, matching
+counts, complete capture and unambiguous thread pairing.
+
+* Follow hal_init into color_call and color_return. Pair color_add
+  with color_added rc. Zero should lead to color_check and either
+  color_found or color_missing. The branch records presence without
+  copying a pointer. Check color_status independently. A missing
+  lookup result produces -2147483648. A failed add skips lookup.
+* hal_plugin marks return from GetDisplayColorRdo. hal_loader reports
+  the loader status. Neither proves plugin registration. hal_device
+  and hal_no_device distinguish the subsequent virtual call branches.
+  Require hal_initialized rc=0 before hal_publish, then hal_published
+  rc=0. hal_join marks entry to the thread pool join call.
+* Pair client_create with client_ok or client_error_a/client_error_b
+  on the same thread. These mark status construction paths. A service
+  error code is distinct from a signed publication status. A client
+  success path alone cannot confirm delivery to SurfaceFlinger or
+  scanout. Missing rows after the window are inconclusive.
+
+Offline checks compared all 46 archive members, the unchanged payload,
+the image hashes and init_boot AVB signature. The fixture BusyBox
+emitted the expected definitions against mock tracefs. The arm64
+replay covered success, nonzero results, null lookup, malformed fields,
+pre-gate graphics activity and loss. NV transport and return observer
+tests passed. The saved v72 slot variables and unchanged vendor boot
+readback are offline controls only. Live probe installation and startup
+remain untested. Require separate approval, fresh independently
+verified NV backup and live staging checks before an attended boot.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

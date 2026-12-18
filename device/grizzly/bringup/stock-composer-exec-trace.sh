@@ -44,7 +44,11 @@ stock_composer_trace_cleanup() {
         done
     fi
     if [ -f "$composer_tracefs/uprobe_events" ]; then
-        for probe in vendor_open vendor_fd vendor_ping system_open system_fd system_ping color_call color_return; do
+        for probe in vendor_open vendor_fd vendor_ping system_open system_fd system_ping color_call color_return \
+                color_add color_added color_check color_found color_missing \
+                color_status hal_init hal_plugin hal_loader hal_device \
+                hal_no_device hal_initialized hal_publish hal_published hal_join \
+                client_create client_error_a client_error_b client_ok; do
             if [ -d "$composer_tracefs/events/grizzly_binder/$probe" ]; then
                 printf '%s\n' "-:grizzly_binder/$probe" >> "$composer_tracefs/uprobe_events" || :
             fi
@@ -87,12 +91,14 @@ stock_composer_binder_arm() (
     vendor=/grizzly-composer-root/vendor/lib64/libbinder.so
     system=/grizzly-composer-root/system/lib64/libbinder.so
     color=/grizzly-composer-root/vendor/lib64/libdisplaycolor.so
-    for lib in "$vendor" "$system" "$color"; do
+    hal=/grizzly-composer-root/vendor/bin/hw/android.hardware.composer.drm-hwc3-service
+    for lib in "$vendor" "$system" "$color" "$hal"; do
         [ -f "$lib" ] && [ ! -L "$lib" ] || return 1
     done
     [ "$("$bb" sha256sum < "$vendor")" = '57c95e14f7d58943404af478b7f1d7d9d637958e919fee54293c3c60b4cb9aee  -' ] &&
     [ "$("$bb" sha256sum < "$system")" = '45ef8c2b9caa41e01a9af8ae2122acaf0b90dc62273358616b2b65297237c8a1  -' ] &&
     [ "$("$bb" sha256sum < "$color")" = '70e3b496005a80cf2cfa49dae646aedbe2cd99416a4f8c6562a3ad4d1ac9793d  -' ] || return 1
+    [ "$("$bb" sha256sum < "$hal")" = 'b8b3b9eaf6bbb2e46661b74656fb2ac1a136491ff26e0acfae65819c90080441  -' ] || return 1
     ring=$composer_binder_instance
     "$bb" mkdir "$ring" &&
     printf '0\n' > "$ring/tracing_on" &&
@@ -112,6 +118,26 @@ stock_composer_binder_arm() (
     done
     printf 'p:grizzly_binder/color_call %s:0x4ac28\n' "$color" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/color_return %s:0x4ac2c\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    # Trace the two lookup branches instead of recording Binder pointers.
+    printf 'p:grizzly_binder/color_add %s:0x4ac88\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/color_added %s:0x4ac8c rc=%%x0:s32\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/color_check %s:0x4ace0\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/color_found %s:0x4acec\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/color_missing %s:0x4ad08\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/color_status %s:0x4ad3c rc=%%x19:s32\n' "$color" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_init %s:0x1069a8\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_plugin %s:0x155b2c\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_loader %s:0x9eb84 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_device %s:0x106d58\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_no_device %s:0x1072e0\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_initialized %s:0x1069ac rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_publish %s:0x106ab0\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_published %s:0x106ab4 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/hal_join %s:0x106bd0\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/client_create %s:0xf5224\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/client_error_a %s:0xf5440 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/client_error_b %s:0xf5564 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/client_ok %s:0xf5630\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
     # D1 only, after the context mutex unlocks. x24 holds the kernel copy
     # of the transaction header. Never fetch the Parcel or the node pointer.
     printf '%s\n' 'p:grizzly_binder/ctx_register binder_ioctl_set_ctx_mgr+0xf8 ctx=+0(+64(%x23)):string rc=%x19:s32' >> "$composer_tracefs/kprobe_events" &&

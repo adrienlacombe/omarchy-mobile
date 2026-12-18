@@ -138,6 +138,40 @@ def main():
                      [register, vendor, events[2]], [register, vendor, "LOST EVENTS"]):
             assert gate(rows) == "blocked"
 
+        # D1 startup probes share the bounded Binder ring. A trace can be
+        # complete even when the observed operation returned an error.
+        startup = [
+            "hal_init: (0x1069a8)", "color_add: (0x4ac88)",
+            "color_added: (0x4ac8c) rc=0", "color_check: (0x4ace0)",
+            "color_found: (0x4acec)", "color_status: (0x4ad3c) rc=0",
+            "hal_plugin: (0x155b2c)", "hal_loader: (0x9eb84) rc=0",
+            "hal_device: (0x106d58)", "hal_initialized: (0x1069ac) rc=0",
+            "hal_publish: (0x106ab0)", "hal_published: (0x106ab4) rc=0",
+            "hal_join: (0x106bd0)", "client_create: (0xf5224)", "client_ok: (0xf5630)",
+        ]
+        failures = [
+            "color_added: (0x4ac8c) rc=-13", "color_missing: (0x4ad08)",
+            "color_status: (0x4ad3c) rc=-2147483648", "hal_no_device: (0x1072e0)",
+            "hal_initialized: (0x1069ac) rc=-12", "hal_published: (0x106ab4) rc=-1",
+            "client_error_a: (0xf5440) rc=6", "client_error_b: (0xf5564) rc=6",
+        ]
+        for sequence in (startup, failures):
+            result = binder_replay(sequence)
+            assert f"reported={len(sequence)} complete=1" in result and "0x" not in result
+            for event in sequence:
+                name, args = event.split(": ")
+                assert " " + name + args.split(")")[1] in result
+        assert "complete=0" in binder_replay(startup, lost=1)
+        for early in (startup[0], startup[1], startup[-1]):
+            assert gate([register, vendor, early]) == "blocked"
+        for bad in ("client_ok: (0xf5630) private", "color_status: (0x4ad3c)",
+                    "hal_plugin: (0x155b2c) rc=1", "hal_fake: (0x11000)",
+                    "hal_loader: (0x9eb84) rc=2147483648",
+                    "color_added: (0x4ac8c) rc=-2147483649",
+                    "hal_published: (0x106ab4) rc=0 private"):
+            result = binder_replay([bad])
+            assert "complete=0" in result and "private" not in result
+
         def profile(text):
             path = directory / "profile-binder"
             path.write_text(text)

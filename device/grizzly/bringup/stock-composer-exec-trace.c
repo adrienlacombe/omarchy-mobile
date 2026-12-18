@@ -507,7 +507,41 @@ static bool binder_event(char *line, char *report, size_t size)
         } else {
             return false;
         }
-    } else if ((strcmp(event, "color_call") && strcmp(event, "color_return")) || *args) {
+    } else if (!strcmp(event, "color_added") ||
+               !strcmp(event, "color_status") ||
+               !strcmp(event, "hal_loader") ||
+               !strcmp(event, "hal_initialized") ||
+               !strcmp(event, "hal_published") ||
+               !strcmp(event, "client_error_a") ||
+               !strcmp(event, "client_error_b")) {
+        /* D1 returns status_t, including INT32_MIN on a null color lookup. */
+        if (strncmp(args, " rc=", 4))
+            return false;
+        char *tail;
+        errno = 0;
+        long rc = strtol(args + 4, &tail, 10);
+        if (errno || tail == args + 4 || *tail || rc < INT32_MIN || rc > INT32_MAX)
+            return false;
+        snprintf(detail, sizeof(detail), " rc=%ld", rc);
+        if (strcmp(args, detail))
+            return false;
+    } else if (!strcmp(event, "color_call") ||
+               !strcmp(event, "color_return") ||
+               !strcmp(event, "color_add") ||
+               !strcmp(event, "color_check") ||
+               !strcmp(event, "color_found") ||
+               !strcmp(event, "color_missing") ||
+               !strcmp(event, "hal_init") ||
+               !strcmp(event, "hal_plugin") ||
+               !strcmp(event, "hal_device") ||
+               !strcmp(event, "hal_no_device") ||
+               !strcmp(event, "hal_publish") ||
+               !strcmp(event, "hal_join") ||
+               !strcmp(event, "client_create") ||
+               !strcmp(event, "client_ok")) {
+        if (*args)
+            return false;
+    } else {
         return false;
     }
     snprintf(report, size, "Binder tid=%d mono=%u.%06u %s%s", tid, sec, usec, event, detail);
@@ -571,7 +605,8 @@ static bool collect_binder_trace(FILE *source, bool profile_ok, bool gate)
                     complete = false;
                 registrations++;
             }
-            if (gate && (strstr(report, " color_call") || strstr(report, " color_return")))
+            if (gate && (strstr(report, " color_") || strstr(report, " hal_") ||
+                         strstr(report, " client_")))
                 complete = false;
             reported++;
         }
