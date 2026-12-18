@@ -3,6 +3,17 @@
 
 ## Where it stands
 
+- **The timed return can leave the phone on a black screen.** Five
+  December sessions through v71 needed Power + Volume Down to reach
+  Fastboot. Two logs confirm a warm restart request. The [v27 fixture](#attended-v27-outer-label-trial-and-offline-v28-block-size-repair)
+  logged a UFS UIC timeout during restart, and a [v29 rescue](#attended-v29-retry-stopped-at-nv-reader-startup)
+  requested a return at 180.896 s after the reader exited. Neither log
+  establishes why the phone stayed black. The [v25 rescue](#attended-v25-backup-rescue-failure),
+  [another v29 rescue](#attended-resynchronizing-host-rescue-stopped-before-v29)
+  and [December 17 v67 retry](#attended-unchanged-v67-retry) lack a fresh
+  console proving the timer fired. Keep every boot attended. Confirm
+  Fastboot on screen, check the selected slot and verify stock A after
+  recovery. A restart request alone cannot confirm a safe return.
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
@@ -22,17 +33,25 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **Intermittent fixture startup.** Stock D1 UFS link startup timed out
-  before the intended diagnostic in three B boots: the
-  [PHY-reset trace](#attended-stock-d1-phy-reset-trace), the
-  [frame-start IRQ guard trial](#attended-output-0-frame-start-irq-guard-trial),
-  and the [first v17 attempt](#attended-v17-default-namespace-fixture-attempt).
-  The guarded rescue's USB reader also failed to appear in three attempts
-  ([shader backup](#attended-shader-corrected-ram-composer-trial),
-  [first v16 attempt](#offline-v16-composer-subcontext-path-fixture), and
-  [v17 retry](#attended-v17-default-namespace-fixture-attempt)), with no
-  new pstore record explaining those failures. Each stopped before its
-  intended diagnostic and returned to stock A; the causes remain open.
+- **UFS startup through Composer v71.** Seven stock D1 diagnostic boots
+  stopped at link startup. Six timed out setting `0x1560=2` (frame-start
+  IRQ guard, first v17, both v21 attempts, first v51 and the v62 retry).
+  [All six dumps](#offline-d1-lane-completion-comparison-after-v62) showed
+  completion pending and enabled. In the two instrumented failures the
+  IRQ probe ran after the waiter cleared the command. The traces cannot
+  locate the delay relative to hardware assertion and handler entry.
+  The [PHY-reset boot](#attended-stock-d1-phy-reset-trace) timed out
+  reading `0x1587`. Count the v62 rescue below and shutdown `0xd085`
+  separately from lane failures.
+- **Backup failures through Composer v71.** Twelve Composer rescue attempts
+  ended without a verified backup. Eleven failed at the USB reader or
+  transport. Five never yielded a verified reader (shader, v16, v17 retry,
+  v25 and one v29 attempt), three readers exited with status 15 (two v29
+  attempts and v43), v52 rejected the `devinfo` scan order, and two v29
+  transfers timed out mid-copy. The [first v62 rescue](#attended-v62-backup-rescue-stopped-before-the-binder-trial)
+  failed earlier at UFS power mode `0x44`. Each failure stopped the trial
+  before the fixture boot. Recovered errors within a verified backup are
+  excluded.
 
 See the [D1 recovery and trial record](NOTES.md#november-d1-recovery-and-first-light-checks)
 and the [kernel provenance and fixtures](bringup/README.md). Coordinate with
