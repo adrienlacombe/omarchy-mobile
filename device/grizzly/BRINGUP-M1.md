@@ -13,7 +13,8 @@
   and [December 17 v67 retry](#attended-unchanged-v67-retry) lack a fresh
   console proving the timer fired. Keep every boot attended. Confirm
   Fastboot on screen, check the selected slot and verify stock A after
-  recovery. A restart request alone cannot confirm a safe return.
+  recovery. See the [return comparison](#offline-d1-timed-return-comparison)
+  for the last confirmed step in each case.
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
@@ -15646,6 +15647,68 @@ double candidate. For a future attended trial, capture the
 bootloader reset history and stock RTC, pstore and import messages
 before another restart if available. A per-trial marker can help
 identify a new stream but cannot recover lost RAM.
+
+###### Offline D1 timed return comparison
+
+The two December black-screen sessions with retained timer requests
+both reached Linux's `reboot: Restarting system`. Neither has a matched
+firmware record showing where the following boot went. The other three
+cases cannot establish even the request. Keep the attended fallback.
+
+| Black screen requiring Power + Volume Down | Last evidence | Successful control |
+| --- | --- | --- |
+| v25 rescue | The 100 s USB search ended before the old 1,200 s timer was due. No fresh console. | The revised rescue completed the v25 retry via DONE. That exercised the reader exit path only. |
+| v27 fixture | Request at 120.005959 s, shutdown `0xd085=1` timeout, CPU 0 unhandled `0x400`, restart at 120.560351 s and GCDD context saved at 120.560990 s. | Both v64 boots and v66 had the same shutdown timeout and reached Fastboot. |
+| v29 resynchronizing rescue | No reader in 100 s. No attributable console. The USB deadline cannot establish expiry of the 180 s no-host timer. | [No-host v29 control](#attended-no-host-warm-return-capture-before-v29) reached Fastboot 224 s after the host boot request. |
+| v29 configured rescue | Reader exited with status 15 before PROBE. Timer requested restart at 180.896201 s and Linux logged restart at 181.458010 s. | The no-host control also exited with status 15, with USB unattached. Request at 180.875768 s, restart at 180.906205 s. |
+| Unchanged v67 retry | No fresh console or DropBox body. B had three tries at staging and one at the next healthy-A preflight. | First v67 requested restart at 120.004835 s and logged restart at 120.029462 s. Two B tries remained at the next preflight. |
+
+Measure request to Linux restart on the same kernel clock. The v27
+interval was 554.392 ms. The two v64 controls and v66 took 559.742,
+556.868 and 554.022 ms. Five other returns (v65, first v67, v68, v69
+and v70) took 18.428–26.800 ms. All eight controls logged the GPIO
+reference clock timeout and GCDD context save. Neither warning alone
+predicts a failed return. The configured rescue's 561.809 ms interval
+resembles the slower group, but the retained excerpt does not identify
+the intervening operation. Do not subtract kernel uptime from a host
+stopwatch to estimate firmware latency.
+
+**Possible second B attempt.** In the saved pre-rescue snapshots from
+v61 through v71, only v68 showed one B try remaining. It followed the
+v67 retry. The B slot was still bootable and unmarked. This supports
+an extra consumed try. The snapshots bracket recovery and a stock A
+boot, so they cannot date the decrement or prove a second kernel ran.
+The [v71 receive history](#attended-d1-composer-v71-trial) independently
+shows why a later B entry matters. It can replace the original console.
+
+**What to change first.** Keep the NV guard, warm policy and Composer
+120 s deadline. The rescue already shortens its no-probe wait to 180 s.
+A verified probe extends the timer to 1,200 s. DONE can request an
+earlier return. An expired USB search alone is no reason to force a
+reset. Keep the Volume Down cue through the bootloader handoff. Earlier
+D1 logs show a warm reset followed by an automatic cold reboot before
+Fastboot. Distinguish a visible Fastboot screen with missing host USB
+from a black display.
+
+On the next approved run, record the host boot request, USB detach,
+any fixture reappearance, screen observation and first Fastboot sighting
+on one monotonic timeline. Keep observing after payload acknowledgement.
+Never resend on reappearance. Preserve the staged B retry count. On
+Fastboot return, before reselecting A if immediately available, save
+`current-slot`, `enter-reason`, `slot-retry-count:b`, `slot-successful:b`
+and `slot-unbootable:b` privately. Prioritize selecting A if capture
+fails. Compare with the staged values before another flash resets the
+count. Verify stock A and compare fresh console content and trial IDs
+against baseline. A Volume Down entry reason also occurs after button
+recovery and cannot by itself certify a timed return.
+
+The Composer helper sleeps to an absolute CLOCK_BOOTTIME deadline and
+calls `reboot(RB_AUTOBOOT)`. The rescue uses BusyBox `reboot -f`.
+Neither explicitly selects Fastboot. Extending the timer cannot fix a
+missed handoff after Linux shutdown. The inventory excludes
+`pixel-reboot.ko`, whose named bootloader path writes a GBMS tag.
+Do not substitute a named reboot or change persistent slot metadata
+to test this hypothesis.
 
 ###### Offline v68 D1 trial IDs and reset evidence
 
