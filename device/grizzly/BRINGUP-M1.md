@@ -15988,6 +15988,15 @@ NV transport, image checksums and the signed init_boot footer. Of 46
 archive members only the collector and tracing script changed from v62.
 Live probe acceptance and the failed context remain unverified.
 
+The rebased v70 collector reads /proc/1/attr/current as a file after
+the collector domain and SELinux enforcing checks, before namespace
+inspection. The pid1-current-scontext record reports init or vendor_init
+in full, unknown for other or malformed input, and errno on open or read
+failure. This is a snapshot at export time. Use the transition probes
+for an earlier child's source SID. The arm64 replay covered both expected
+domains, empty and oversized input, embedded data, symlinks and I/O errors.
+Only the collector changed in the rebuilt v70 archive.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

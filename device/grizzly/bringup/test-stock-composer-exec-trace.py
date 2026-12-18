@@ -61,6 +61,27 @@ def main():
             subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-DTRACE_REPLAY", SOURCE, "-o", binary], check=True)
 
+        attr = directory / "current"
+
+        def attr_replay():
+            return subprocess.run([binary, "attr-replay", attr], check=True,
+                                  capture_output=True, text=True).stdout.strip()
+
+        assert "open=errno" in attr_replay()
+        attr.symlink_to("missing")
+        assert "open=errno40" in attr_replay()  # Linux ELOOP
+        attr.unlink()
+        for value in [b"u:r:init:s0\0", b"u:r:vendor_init:s0\n", b"u:r:init:s0"]:
+            attr.write_bytes(value)
+            assert attr_replay().endswith("source=" + value.rstrip(b"\0\n").decode())
+        for value in [b"", b"private", b"u:r:init:s0\0private", b"u:r:init:s0\nprivate", b"x" * 80]:
+            attr.write_bytes(value)
+            result = attr_replay()
+            assert result.endswith("source=unknown") and "private" not in result
+        attr.unlink()
+        attr.mkdir()
+        assert "read=errno" in attr_replay()
+
         def binder_replay(events, lost=0):
             path = directory / "binder"
             path.write_text(

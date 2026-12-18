@@ -1706,25 +1706,37 @@ static void report_path(const char *label, const char *path)
     trace_log(report);
 }
 
-/* PID1's own domain, not a file label: this is the source type the exec
- * transition is keyed on, so it decides between the transition and
- * execute_no_trans. Reporting it is what makes the v41 comparison possible. */
-static void report_attr(const char *name, const char *path)
+/* Snapshot at export time only. PID 1's current domain cannot prove
+ * which source SID an earlier child exec used. */
+static void report_attr(const char *path)
 {
-	char context[80], report[192];
-	ssize_t length;
-	int failure;
-
-	errno = 0;
-	length = readlink(path, context, sizeof(context) - 1);
-	failure = length < 0 ? errno : 0;
-	if (length > 0) {
-		context[length] = '\0';
-		snprintf(report, sizeof(report), "default-ns %s source=%s", name, context);
-	} else {
-		snprintf(report, sizeof(report), "default-ns %s readlink=errno%d", name, failure);
-	}
-	trace_log(report);
+    char context[80], report[160];
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+    if (fd < 0) {
+        snprintf(report, sizeof(report), "default-ns pid1-current-scontext open=errno%d", errno);
+    } else {
+        ssize_t length;
+        do {
+            length = read(fd, context, sizeof(context));
+        } while (length < 0 && errno == EINTR);
+        int failure = errno;
+        close(fd);
+        if (length < 0) {
+            snprintf(report, sizeof(report), "default-ns pid1-current-scontext read=errno%d", failure);
+        } else {
+            const char *source = "unknown";
+            if (length > 0 && (size_t)length < sizeof(context)) {
+                if (!context[length - 1] || context[length - 1] == '\n')
+                    length--;
+                context[length] = 0;
+                if (!memchr(context, 0, length) &&
+                    (!strcmp(context, "u:r:init:s0") || !strcmp(context, "u:r:vendor_init:s0")))
+                    source = context;
+            }
+            snprintf(report, sizeof(report), "default-ns pid1-current-scontext source=%s", source);
+        }
+    }
+    trace_log(report);
 }
 
 /* Measure the exact, fixed files considered for an outer-root label repair.
@@ -1831,7 +1843,6 @@ static void inspect_default_ns(void)
                 _exit(1);
             }
             trace_log("default-ns two PID1 fds match current; checking PID1 root");
-            report_attr("pid1-current-scontext", "/proc/1/attr/current");
             report_path("pid1-current-init", "/system/bin/init");
             report_path("pid1-current-alias", "/grizzly-composer-root/system/bin/init");
             report_path("pid1-current-bootstrap-linker", "/system/bin/bootstrap/linker64");
@@ -1891,6 +1902,11 @@ int main(int argc, char **argv)
 {
     struct stat st;
 #ifdef TRACE_REPLAY
+    if (argc == 3 && !strcmp(argv[1], "attr-replay")) {
+        log_fd = STDOUT_FILENO;
+        report_attr(argv[2]);
+        return EXIT_SUCCESS;
+    }
     if (argc == 3 && !strcmp(argv[1], "binder-profile")) {
         FILE *profile = fopen(argv[2], "r");
         if (!profile)
@@ -1957,6 +1973,7 @@ int main(int argc, char **argv)
         bool intact;
         bool guarded = export_trace(&intact);
         if (guarded) {
+            report_attr("/proc/1/attr/current");
             inspect_composer_binder_fds();
             collect_logd();
         }
