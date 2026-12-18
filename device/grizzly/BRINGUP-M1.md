@@ -16188,6 +16188,53 @@ SurfaceFlinger and the default graphics Composer service were present.
 See the [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7843242279). Preserve registration and
 startup evidence before a subsequent boot can replace the console.
 
+###### Offline D1 Composer v72 return observer
+
+Reuse the five checked v71 images and identical Composer payload. Only
+the Mac changes. Keep the vendor registration gate, fresh independent
+nine-partition NV backup, on-device guard and 120 s return. This is a
+sampling experiment. It cannot guarantee Fastboot or count kernel starts.
+
+For a separately approved attended run, finish the normal live staging
+and readback checks. After selecting and confirming B, **before the
+single boot request**, start the observer in a separate terminal from
+this directory. Use the private checked Fastboot capture from staging
+while A was still selected and a new private log path.
+
+```sh
+python3 observe-stock-return.py "$STAGED" "$CAPTURE/return.jsonl"
+```
+
+Wait for `armed`. It requires the staged serial, a matching Grizzly
+bootloader with B selected, bootable and unmarked with three tries, and
+no existing diagnostic USB device. If arming fails, stop and restore A.
+The observer issues only host USB inventory, Fastboot enumeration and
+serial-targeted `getvar all`. It never opens the ACM port. Keep the
+existing one-shot Composer sender separate. Record the boot request
+and sender result using the Mac's monotonic clock for alignment.
+
+The observer allows 60 s for departure, then watches for up to 300 s
+even after payload acknowledgement. These are host limits. Cue Volume
+Down on the existing schedule independently. At Fastboot return keep
+the phone in the bootloader until the observer exits after its single
+bounded read (4 s timeout). Then select and verify A immediately.
+If the phone is visible but USB is missing, use the attended reconnect
+procedure. Never delay recovery for the observer or wait out its entire
+window on a black screen. Record button use and screen observations.
+
+* `possible_b_reentry` follows a sampled diagnostic detach and return.
+  `late_fixture_visible` flags a fixture visible at least 120 s after
+  observed Fastboot departure. A cable reconnect or startup latency
+  can also produce these signals. Never send another payload.
+* `extra_b_try` means the active B count fell by more than one before
+  reselection. Compare both counters and slot flags with the armed row.
+  `one_b_try` alone cannot validate a return. Gaps, ambiguous USB,
+  missing fixture, unknown entry reason, timeout or inconsistent slot
+  state require review. Even a clean exit only covers sampled events.
+* After recovery verify stock A and compare fresh logs as for v71.
+  Keep JSONL private. Run `python3 test-stock-return.py` offline for
+  simulated USB and Fastboot cases. Live v72 behavior remains untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
