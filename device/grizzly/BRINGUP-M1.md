@@ -16078,6 +16078,34 @@ result=0 on the same thread, check color_return and verify displaycolor
 registration separately. A startup line alone cannot prove registration.
 Treat an incomplete trace, early manager exit or missing order as inconclusive.
 
+###### Attended D1 Composer v71 trial
+
+The fresh rescue verified nine unmounted read-only NV targets and
+independent host hashes. Both vendor_boot_b readbacks matched 64 MiB.
+One B boot was requested. The sender received the final OK for
+131,027,802 bytes about 34 seconds later. The receiver issues OK only
+after checking the payload hash and moving the file into place.
+The diagnostic USB device was visible again after the expected return
+window. No second payload was sent.
+
+The retained console shows a different receive history. USB was ready
+at 10.482129 s, exchange ended with status 137 at 101.482654 s and
+startup stopped at receive. Two NV guard passes completed. The timer
+requested return at 120.005873 s with outer_binds_verified=0 and the
+kernel logged restart at 120.043344 s. BootReceiver copied that console
+to the only new SYSTEM_LAST_KMSG entry, a truncated tail. Neither copy
+shows init service starts, storageproxyd, vendor manager registration,
+the Binder gate or Composer startup. The other fourteen entries predate
+the trial. A later automatic B boot likely displaced the payload boot's
+console. The number of boots and the registration order remain unknown.
+This result cannot establish a vendor manager failure.
+
+Fastboot confirmed selection of A. Android completed boot on A with
+the preflight D1 fingerprint, VBMeta digest, enforcing verity and SELinux.
+SurfaceFlinger and the default graphics Composer service were present.
+See the [trial report](https://github.com/derekross/omamobile/pull/1002#issuecomment-7843242279). Preserve registration and
+startup evidence before a subsequent boot can replace the console.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
