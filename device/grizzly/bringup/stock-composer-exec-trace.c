@@ -507,14 +507,25 @@ static bool binder_event(char *line, char *report, size_t size)
         } else {
             return false;
         }
+    } else if (!strcmp(event, "sm_installed") ||
+               !strcmp(event, "sm_ready") ||
+               !strcmp(event, "sm_recheck")) {
+        if (strcmp(args, " rc=0") && strcmp(args, " rc=1"))
+            return false;
+        strcpy(detail, args);
     } else if (!strcmp(event, "color_added") ||
+               !strcmp(event, "ndk_added") ||
+               !strcmp(event, "sm_access") ||
+               !strcmp(event, "sm_driver_access") ||
+               !strcmp(event, "sm_atfork_done") ||
+               !strcmp(event, "sm_connected") ||
                !strcmp(event, "color_status") ||
                !strcmp(event, "hal_loader") ||
                !strcmp(event, "hal_initialized") ||
                !strcmp(event, "hal_published") ||
                !strcmp(event, "client_error_a") ||
                !strcmp(event, "client_error_b")) {
-        /* D1 returns status_t, including INT32_MIN on a null color lookup. */
+        /* Signed w0, including INT32_MIN on a null color lookup. */
         if (strncmp(args, " rc=", 4))
             return false;
         char *tail;
@@ -526,6 +537,21 @@ static bool binder_event(char *line, char *report, size_t size)
         if (strcmp(args, detail))
             return false;
     } else if (!strcmp(event, "color_call") ||
+               !strcmp(event, "ndk_manager") ||
+               !strcmp(event, "ndk_acquired") ||
+               !strcmp(event, "ndk_add") ||
+               !strcmp(event, "sm_once") ||
+               !strcmp(event, "sm_resolved") ||
+               !strcmp(event, "sm_wait") ||
+               !strcmp(event, "sm_timeout") ||
+               !strcmp(event, "sm_process") ||
+               !strcmp(event, "sm_process_done") ||
+               !strcmp(event, "sm_atfork") ||
+               !strcmp(event, "sm_lock") ||
+               !strcmp(event, "sm_locked") ||
+               !strcmp(event, "sm_context") ||
+               !strcmp(event, "sm_rpc") ||
+               !strcmp(event, "sm_retry") ||
                !strcmp(event, "color_return") ||
                !strcmp(event, "color_add") ||
                !strcmp(event, "color_check") ||

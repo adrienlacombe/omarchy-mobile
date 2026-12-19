@@ -48,6 +48,12 @@ stock_composer_trace_cleanup() {
                 color_add color_added color_check color_found color_missing \
                 color_status hal_init hal_plugin hal_loader hal_device \
                 hal_no_device hal_initialized hal_publish hal_published hal_join \
+                ndk_manager ndk_acquired ndk_add ndk_added \
+                sm_once sm_resolved sm_installed sm_wait \
+                sm_ready sm_timeout sm_recheck sm_access \
+                sm_process sm_process_done sm_driver_access sm_atfork \
+                sm_atfork_done sm_lock sm_locked sm_context \
+                sm_rpc sm_connected sm_retry \
                 client_create client_error_a client_error_b client_ok; do
             if [ -d "$composer_tracefs/events/grizzly_binder/$probe" ]; then
                 printf '%s\n' "-:grizzly_binder/$probe" >> "$composer_tracefs/uprobe_events" || :
@@ -92,10 +98,12 @@ stock_composer_binder_arm() (
     system=/grizzly-composer-root/system/lib64/libbinder.so
     color=/grizzly-composer-root/vendor/lib64/libdisplaycolor.so
     hal=/grizzly-composer-root/vendor/bin/hw/android.hardware.composer.drm-hwc3-service
-    for lib in "$vendor" "$system" "$color" "$hal"; do
+    ndk=/grizzly-composer-root/system/lib64/libbinder_ndk.so
+    for lib in "$vendor" "$system" "$ndk" "$color" "$hal"; do
         [ -f "$lib" ] && [ ! -L "$lib" ] || return 1
     done
     [ "$("$bb" sha256sum < "$vendor")" = '57c95e14f7d58943404af478b7f1d7d9d637958e919fee54293c3c60b4cb9aee  -' ] &&
+    [ "$("$bb" sha256sum < "$ndk")" = '4a875a751dd5e382aab626c03932ce5d7e2a255dbde43607d32a120ca0741ef4  -' ] &&
     [ "$("$bb" sha256sum < "$system")" = '45ef8c2b9caa41e01a9af8ae2122acaf0b90dc62273358616b2b65297237c8a1  -' ] &&
     [ "$("$bb" sha256sum < "$color")" = '70e3b496005a80cf2cfa49dae646aedbe2cd99416a4f8c6562a3ad4d1ac9793d  -' ] || return 1
     [ "$("$bb" sha256sum < "$hal")" = 'b8b3b9eaf6bbb2e46661b74656fb2ac1a136491ff26e0acfae65819c90080441  -' ] || return 1
@@ -138,6 +146,30 @@ stock_composer_binder_arm() (
     printf 'p:grizzly_binder/client_error_a %s:0xf5440 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/client_error_b %s:0xf5564 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/client_ok %s:0xf5630\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
+    # Shared system libraries. Match the publishing thread offline.
+    printf 'p:grizzly_binder/ndk_manager %s:0x23a74\n' "$ndk" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/ndk_acquired %s:0x23a78\n' "$ndk" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/ndk_add %s:0x23ab8\n' "$ndk" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/ndk_added %s:0x23abc rc=%%x0:s32\n' "$ndk" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_once %s:0x64080\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_resolved %s:0x64084\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_installed %s:0x74cd8 rc=%%x0:u8\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_wait %s:0x74d58\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_ready %s:0x74d5c rc=%%x0:u8\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_timeout %s:0x74f94\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_recheck %s:0x74de4 rc=%%x0:u8\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_access %s:0x74b4c rc=%%x0:s32\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_process %s:0x74b94\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_process_done %s:0x74b98\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_driver_access %s:0x7a168 rc=%%x0:s32\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_atfork %s:0x7a1a0\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_atfork_done %s:0x7a1a4 rc=%%x0:s32\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_lock %s:0x7a1b0\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_locked %s:0x7a1b4\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_context %s:0x74e40\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_rpc %s:0xa2f0c\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_connected %s:0xa2f10 rc=%%x0:s32\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_retry %s:0x7509c\n' "$system" >> "$composer_tracefs/uprobe_events" &&
     # D1 only, after the context mutex unlocks. x24 holds the kernel copy
     # of the transaction header. Never fetch the Parcel or the node pointer.
     printf '%s\n' 'p:grizzly_binder/ctx_register binder_ioctl_set_ctx_mgr+0xf8 ctx=+0(+64(%x23)):string rc=%x19:s32' >> "$composer_tracefs/kprobe_events" &&

@@ -155,7 +155,29 @@ def main():
             "hal_initialized: (0x1069ac) rc=-12", "hal_published: (0x106ab4) rc=-1",
             "client_error_a: (0xf5440) rc=6", "client_error_b: (0xf5564) rc=6",
         ]
-        for sequence in (startup, failures):
+        # These library sites are shared. They may also fire before the
+        # graphics gate, so retain the thread ID and do not infer a caller.
+        manager = [
+            "ndk_manager: (0x23a74)", "sm_once: (0x64080)",
+            "sm_installed: (0x74cd8) rc=1", "sm_wait: (0x74d58)",
+            "sm_ready: (0x74d5c) rc=1", "sm_recheck: (0x74de4) rc=1",
+            "sm_access: (0x74b4c) rc=0", "sm_process: (0x74b94)",
+            "sm_driver_access: (0x7a168) rc=0", "sm_atfork: (0x7a1a0)",
+            "sm_atfork_done: (0x7a1a4) rc=0", "sm_lock: (0x7a1b0)",
+            "sm_locked: (0x7a1b4)", "sm_process_done: (0x74b98)",
+            "sm_context: (0x74e40)", "sm_resolved: (0x64084)",
+            "ndk_acquired: (0x23a78)", "ndk_add: (0x23ab8)",
+            "ndk_added: (0x23abc) rc=0",
+        ]
+        waiting = ["sm_wait: (0x74d58)", "sm_ready: (0x74d5c) rc=0",
+                   "sm_timeout: (0x74f94)"] * 12
+        rpc = ["sm_recheck: (0x74de4) rc=1", "sm_access: (0x74b4c) rc=-1",
+               "sm_rpc: (0xa2f0c)", "sm_connected: (0xa2f10) rc=-2",
+               "sm_retry: (0x7509c)"] * 12
+        assert gate([register, *manager, vendor]) == "ready"
+        assert "complete=0" in binder_replay(rpc, lost=1)
+        for sequence in (startup, failures, manager, waiting, rpc,
+                         ["ndk_added: (0x23abc) rc=-13"]):
             result = binder_replay(sequence)
             assert f"reported={len(sequence)} complete=1" in result and "0x" not in result
             for event in sequence:
@@ -164,7 +186,10 @@ def main():
         assert "complete=0" in binder_replay(startup, lost=1)
         for early in (startup[0], startup[1], startup[-1]):
             assert gate([register, vendor, early]) == "blocked"
-        for bad in ("client_ok: (0xf5630) private", "color_status: (0x4ad3c)",
+        for bad in ("sm_ready: (0x74d5c) rc=2", "sm_recheck: (0x74de4) rc=-1",
+                    "sm_installed: (0x74cd8) rc=1 private", "sm_rpc: (0xa2f0c) rc=0",
+                    "ndk_added: (0x23abc) rc=2147483648", "sm_access: (0x74b4c)",
+                    "client_ok: (0xf5630) private", "color_status: (0x4ad3c)",
                     "hal_plugin: (0x155b2c) rc=1", "hal_fake: (0x11000)",
                     "hal_loader: (0x9eb84) rc=2147483648",
                     "color_added: (0x4ac8c) rc=-2147483649",

@@ -16477,6 +16477,48 @@ add boundary before investigating the remote handler. Keep services,
 policy, guard and timer unchanged. The saved trace cannot distinguish
 a blocked call from a later return outside the window.
 
+###### Offline D1 Composer v74 system Binder trace
+
+Rebuild the static arm64 collector with `-DVND_MANAGER_GATE`.
+Replace only grizzly-composer/trace-collector and
+grizzly-inventory/stock-composer-trace.sh in the v73 inventory.
+Use the same payload, service list, policy, nine-target guard,
+50 s gate, 12 s observation window and 120 s return.
+
+The arm script also checks the system libbinder_ndk.so digest.
+The 23 additional uprobes use the shared Binder ring. Other clients
+can hit these libraries before the graphics gate. Require one
+successful registration per context in order before graphics, an
+intact profile, complete capture and matching counts. More than
+256 records makes the report incomplete. Use init's Composer PID
+and the hal_publish TID and monotonic time for the sequence below.
+
+* Pair ndk_manager with ndk_acquired. Between them sm_once marks
+  the cold path. sm_resolved can also occur on a cached lookup.
+* sm_installed, sm_ready and sm_recheck accept only zero or one.
+  Repeated sm_wait, sm_ready zero and sm_timeout a second apart
+  identify the readiness loop. A zero installed flag can skip it.
+* sm_access returning -1 followed by sm_rpc, a nonzero sm_connected
+  and sm_retry identifies failed RPC fallback. The access result
+  alone does not give errno. Sleep alone is ambiguous.
+* For kernel Binder, follow sm_process, sm_driver_access, the
+  sm_atfork and sm_lock pairs, system_open and system_fd. Look
+  for sm_process_done and sm_context. Cached state can skip setup.
+* After ndk_acquired, pair ndk_add with signed ndk_added and
+  compare with hal_published. Keep client creation and actual
+  scanout separate. A missing return at cutoff remains inconclusive.
+
+Offline verification compared all 46 archive members, the payload
+digest, four unchanged images and the signed init_boot round trip.
+Fixture BusyBox emitted 50 unique Binder uprobes with matching
+cleanup on mock tracefs. A mismatched NDK library stopped setup.
+Arm64 replay covered both retry loops, publication results, malformed
+fields, gate behavior and loss. NV transport and return tests passed.
+Saved v73 slot variables and vendor boot readback are offline
+controls only. Live probe installation remains untested. Require
+fresh approval, a new verified backup and live staging checks.
+Keep the return attended and capture counters before selecting A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
