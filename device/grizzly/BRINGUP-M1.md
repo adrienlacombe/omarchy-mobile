@@ -17286,6 +17286,33 @@ NV transport and return tests passed. Live probe availability and
 scanout remain unverified. Require fresh approval, a new verified
 nine-partition backup and attended recovery before testing.
 
+###### Attended D1 Composer v79 stopped at UFS lane setup
+
+On 2026-12-19 the fresh rescue and independent Mac checks verified
+all nine read-only, unmounted NV partitions (3,392,151,552 bytes).
+Both staging checks matched the full 64 MiB vendor_boot_b readback.
+The prior rescue gate passed at 1.976627 s. One B try was consumed.
+
+The direct console and one new SYSTEM_LAST_KMSG entry matched the
+v79 tag and UFS evidence. All four UIC records were present with
+zero loss and no missed probes. D1 dispatched DME_SET 0x1560=2 at
+2.754359 s and sent it at 2.754367 s. The result was -110 at
+3.260025 s, 505.658 ms after send. The asynchronous scan failed.
+At 3.548116 s the IRQ probe saw status 0x400, enable 0x470, cmd 0
+and arg1 0, 288.091 ms after the timeout. CPU 0 logged an unhandled
+interrupt. As in the v62 retry, this cannot date the initial status
+assertion or establish the cause of the delay.
+
+Inventory stopped incomplete at 22.819571 s with all nine labels
+missing from discovery. No verified USB endpoint appeared and no
+payload transferred. The trial did not reach the new frame probes,
+client creation, scanout or CRTC fence matching. The timer requested
+warm return at 120.006018 s with outer binds unverified. Fastboot
+reported two B tries remaining before selection of A. Stock D1 A
+completed boot with the preflight fingerprint, vbmeta digest, verified
+boot state, enforcing verity and enforcing SELinux. A further trial
+requires fresh approval and a new verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
