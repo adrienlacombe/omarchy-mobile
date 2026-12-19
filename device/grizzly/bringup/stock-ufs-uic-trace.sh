@@ -21,6 +21,13 @@ stock_ufs_delivery_event() {
         printf '1\n' > "$route_dir/enable"
 }
 
+stock_ufs_delivery_freeze() {
+    [ "$ufs_trace_state" = running ] &&
+        printf '0\n' > "$ufs_trace_instance/tracing_on" &&
+        IFS= read -r delivery_state < "$ufs_trace_instance/tracing_on" &&
+        [ "$delivery_state" = 0 ]
+}
+
 stock_ufs_delivery_enable() {
     route_node='dev_name ~ "*3c272040*"'
     for route_event in gia_irq_handler_entry gia_irq_handler_exit; do

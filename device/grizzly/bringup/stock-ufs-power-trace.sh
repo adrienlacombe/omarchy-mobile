@@ -123,6 +123,10 @@ stock_ufs_power_trace_start() {
     # The 64 KiB trial retained 1,362 of 3,234 events. Allow for the
     # full observed stream even if most records land on a single CPU.
     ufs_trace_buffer_kib=512
+    # CPU 0 also records unrelated IRQ and idle events during delivery tracing.
+    if [ "${ufs_delivery:-no}" = yes ] && [ "${ufs_shutdown:-no}" = no ]; then
+        ufs_trace_buffer_kib=2048
+    fi
     "$ufs_trace_bb" mkdir -m 0700 "$ufs_trace_mount" || return 1
     ufs_trace_state=directory
     "$ufs_trace_bb" mount -t tracefs -o nosuid,nodev,noexec,mode=0700 tracefs "$ufs_trace_mount" ||

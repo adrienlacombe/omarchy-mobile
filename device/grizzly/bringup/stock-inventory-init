@@ -1161,11 +1161,22 @@ if ! stock_inventory_modules load; then
     end_inventory "module load failed"
 fi
 
+ap_trace_ok=yes
 tries=0
 while [ "$tries" -lt 20 ]; do
     stock_inventory_scan /sys/class/block no && break
     "$bb" sleep 1 || break
     tries=$((tries + 1))
+    # Preserve early IRQs on failed discovery. Keep the full inventory
+    # budget and normal dump/cleanup path, including the final NV check.
+    if [ "$tries" -eq 4 ] && [ "$ufs_delivery" = yes ] && [ "$ufs_shutdown" = no ]; then
+        if stock_ufs_delivery_freeze; then
+            stock_inventory_log "UFS delivery frozen after four inventory sleeps"
+        else
+            ap_trace_ok=no
+            stock_inventory_log "UFS delivery freeze failed"
+        fi
+    fi
 done
 cpm_trace_ok=yes
 if [ "$ufs_cpm_requested" = yes ]; then
@@ -1179,7 +1190,6 @@ psm1_capture_ok=yes
 if [ "$ufs_psm1_requested" = yes ]; then
     stock_ufs_psm1_close || psm1_capture_ok=no
 fi
-ap_trace_ok=yes
 if [ "$ufs_trace_requested" = yes ] && ! stock_ufs_power_trace_close; then
     if [ "$ufs_psm1_requested" != yes ] && [ "$ufs_uic_requested" != yes ]; then
         end_inventory "UFS power trace capture or cleanup failed"

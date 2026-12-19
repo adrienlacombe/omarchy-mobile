@@ -106,6 +106,14 @@ grep -q 'complete=0' "$dir/result"
 # The parent is shared. Only a same-CPU chain through the mapped action
 # qualifies. The virtual numbers deliberately differ from the v63 boot.
 ufs_delivery=yes
+# Preserve a late reply through normal export after the inventory wait.
+echo 1 > "$dir/tracing_on"
+ufs_trace_state=instance
+if stock_ufs_delivery_freeze; then exit 1; fi
+grep -qx 1 "$dir/tracing_on"
+ufs_trace_state=running
+stock_ufs_delivery_freeze
+grep -qx 0 "$dir/tracing_on"
 ufs_trace_events=$dir/events
 for path in irq_gia/gia_irq_handler_entry irq_gia/gia_irq_handler_exit \
     irq_gia/gia_domain_map irq_gia/gia_irq_unmask irq/irq_handler_entry power/cpu_idle; do

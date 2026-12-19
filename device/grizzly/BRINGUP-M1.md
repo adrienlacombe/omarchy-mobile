@@ -17405,6 +17405,52 @@ CPU 0 interrupts continuing would narrow the search to UFS or
 its route, while still leaving assertion time unknown. Preserve
 the NV guard and 120-second fixture return. No new MMIO is needed.
 
+###### Offline D1 v80 UFS lane interrupt delivery
+
+Use the verified v79 bundle and a fresh private 128-bit tag. Repeat
+the v79 collector build. Replace only these five init_boot members,
+preserving their modes, owners and the rest of the signed image inputs.
+
+| Member | Source |
+| --- | --- |
+| init | stock-inventory-init with stock-composer-retain.sh inserted once before the handoff-only case, after module autoload is disabled |
+| grizzly-inventory/ufs-uic-trace | `irq-timing-v2` followed by one newline (14 bytes total) |
+| grizzly-inventory/stock-ufs-uic-trace.sh | stock-ufs-uic-trace.sh |
+| grizzly-inventory/ufs-power-trace.sh | stock-ufs-power-trace.sh |
+| grizzly-composer/trace-collector | Retagged v79 collector for the prior-console check |
+
+This is a storage-only trial. Leave the rescue unchanged. Require a
+fresh independently verified nine-partition backup before staging B.
+Keep both exec-trace and late-USB markers for the independent 120 s
+return. Do not start a Composer sender. After successful discovery,
+the existing NV guard must pass before the timing-only stop. Missing
+inventory stops after trace export. Neither path starts Android on B.
+
+The v2 trace arms before ufs.ko. It keeps the stock 500 ms UIC wait,
+IRQ routing and power policy. No extra MMIO reads. Use 2,048 KiB per
+CPU for the mono instance. If discovery is still pending after four
+one-second sleeps, stop recording in that instance and check readback.
+Keep all 20 inventory attempts and the existing dump and cleanup path.
+Earlier discovery closes the trace normally. A freeze failure invalidates
+the capture. A later event beyond the cutoff cannot be ruled out.
+
+Resolve the leaf from input 26 at 0x3c272040. For each 0x1560 write
+compare send, parent 410, mapped leaf action, handler entry, first IS,
+acknowledgement, active slot and waiter result on the same trace clock.
+On timeout also locate expiry, clear and the late parent exit. Check
+CPU 0 idle and other IRQ activity across the gap. Require complete
+parent pairing, no loss, no malformed records and 21 probes with zero
+misses. Require both lane results for a successful two-lane control.
+A single closed late path can document a failure. No software event
+here timestamps the controller's original assertion.
+
+Offline checks covered the signed ramdisk round trip, all 46 archive
+members, four unchanged companion images, the prior-console gate,
+the packed timing branch and synthetic IRQ delivery and loss cases.
+The packed BusyBox also exercised early discovery, freeze failure,
+missing inventory, an NV refusal and capture failure with a passing
+guard. Hardware timing and the return still need an attended trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
