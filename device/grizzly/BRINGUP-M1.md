@@ -16627,6 +16627,62 @@ records. A control burst of 257 unrelated markers also lost the
 tail. This tests the collector limits only. The 76,821 writes on
 the phone cannot all be attributed to the allocator.
 
+###### Offline D1 Composer v75 property initialization trace
+
+Build the static arm64 collector with `-DVND_MANAGER_GATE`.
+Replace only grizzly-composer/trace-collector and
+grizzly-inventory/stock-composer-trace.sh in the v74 inventory.
+Keep the same payload, service list, policy, nine-target guard,
+50 s registration gate, 12 s graphics window and 120 s return.
+
+Match each property sequence to the service PID in the retained
+init log. Compare allocator and Composer separately with SurfaceFlinger
+and the managers. The arm script checks the runtime APEX libc digest
+before installing seven probes on the mounted read-only image.
+They report only status or boolean results.
+
+| Marker | D1 libc offset | Interpretation |
+| --- | --- | --- |
+| prop_stat | 0x7950c | Property path stat result, zero or -1. Zero alone does not establish a directory. |
+| prop_access | 0x79534 | Metadata access check. Zero selects serialized contexts. Failure can select split contexts. |
+| prop_metadata | 0x786a0 | Reader loaded the property metadata when one. |
+| prop_nodes | 0x786ac | Context node initialization result. |
+| prop_serialized | 0x78744 | Serialized initialization result. On the reader path a zero after both earlier successes points to serial mapping failure. |
+| prop_contexts | 0x7947c | Result from InitContexts, one for success. |
+| prop_init | 0x8a454 | Common libc startup saw zero for success or -1 for failure. |
+
+A failed prop_init supports the immediate false path. Success alone
+cannot prove the caller read servicemanager.ready. The three v74
+probes inside the readiness retry loop are absent. When sm_installed
+is one, pair sm_wait_enter at 0x74d00 with sm_wait_done at 0x74da4.
+The retry jumps to 0x74d30, past entry. Installed zero bypasses
+the wait and still reaches sm_wait_done. Missing exit at cutoff
+cannot establish a permanent stall.
+
+Both trace instances use monotonic time and disable overwrite.
+Binder retains the registration gate, property setup, wait boundaries
+and HAL, NDK and client markers. BinderRetry receives the two pings,
+ctx_empty, ctx_lookup, sm_resolved, sm_recheck, sm_access,
+sm_process_done, sm_context, sm_rpc, sm_connected and sm_retry.
+Correlate by TID and embedded time since export prints startup first.
+Check both summaries. The respective limits are 256 and 64 records
+with 4096 input lines each. Retry overflow leaves the startup budget
+intact but makes missing retry events inconclusive. Require an intact
+profile and complete startup capture for startup conclusions.
+
+Offline checks compared all 46 archive members, the signed ramdisk,
+unchanged payload and four other images. Fixture BusyBox on mock
+tracefs emitted 56 uprobes and three kprobes, routed 12 events to
+the retry instance and rejected a different libc before arming.
+Arm64 replay covered failed property setup, malformed fields, gate
+refusals and a synthetic 76,821-event retry burst. Retry export
+stopped at 64 with complete=0. The independent startup replay
+retained hal_published with complete=1. NV transport and return
+tests passed. The v74 slot capture and vendor boot readback are
+offline controls only. Live installation and timing remain untested.
+Require separate approval, a fresh verified backup, live staging
+checks and an attended return with counters captured before selecting A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

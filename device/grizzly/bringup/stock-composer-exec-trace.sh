@@ -5,13 +5,15 @@
 # shellcheck disable=SC2016,SC2154
 
 stock_composer_trace_cleanup() {
-    if [ -d "$composer_binder_instance" ]; then
-        printf '0\n' > "$composer_binder_instance/tracing_on" || :
-        if [ -f "$composer_binder_instance/events/grizzly_binder/enable" ]; then
-            printf '0\n' > "$composer_binder_instance/events/grizzly_binder/enable" || :
+    for ring in "$composer_binder_instance" "$composer_retry_instance"; do
+        if [ -d "$ring" ]; then
+            printf '0\n' > "$ring/tracing_on" || :
+            if [ -f "$ring/events/grizzly_binder/enable" ]; then
+                printf '0\n' > "$ring/events/grizzly_binder/enable" || :
+            fi
+            "$bb" rmdir "$ring" || :
         fi
-        "$bb" rmdir "$composer_binder_instance" || :
-    fi
+    done
     if [ -d "$composer_egl_instance" ]; then
         printf '0\n' > "$composer_egl_instance/tracing_on" || :
         if [ -f "$composer_egl_instance/events/grizzly_fatal/fatal_log/enable" ]; then
@@ -49,8 +51,10 @@ stock_composer_trace_cleanup() {
                 color_status hal_init hal_plugin hal_loader hal_device \
                 hal_no_device hal_initialized hal_publish hal_published hal_join \
                 ndk_manager ndk_acquired ndk_add ndk_added \
-                sm_once sm_resolved sm_installed sm_wait \
-                sm_ready sm_timeout sm_recheck sm_access \
+                prop_stat prop_access prop_metadata prop_nodes \
+                prop_serialized prop_contexts prop_init \
+                sm_once sm_resolved sm_installed sm_wait_enter \
+                sm_wait_done sm_recheck sm_access \
                 sm_process sm_process_done sm_driver_access sm_atfork \
                 sm_atfork_done sm_lock sm_locked sm_context \
                 sm_rpc sm_connected sm_retry \
@@ -99,20 +103,26 @@ stock_composer_binder_arm() (
     color=/grizzly-composer-root/vendor/lib64/libdisplaycolor.so
     hal=/grizzly-composer-root/vendor/bin/hw/android.hardware.composer.drm-hwc3-service
     ndk=/grizzly-composer-root/system/lib64/libbinder_ndk.so
-    for lib in "$vendor" "$system" "$ndk" "$color" "$hal"; do
+    libc=/grizzly-composer-root/mnt/grizzly-composer/apex/com.android.runtime/lib64/bionic/libc.so
+    for lib in "$libc" "$vendor" "$system" "$ndk" "$color" "$hal"; do
         [ -f "$lib" ] && [ ! -L "$lib" ] || return 1
     done
+    [ "$("$bb" sha256sum < "$libc")" = '5993e246dbad76466df543bbecbeb25ebc106981c4f44229c6fe49e69bf22fcf  -' ] &&
     [ "$("$bb" sha256sum < "$vendor")" = '57c95e14f7d58943404af478b7f1d7d9d637958e919fee54293c3c60b4cb9aee  -' ] &&
     [ "$("$bb" sha256sum < "$ndk")" = '4a875a751dd5e382aab626c03932ce5d7e2a255dbde43607d32a120ca0741ef4  -' ] &&
     [ "$("$bb" sha256sum < "$system")" = '45ef8c2b9caa41e01a9af8ae2122acaf0b90dc62273358616b2b65297237c8a1  -' ] &&
     [ "$("$bb" sha256sum < "$color")" = '70e3b496005a80cf2cfa49dae646aedbe2cd99416a4f8c6562a3ad4d1ac9793d  -' ] || return 1
     [ "$("$bb" sha256sum < "$hal")" = 'b8b3b9eaf6bbb2e46661b74656fb2ac1a136491ff26e0acfae65819c90080441  -' ] || return 1
+    for ring in "$composer_binder_instance" "$composer_retry_instance"; do
+        "$bb" mkdir "$ring" &&
+        printf '0\n' > "$ring/tracing_on" &&
+        printf 'mono\n' > "$ring/trace_clock" &&
+        printf '0\n' > "$ring/options/overwrite" || return 1
+    done
     ring=$composer_binder_instance
-    "$bb" mkdir "$ring" &&
-    printf '0\n' > "$ring/tracing_on" &&
-    printf 'mono\n' > "$ring/trace_clock" &&
-    printf '0\n' > "$ring/options/overwrite" &&
-    printf '256\n' > "$ring/buffer_size_kb" || return 1
+    retry=$composer_retry_instance
+    printf '256\n' > "$ring/buffer_size_kb" &&
+    printf '64\n' > "$retry/buffer_size_kb" || return 1
     # transact + 4 skips PACIASP with w1 and w2 still intact.
     for side in vendor system; do
         case "$side" in
@@ -122,7 +132,7 @@ stock_composer_binder_arm() (
         printf 'p:grizzly_binder/%s_open %s:0x%s driver=+0(%%x0):string\n' "$side" "$lib" "$before" >> "$composer_tracefs/uprobe_events" &&
         printf 'p:grizzly_binder/%s_fd %s:0x%s fd=%%x0:s32\n' "$side" "$lib" "$after" >> "$composer_tracefs/uprobe_events" &&
         printf 'p:grizzly_binder/%s_ping %s:0x%s handle=%%x1:u32 code=%%x2:u32\n' "$side" "$lib" "$ping" >> "$composer_tracefs/uprobe_events" &&
-        printf '%s\n' 'handle == 0 && code == 1599098439' > "$ring/events/grizzly_binder/${side}_ping/filter" || return 1
+        printf '%s\n' 'handle == 0 && code == 1599098439' > "$retry/events/grizzly_binder/${side}_ping/filter" || return 1
     done
     printf 'p:grizzly_binder/color_call %s:0x4ac28\n' "$color" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/color_return %s:0x4ac2c\n' "$color" >> "$composer_tracefs/uprobe_events" &&
@@ -154,9 +164,17 @@ stock_composer_binder_arm() (
     printf 'p:grizzly_binder/sm_once %s:0x64080\n' "$system" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/sm_resolved %s:0x64084\n' "$system" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/sm_installed %s:0x74cd8 rc=%%x0:u8\n' "$system" >> "$composer_tracefs/uprobe_events" &&
-    printf 'p:grizzly_binder/sm_wait %s:0x74d58\n' "$system" >> "$composer_tracefs/uprobe_events" &&
-    printf 'p:grizzly_binder/sm_ready %s:0x74d5c rc=%%x0:u8\n' "$system" >> "$composer_tracefs/uprobe_events" &&
-    printf 'p:grizzly_binder/sm_timeout %s:0x74f94\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    # The retry jumps to 0x74d30. Neither marker fires on that edge.
+    printf 'p:grizzly_binder/sm_wait_enter %s:0x74d00\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/sm_wait_done %s:0x74da4\n' "$system" >> "$composer_tracefs/uprobe_events" &&
+    # Runtime APEX libc initialization results only. Never fetch property data.
+    printf 'p:grizzly_binder/prop_stat %s:0x7950c rc=%%x0:s32\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/prop_access %s:0x79534 rc=%%x0:s32\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/prop_metadata %s:0x786a0 rc=%%x0:u8\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/prop_nodes %s:0x786ac rc=%%x0:u8\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/prop_serialized %s:0x78744 rc=%%x0:u8\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/prop_contexts %s:0x7947c rc=%%x0:u8\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    printf 'p:grizzly_binder/prop_init %s:0x8a454 rc=%%x0:s32\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/sm_recheck %s:0x74de4 rc=%%x0:u8\n' "$system" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/sm_access %s:0x74b4c rc=%%x0:s32\n' "$system" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/sm_process %s:0x74b94\n' "$system" >> "$composer_tracefs/uprobe_events" &&
@@ -176,9 +194,16 @@ stock_composer_binder_arm() (
     printf '%s\n' 'p:grizzly_binder/ctx_empty binder_transaction+0x4fc4 ctx=+0(+64(%x21)):string handle=+0(%x24):u32 code=+16(%x24):u32' >> "$composer_tracefs/kprobe_events" &&
     printf '%s\n' 'p:grizzly_binder/ctx_lookup binder_transaction+0x2350 ctx=+0(+64(%x21)):string handle=+0(%x24):u32 code=+16(%x24):u32 result=%x19:u32' >> "$composer_tracefs/kprobe_events" || return 1
     for probe in ctx_empty ctx_lookup; do
-        printf '%s\n' 'handle == 0 && code == 1599098439' > "$ring/events/grizzly_binder/$probe/filter" || return 1
+        printf '%s\n' 'handle == 0 && code == 1599098439' > "$retry/events/grizzly_binder/$probe/filter" || return 1
     done
-    printf '1\n' > "$ring/events/grizzly_binder/enable" &&
+    # Route repeated lookups away from startup before either clock starts recording.
+    printf '1\n' > "$ring/events/grizzly_binder/enable" || return 1
+    for probe in vendor_ping system_ping ctx_empty ctx_lookup sm_resolved \
+            sm_recheck sm_access sm_process_done sm_context sm_rpc sm_connected sm_retry; do
+        printf '0\n' > "$ring/events/grizzly_binder/$probe/enable" &&
+        printf '1\n' > "$retry/events/grizzly_binder/$probe/enable" || return 1
+    done
+    printf '1\n' > "$retry/tracing_on" &&
     printf '1\n' > "$ring/tracing_on"
 )
 
@@ -187,6 +212,7 @@ stock_composer_trace_arm() {
     composer_instance=$composer_tracefs/instances/grizzly_composer
     composer_fatal_instance=$composer_tracefs/instances/grizzly_composer_fatal
     composer_binder_instance=$composer_tracefs/instances/grizzly_composer_binder
+    composer_retry_instance=$composer_tracefs/instances/grizzly_composer_retry
     composer_egl_instance=$composer_tracefs/instances/grizzly_composer_egl
     composer_fatal_lib=/grizzly-composer-root/system/lib64/liblog.so
     composer_egl_lib=/grizzly-composer-root/vendor/lib64/libIMGegl.so
@@ -218,7 +244,7 @@ stock_composer_trace_arm() {
         "$bb" mount -t tracefs -o nosuid,nodev,noexec tracefs "$composer_tracefs" || return 1
     if [ -e "$composer_instance" ] || [ -e "$composer_fatal_instance" ] ||
        [ -e "$composer_binder_instance" ] || [ -e "$composer_tracefs/events/grizzly_binder" ] ||
-       [ -e "$composer_egl_instance" ] ||
+       [ -e "$composer_retry_instance" ] || [ -e "$composer_egl_instance" ] ||
        [ -e "$composer_tracefs/events/grizzly_exec" ] ||
        [ -e "$composer_tracefs/events/grizzly_fatal" ] ||
        [ -e "$composer_tracefs/events/grizzly_egl" ]; then

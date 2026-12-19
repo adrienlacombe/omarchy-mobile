@@ -28,6 +28,7 @@
 #define COLLECTOR "/grizzly-composer/trace-collector"
 #define INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer"
 #define BINDER_INSTANCE INSTANCE "_binder"
+#define RETRY_INSTANCE INSTANCE "_retry"
 #define FATAL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_fatal"
 #define EGL_INSTANCE "/grizzly-composer/tracefs/instances/grizzly_composer_egl"
 #define SELINUX_ENFORCE "/grizzly-composer-root/sys/fs/selinux/enforce"
@@ -446,7 +447,7 @@ static void collect_egl_trace(FILE *source)
 
 /* Keep original monotonic times and TIDs for matching kernel failures.
  * No arbitrary paths, task names, pointers or transaction data in kmsg. */
-static bool binder_event(char *line, char *report, size_t size)
+static bool binder_event(char *line, char *report, size_t size, const char *label)
 {
     char *cpu = strstr(line, "[");
     if (!cpu)
@@ -508,9 +509,18 @@ static bool binder_event(char *line, char *report, size_t size)
             return false;
         }
     } else if (!strcmp(event, "sm_installed") ||
-               !strcmp(event, "sm_ready") ||
+               !strcmp(event, "prop_metadata") ||
+               !strcmp(event, "prop_nodes") ||
+               !strcmp(event, "prop_serialized") ||
+               !strcmp(event, "prop_contexts") ||
                !strcmp(event, "sm_recheck")) {
         if (strcmp(args, " rc=0") && strcmp(args, " rc=1"))
+            return false;
+        strcpy(detail, args);
+    } else if (!strcmp(event, "prop_stat") ||
+               !strcmp(event, "prop_access") ||
+               !strcmp(event, "prop_init")) {
+        if (strcmp(args, " rc=0") && strcmp(args, " rc=-1"))
             return false;
         strcpy(detail, args);
     } else if (!strcmp(event, "color_added") ||
@@ -542,8 +552,8 @@ static bool binder_event(char *line, char *report, size_t size)
                !strcmp(event, "ndk_add") ||
                !strcmp(event, "sm_once") ||
                !strcmp(event, "sm_resolved") ||
-               !strcmp(event, "sm_wait") ||
-               !strcmp(event, "sm_timeout") ||
+               !strcmp(event, "sm_wait_enter") ||
+               !strcmp(event, "sm_wait_done") ||
                !strcmp(event, "sm_process") ||
                !strcmp(event, "sm_process_done") ||
                !strcmp(event, "sm_atfork") ||
@@ -570,7 +580,7 @@ static bool binder_event(char *line, char *report, size_t size)
     } else {
         return false;
     }
-    snprintf(report, size, "Binder tid=%d mono=%u.%06u %s%s", tid, sec, usec, event, detail);
+    snprintf(report, size, "%s tid=%d mono=%u.%06u %s%s", label, tid, sec, usec, event, detail);
     return true;
 }
 
@@ -598,8 +608,14 @@ static bool binder_profile(FILE *source)
     return !ferror(source) && seen == 7;
 }
 
-static bool collect_binder_trace(FILE *source, bool profile_ok, bool gate)
+enum binder_capture { BINDER_GATE, BINDER_STARTUP, BINDER_RETRIES };
+
+static bool collect_binder_trace(FILE *source, bool profile_ok, enum binder_capture capture)
 {
+    const bool gate = capture == BINDER_GATE;
+    const bool retries = capture == BINDER_RETRIES;
+    const char *label = retries ? "BinderRetry" : "Binder";
+    const unsigned int limit = retries ? 64 : 256;
     char line[1024], report[160];
     unsigned int present = 0, written = 0, lines = 0, hits = 0, reported = 0;
     bool header = false, complete = profile_ok;
@@ -615,13 +631,12 @@ static bool collect_binder_trace(FILE *source, bool profile_ok, bool gate)
                 header = true;
             continue;
         }
-        if (!binder_event(line, report, sizeof(report))) {
+        if (!binder_event(line, report, sizeof(report), label)) {
             complete = false;
             continue;
         }
         hits++;
-        /* v61 saw 75 retries, now with both user and kernel events. */
-        if (reported < 256) {
+        if (reported < limit) {
             if (!gate)
                 trace_log(report);
             if (strstr(report, " ctx_register ctx=binder rc=0"))
@@ -642,8 +657,8 @@ static bool collect_binder_trace(FILE *source, bool profile_ok, bool gate)
     if (gate)
         return complete && system_registrations == 1 && registrations == 1;
     snprintf(report, sizeof(report),
-             "Binder hits=%u written=%u reported=%u complete=%d",
-             hits, written, reported, complete);
+             "%s hits=%u written=%u reported=%u complete=%d",
+             label, hits, written, reported, complete);
     trace_log(report);
     return complete;
 }
@@ -675,7 +690,7 @@ static bool release_graphics(void)
     FILE *source = fopen(BINDER_INSTANCE "/trace", "r");
     if (!source)
         return false;
-    ok = collect_binder_trace(source, ok, true);
+    ok = collect_binder_trace(source, ok, BINDER_GATE);
     fclose(source);
     if (!ok)
         return false;
@@ -1675,23 +1690,28 @@ static bool export_trace(bool *intact)
         return false;
     }
     close(fd);
-    fd = open(BINDER_INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
-    if (fd < 0 || write(fd, "0\n", 2) != 2) {
-        trace_log("Binder trace stop failed");
-    } else {
-        FILE *source = fopen(BINDER_INSTANCE "/trace", "r");
-        if (source) {
-            FILE *profile = fopen("/grizzly-composer/tracefs/kprobe_profile", "r");
-            bool ok = profile && binder_profile(profile);
-            if (profile) fclose(profile);
-            trace_log(ok ? "Binder profile intact" : "Binder profile incomplete");
-            collect_binder_trace(source, ok, false);
-            fclose(source);
-        } else {
-            trace_log("Binder trace unavailable");
-        }
+    /* Freeze both rings before exporting either one. Startup has priority. */
+    const char *controls[] = { BINDER_INSTANCE "/tracing_on", RETRY_INSTANCE "/tracing_on" };
+    const char *traces[] = { BINDER_INSTANCE "/trace", RETRY_INSTANCE "/trace" };
+    bool stopped[2];
+    for (int i = 0; i < 2; i++) {
+        fd = open(controls[i], O_WRONLY | O_CLOEXEC);
+        stopped[i] = fd >= 0 && write(fd, "0\n", 2) == 2;
+        if (fd >= 0) close(fd);
     }
-    if (fd >= 0) close(fd);
+    FILE *profile = fopen("/grizzly-composer/tracefs/kprobe_profile", "r");
+    bool profile_ok = profile && binder_profile(profile);
+    if (profile) fclose(profile);
+    trace_log(profile_ok ? "Binder profile intact" : "Binder profile incomplete");
+    for (int i = 0; i < 2; i++) {
+        FILE *source = stopped[i] ? fopen(traces[i], "r") : NULL;
+        if (!source) {
+            trace_log(i ? "BinderRetry unavailable complete=0" : "Binder unavailable complete=0");
+            continue;
+        }
+        collect_binder_trace(source, profile_ok, i ? BINDER_RETRIES : BINDER_STARTUP);
+        fclose(source);
+    }
     fd = open(FATAL_INSTANCE "/tracing_on", O_WRONLY | O_CLOEXEC);
     if (fd < 0 || write(fd, "0\n", 2) != 2) {
         if (fd >= 0) close(fd);
@@ -2042,7 +2062,7 @@ int main(int argc, char **argv)
         FILE *source = fopen(argv[2], "r");
         if (!source)
             return EXIT_FAILURE;
-        bool ready = collect_binder_trace(source, true, true);
+        bool ready = collect_binder_trace(source, true, BINDER_GATE);
         fclose(source);
         puts(ready ? "ready" : "blocked");
         return EXIT_SUCCESS;
@@ -2060,13 +2080,16 @@ int main(int argc, char **argv)
         fclose(profile);
         return EXIT_SUCCESS;
     }
-    if (argc == 3 && (!strcmp(argv[1], "egl-replay") || !strcmp(argv[1], "binder-replay"))) {
+    if (argc == 3 && (!strcmp(argv[1], "egl-replay") || !strcmp(argv[1], "binder-replay") ||
+                      !strcmp(argv[1], "retry-replay"))) {
         FILE *source = fopen(argv[2], "r");
         if (!source)
             return EXIT_FAILURE;
         log_fd = STDOUT_FILENO;
         if (!strcmp(argv[1], "binder-replay"))
-            collect_binder_trace(source, true, false);
+            collect_binder_trace(source, true, BINDER_STARTUP);
+        else if (!strcmp(argv[1], "retry-replay"))
+            collect_binder_trace(source, true, BINDER_RETRIES);
         else
             collect_egl_trace(source);
         fclose(source);

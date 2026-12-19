@@ -159,8 +159,8 @@ def main():
         # graphics gate, so retain the thread ID and do not infer a caller.
         manager = [
             "ndk_manager: (0x23a74)", "sm_once: (0x64080)",
-            "sm_installed: (0x74cd8) rc=1", "sm_wait: (0x74d58)",
-            "sm_ready: (0x74d5c) rc=1", "sm_recheck: (0x74de4) rc=1",
+            "sm_installed: (0x74cd8) rc=1", "sm_wait_enter: (0x74d00)",
+            "sm_wait_done: (0x74da4)", "sm_recheck: (0x74de4) rc=1",
             "sm_access: (0x74b4c) rc=0", "sm_process: (0x74b94)",
             "sm_driver_access: (0x7a168) rc=0", "sm_atfork: (0x7a1a0)",
             "sm_atfork_done: (0x7a1a4) rc=0", "sm_lock: (0x7a1b0)",
@@ -169,14 +169,29 @@ def main():
             "ndk_acquired: (0x23a78)", "ndk_add: (0x23ab8)",
             "ndk_added: (0x23abc) rc=0",
         ]
-        waiting = ["sm_wait: (0x74d58)", "sm_ready: (0x74d5c) rc=0",
-                   "sm_timeout: (0x74f94)"] * 12
+        properties = [
+            "prop_stat: (0x7950c) rc=0", "prop_access: (0x79534) rc=0",
+            "prop_metadata: (0x786a0) rc=1", "prop_nodes: (0x786ac) rc=1",
+            "prop_serialized: (0x78744) rc=1", "prop_contexts: (0x7947c) rc=1",
+            "prop_init: (0x8a454) rc=0",
+        ]
+        unavailable = ["prop_stat: (0x7950c) rc=-1", "prop_contexts: (0x7947c) rc=0",
+                       "prop_init: (0x8a454) rc=-1"]
         rpc = ["sm_recheck: (0x74de4) rc=1", "sm_access: (0x74b4c) rc=-1",
                "sm_rpc: (0xa2f0c)", "sm_connected: (0xa2f10) rc=-2",
                "sm_retry: (0x7509c)"] * 12
-        assert gate([register, *manager, vendor]) == "ready"
-        assert "complete=0" in binder_replay(rpc, lost=1)
-        for sequence in (startup, failures, manager, waiting, rpc,
+        assert gate([*properties, register, *properties, vendor]) == "ready"
+        assert gate([register, vendor, *properties, startup[0]]) == "blocked"
+        assert "complete=0" in binder_replay(rpc, lost=1, mode="retry-replay")
+        assert "BinderRetry hits=60 written=60 reported=60 complete=1" in binder_replay(
+            rpc, mode="retry-replay")
+        # A saturated retry instance cannot consume the startup export budget.
+        burst = binder_replay(rpc * 1280 + rpc[:21], mode="retry-replay")
+        assert "written=76821 reported=64 complete=0" in burst
+        assert burst.count("BinderRetry tid=") == 64
+        result = binder_replay(properties + startup)
+        assert "hal_published rc=0" in result and "complete=1" in result
+        for sequence in (startup, failures, manager, properties, unavailable, rpc,
                          ["ndk_added: (0x23abc) rc=-13"]):
             result = binder_replay(sequence)
             assert f"reported={len(sequence)} complete=1" in result and "0x" not in result
@@ -186,7 +201,10 @@ def main():
         assert "complete=0" in binder_replay(startup, lost=1)
         for early in (startup[0], startup[1], startup[-1]):
             assert gate([register, vendor, early]) == "blocked"
-        for bad in ("sm_ready: (0x74d5c) rc=2", "sm_recheck: (0x74de4) rc=-1",
+        for bad in ("prop_init: (0x8a454) rc=1", "prop_stat: (0x7950c) rc=-2",
+                    "prop_metadata: (0x786a0) rc=2", "prop_access: (0x79534) rc=0 private",
+                    "sm_wait: (0x74d58)", "sm_ready: (0x74d5c) rc=0", "sm_timeout: (0x74f94)",
+                    "sm_wait_done: (0x74da4) rc=1", "sm_recheck: (0x74de4) rc=-1",
                     "sm_installed: (0x74cd8) rc=1 private", "sm_rpc: (0xa2f0c) rc=0",
                     "ndk_added: (0x23abc) rc=2147483648", "sm_access: (0x74b4c)",
                     "client_ok: (0xf5630) private", "color_status: (0x4ad3c)",
