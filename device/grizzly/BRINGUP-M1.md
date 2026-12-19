@@ -16728,6 +16728,64 @@ went from three to two and A stayed at three. No B re-entry was
 observed. Stock A matched baseline with SurfaceFlinger running
 and Composer present.
 
+###### Offline D1 v75 property directory access
+
+The leading explanation is a missing directory search bit. Check
+the live mode before changing policy. The v75 payload's system and
+vendor EROFS copies of init, libbase, restricted init.rc, platform
+and vendor file contexts and precompiled policy matched the files
+used for this check.
+
+* The running inventory script in the v75 archive starts with
+  umask 077. The NV guard also sets 077. The fixture mounts private
+  tmpfs on /dev with mode 0755, moves the RAM root onto / and
+  execs stock init with selinux_setup. No mask reset was found
+  in that handoff. D1 init dispatches the zero mask at 0x117134
+  via the ueventd basename branch at 0x76bc4. The other imported
+  mask call at 0xb28f0 sets 077.
+* D1 init requests mkdir("/dev/__properties__", 0711) at 0xee314.
+  On a fresh directory with the inherited mask this gives 0700.
+  It writes property_info as root with mode 0444 at 0xee7bc.
+  Libbase fchmod at 0x12790 applies the file mode explicitly.
+  Init calls restorecon on the file at 0xee7fc. File read bits
+  alone cannot provide search through the parent.
+* SetupMountNamespaces completed at 37.474638 s after PID 1's
+  serialized setup. The restricted RC binds APEX and linker
+  views and has no later mount over the property path. Init
+  identifies the successful reader at 37.567636 s as the newly
+  forked vendor_init subcontext. All seven named services use
+  non-root users. Allocator and Composer both run as system.
+  Reaching prop_access proves each saw a directory because
+  Bionic tests S_IFDIR at 0x79514 through 0x79520 before calling
+  access on property_info with R_OK at 0x79530. This rules out
+  a missing parent there. It cannot establish identical inodes
+  or child visibility across namespaces.
+* The expected labels are properties_device for the directory
+  and property_info for the metadata. The compiled policy grants
+  both graphics domains directory getattr and search, file read,
+  open and map on property_info and properties_serial, and read,
+  open and map on servicemanager_prop. The retained properties_serial
+  AVC shows init denied relabelfrom on an already properties_serial
+  file during recursive restorecon. It gives no client read errno
+  or live property_info label.
+
+An isolated Linux tmpfs replay created the directory under 077
+and explicitly set the file to 0444. Root could read it. UIDs
+1000, 1003 and 1036 could stat the directory but failed R_OK and
+open returned EACCES. Changing only the directory to 0711 let all
+three read it. This tests Unix permissions independently of D1
+SELinux. Neither the live directory mode nor the client's errno
+was captured on v75.
+
+For a follow-up, sample the existing successful stat buffer at
+0x7950c for directory mode, owner and inode identity in each
+process. Compare with init's view and check the two labels before
+graphics. If confirmed, test a directory-only mode correction to
+0711 after property setup and before service starts. Preserve
+the restrictive inventory mask, file labels, policy, services,
+NV guard and timer. Require both clients to pass prop_access,
+prop_init and the readiness wait before evaluating publication.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
