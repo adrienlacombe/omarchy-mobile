@@ -36,7 +36,7 @@ def exercise(binary):
         run(bad, 1)
     source = "b" * 32
     rows = [BOOT + source, "private unrelated data", EXEC + "Binder profile intact"]
-    for name in ("directory", "property_info", "properties_serial"):
+    for name in ("directory", "property_info", "properties_serial", "servicemanager_prop"):
         rows += [EXEC + f"properties pid1 {name} dev=2 ino=44 mode=0700 uid=0 gid=0",
                  EXEC + f"properties pid1 context {name}=u:object_r:properties_device:s0"]
     for pid, service in enumerate(("pixel.graphics.allocator-aidl", "vendor.hwcomposer-3"), 100):
@@ -48,6 +48,14 @@ def exercise(binary):
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
     first = console(rows)
+    for row in rows:
+        if "servicemanager_prop" in row:
+            run(console([item for item in rows if item != row]), 1)
+            run(console(rows + [row]), 1)
+    ready = [row.replace("0700", "0711" if " directory " in row or " prop_dir " in row else "0444")
+             .replace("prop_access rc=-1", "prop_access rc=0").replace("prop_init rc=-1", "prop_init rc=0")
+             for row in rows]
+    assert b"servicemanager_prop dev=2 ino=44 mode=0444" in run(console(ready), 2)
     result = run(first, 2)
     assert b"private" not in result and result.count(b"prop_dir ") == 2
     lines = [line.removeprefix("<6>") for line in result.decode().splitlines()]

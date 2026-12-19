@@ -26,7 +26,7 @@
 #define ID "[0-9a-f]{32}"
 #define NUM "[0-9]{1,20}"
 #define META "dev=" NUM " ino=" NUM " mode=0?[0-7]{4} uid=" NUM " gid=" NUM
-#define NAME "(directory|property_info|properties_serial)"
+#define NAME "(directory|property_info|properties_serial|servicemanager_prop)"
 #define SERVICE "(pixel[.]graphics[.]allocator-aidl|vendor[.]hwcomposer-3)"
 #define START "init: ... started service '"
 #define COUNT(x) (sizeof(x) / sizeof((x)[0]))
@@ -97,7 +97,8 @@ static void record(char *line, bool relay)
                 bit = 1u << j;
     } else if (i == PATH_ROW) {
         mask = strstr(line, " context ") ? &saved.labels : &saved.paths;
-        bit = strstr(line, " directory") ? 1 : strstr(line, " property_info") ? 2 : 4;
+        bit = strstr(line, " directory") ? 1 : strstr(line, " property_info") ? 2 :
+              strstr(line, " properties_serial") ? 4 : 8;
     } else if (i == PROFILE_ROW) {
         if (saved.profile)
             saved.invalid = true;
@@ -202,7 +203,7 @@ static int recover(char *data, const char *current)
     if (!previous)
         return step == COUNT(rescue) && !evidence ? 0 : 1;
     if (step > 2 || saved.invalid || framed != ended || !saved.profile ||
-        saved.counts != 3 || saved.labels != 7 || saved.paths != 7 ||
+        saved.counts != 3 || saved.labels != 15 || saved.paths != 15 ||
         saved.clients[0] != 31 || saved.clients[1] != 31)
         return 1;
     saved.crc = UINT32_MAX;

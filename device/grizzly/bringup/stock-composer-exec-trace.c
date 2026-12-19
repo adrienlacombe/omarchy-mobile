@@ -704,8 +704,13 @@ static void report_property_paths(void)
         PID1_ROOT "/dev/__properties__",
         PID1_ROOT "/dev/__properties__/property_info",
         PID1_ROOT "/dev/__properties__/properties_serial",
+        PID1_ROOT "/dev/__properties__/u:object_r:servicemanager_prop:s0",
     };
-    static const char *const names[] = { "directory", "property_info", "properties_serial" };
+    static const char *const names[] = {
+        "directory", "property_info", "properties_serial", "servicemanager_prop",
+    };
+    _Static_assert(sizeof(paths) / sizeof(*paths) == sizeof(names) / sizeof(*names),
+                   "property snapshot names");
     for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); i++) {
         struct stat st;
         char report[192];

@@ -507,6 +507,29 @@ static int bind_dri_nodes(void)
 	return 0;
 }
 
+#ifdef COMPOSER_PROPERTY_MASK
+/* Only PID 1 after the RAM root switch. No fixture files are created here. */
+static void exec_android(int log, char *const argv[], char *const env[])
+{
+	mode_t previous = umask(0022);
+	int saved;
+
+	if (previous != 0077) {
+		umask(previous);
+		(void)dprintf(log, "<3>grizzly-composer: unexpected handoff umask=%04o\n",
+			      (unsigned int)previous);
+		errno = EPERM;
+		return;
+	}
+	(void)dprintf(log, "<6>grizzly-composer: Android handoff umask=%04o->0022\n",
+		      (unsigned int)previous);
+	execve(argv[0], argv, env);
+	saved = errno;
+	umask(previous);
+	errno = saved;
+}
+#endif
+
 static int boot_android(void)
 {
 	int log;
@@ -534,7 +557,11 @@ static int boot_android(void)
 	    fcntl(STDERR_FILENO, F_SETFD, 0) == 0 &&
 	    chdir(ROOT) == 0 && mount(".", "/", NULL, MS_MOVE, NULL) == 0 &&
 	    chroot(".") == 0 && chdir("/") == 0)
+#ifdef COMPOSER_PROPERTY_MASK
+		exec_android(log, argv, env);
+#else
 		execve(argv[0], argv, env);
+#endif
 	if (log >= 0)
 		(void)dprintf(log, "<3>grizzly-composer: restricted init exec failed errno=%d\n", errno);
 	/* PID 1 must not exit if the final exec unexpectedly fails. */

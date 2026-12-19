@@ -17132,6 +17132,57 @@ initialization, both readiness exits and HAL publication separately.
 Require enforcing SELinux, the unchanged NV checks, verified return
 and healthy stock A. No image or device state changed in this study.
 
+###### Offline D1 Composer v78 Android handoff
+
+The opt-in COMPOSER_PROPERTY_MASK runtime changes the mask only in
+PID 1 after the final guard and deadline checks, root move and chroot.
+It requires 0077, records the transition to 0022 on the open log and
+execs stock init. An unexpected mask or failed exec restores the
+original mask and takes the existing PID 1 failure path. The message
+records an attempt. Require independent proof of service startup.
+The mask affects later Android creations until changed by the creator.
+Check unrelated sockets and service startup as well as properties.
+
+**Rebuild.** Keep the v77 archive including its prior-console gate.
+The v77 runtime reproduces byte for byte with the source at 118ae9b
+and the flags below without COMPOSER_PROPERTY_MASK. Apply only the
+runtime diff from the v78 handoff commit to that source to preserve
+the exact timer implementation preceding the v68 shutdown diagnostics.
+From the repository root with v78 set to that commit and out private:
+
+```sh
+src=device/grizzly/bringup/stock-composer-runtime.c
+git show "118ae9b:$src" > "$out/runtime.c"
+git diff "$v78^" "$v78" -- "$src" | patch "$out/runtime.c"
+zig cc -target aarch64-linux-musl -static -O2 -s -Wall -Wextra -Werror \
+  -DCOMPOSER_PROPERTY_MASK "$out/runtime.c" -o "$out/runtime"
+```
+
+Replace grizzly-composer/runtime and rebuild the collector as in v77
+with a fresh tag and the v78 sources. The fourth PID 1 snapshot path
+is /dev/__properties__/u:object_r:servicemanager_prop:s0, the D1
+area for servicemanager.ready. Record metadata and SELinux context
+or errors only. The bounded relay requires exactly one metadata and
+one context record per path. Treat error records as diagnostic evidence
+only. A repeated B must still suppress Composer.
+
+**Offline checks.** The arm64 exec harness rejected 0027, restored
+0077 on ENOENT and observed 0711, 0444 and 0644 after exec for creation
+requests of 0711, 0444 and 0666. Snapshot tests used simulated xattrs.
+A private v77 console extended with synthetic fourth-path records
+relayed successfully. Missing or duplicate fourth-path rows failed
+closed. Trace replay, recovery, NV transport and return checks passed.
+Only runtime and collector changed across 46 archive members. The
+SELinux policy, service payload, NV guard, 120 s return and four other
+images remain unchanged. The signed init_boot image passed AVB checks.
+
+**Pending hardware evidence.** Require fresh approval, a verified
+nine-partition backup, readback and attended return to healthy stock A.
+Check enforcing SELinux, root ownership, directory 0711 and all three
+files 0444 with their expected labels. Compare allocator and Composer
+directory identities and check access, libc initialization, readiness
+wait completion and HAL publication separately. No device test yet.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
