@@ -16515,9 +16515,48 @@ cleanup on mock tracefs. A mismatched NDK library stopped setup.
 Arm64 replay covered both retry loops, publication results, malformed
 fields, gate behavior and loss. NV transport and return tests passed.
 Saved v73 slot variables and vendor boot readback are offline
-controls only. Live probe installation remains untested. Require
-fresh approval, a new verified backup and live staging checks.
-Keep the return attended and capture counters before selecting A.
+controls only.
+
+###### Attended D1 Composer v74 system Binder trace
+
+On 2026-12-19 the fresh rescue verified nine read-only, unmounted
+targets on the phone and independently on the Mac. Both stages
+passed the 64 MiB vendor boot readback. The fixture verified
+131,027,802 payload bytes. The last NV guard check at 38.226767 s
+covered five parents and nine targets.
+
+The direct console shows init starting logd and servicemanager.
+The system context registered at 38.664645 s. Init observed
+servicemanager.ready=true at 38.670053 s and started vndservicemanager.
+The vendor context registered at 38.713246 s. Both returned zero.
+The gate acknowledged readiness at 50.007871 s before init started
+pixel.graphics.allocator-aidl, vendor.hwcomposer-3, surfaceflinger
+and bootanim. No storageproxyd start appears in the retained console.
+The separate init exec capture reported loss or a parse failure.
+
+The console and new DropBox entry agree on all 256 exported Binder
+rows. Eleven belong to the two managers. The remaining 245 match
+the allocator PID. After sm_once and sm_installed=1, 81 consecutive
+sm_wait, sm_ready=0 and sm_timeout triples span 50.084505 to
+50.087705 s. Entry to return took 2 to 12 microseconds with a
+median of 3 microseconds. The sm_timeout marker identifies the
+false branch. The requested 1000 ms interval did not elapse.
+
+The profile was intact but the collector reported hits=4084,
+written=76821, reported=256 and complete=0. The parser and export
+limits both applied. The remaining writes cannot be attributed from
+this prefix. No Composer thread rows survived export. Its readiness,
+access, RPC fallback, publication and client creation remain unknown.
+The manager's successful access and open do not answer for Composer.
+Investigate the D1 WaitForProperty early returns and bound repeated
+events at collection before another trial.
+
+The timer requested restart at 120.004842 s. Linux logged restart at
+120.021712 s and GCDD saved context. Fastboot appeared on USB
+162.151 s after the host request. Before selecting A the B counter
+went from three to two and A stayed at three. No B re-entry was
+observed. Stock A matched baseline with SurfaceFlinger running and
+Composer present.
 
 ###### Attended stock D1 BE trace
 
