@@ -17339,6 +17339,72 @@ boot with the preflight fingerprint, vbmeta digest, verified boot
 state, enforcing verity and enforcing SELinux. All v79 display checks
 remain pending a separately approved trial and fresh verified backup.
 
+###### Offline comparison of both v79 UFS stops
+
+Both boots failed on the first DME_SET of 0x1560 to 2, before
+the block inventory could finish. The second boot ran only the
+backup rescue. Its full vendor_boot_b readback matched the rescue
+that backed up the phone immediately before the first v79 boot.
+It also matched the v73 rescue that reached the nine-target guard.
+The two failing bundles share byte-identical boot.img and
+vendor_kernel_boot.img. The failure can occur without Composer
+or the v79 probes. A missing USB reader alone cannot identify it.
+
+The retained direct consoles for v70, v71, v72, the v73 retry
+and v74 through v77 each contain two successful lane writes and
+a completed five-parent, nine-target guard. All eight and the v79
+fixture have complete UIC exports with zero lost, omitted or
+malformed rows and zero misses across seven probes. These are
+selected storage controls. Other commands or later stages can fail.
+
+| From uic_sent (µs) | To uic_irq | To uic_read_result |
+| --- | ---: | ---: |
+| First lane, eight controls | 17–7,351 | 34–7,368 (0) |
+| Second lane, same controls | 7–9,007 | 18–9,031 (0) |
+| First lane, v79 fixture | 793,749 | 505,658 (-110) |
+| Backup rescue retry | No probe | No probe |
+
+Every first-lane control saw IS 0x400, IE 0x470, command 2 and
+a zero ARG2/ARG3 reply. The detailed v64 control reached parent
+INTID 410 at +130 µs, IRQ 365 at +133, UFS entry at +135 and
+uic_irq at +142. On v79 the status probe came 288,091 µs after
+the failed result with command 0 and no reply. D1 clears the
+active slot at Image offset 0xeb39f4. The handler acknowledges
+status at 0xebb61c before checking that slot. A late interrupt
+can therefore clear the bit without completing the original wait.
+
+On the separate printk clock, the first pending/enabled dump
+preceded the CPU 0 unhandled warning by 287.736 ms on v79 and
+340.099 ms in rescue. Both dumps followed timeout. Neither
+timestamps assertion, parent entry or the first handler read.
+The intervals from the ufs.ko load message to the warnings
+(1.006 and 1.101 s) also cannot establish a link to PID 1's
+one-second inventory sleep. Neither image logs that wakeup.
+Extending inventory polling cannot recover an aborted async scan.
+
+D1's built-in `ufshcd_core.uic_cmd_timeout` parameter has mode
+0644 and defaults to 500 ms (Image descriptor 0x1aa7ae8, data
+0x27a0bc4). The setter at 0xebcea0 accepts 500–5,000 ms. The
+same word feeds ready polling (0x254468), command completion
+(0xeb39c4) and power transitions (0xdca9c). A longer wait could
+cover the observed 794–929 ms status probes but also changes
+shutdown waits. Runtime writability is unverified. Keep sysfs
+read-only during discovery and leave the timeout unchanged.
+
+For the next diagnostic, port the existing irq-timing-v2 startup
+capture to the Composer bundle. Keep the rescue minimal. Retain
+the input 26 mapping, parent and leaf entries, CPU 0 activity,
+first IS, expiry, slot clear and late handler exit. Bound capture
+through the late parent exit so the 20 inventory sleeps cannot
+overwrite the early window. Reject loss or incomplete pairing.
+The host exporter passed synthetic loss tests and a 25-row replay
+using v79 send, result and status times with simulated routing.
+That validates parsing only. An early parent with a late first
+read would localize a software delay. A late parent with other
+CPU 0 interrupts continuing would narrow the search to UFS or
+its route, while still leaving assertion time unknown. Preserve
+the NV guard and 120-second fixture return. No new MMIO is needed.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
