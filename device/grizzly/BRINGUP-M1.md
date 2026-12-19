@@ -17451,6 +17451,40 @@ The packed BusyBox also exercised early discovery, freeze failure,
 missing inventory, an NV refusal and capture failure with a passing
 guard. Hardware timing and the return still need an attended trial.
 
+###### Attended v80 UFS delivery result
+
+The fresh rescue verified all nine unmounted read-only NV targets
+against independent host hashes. Both 64 MiB vendor_boot_b readbacks
+matched. The capture-only boot confirmed the prior rescue and armed
+the 120 s return. No Composer payload was sent. Direct ramoops and
+the single new SYSTEM_LAST_KMSG entry matched the private trial tag
+and UIC rows. All 10,289 entries parsed, 104 were selected, both
+parent pairs closed and all 21 probes reported zero misses. The NV
+guard passed for five parents and nine targets at 6.463 s.
+
+CPU 6 sent both DME_SET writes of 2 to 0x1560. CPU 0 handled input
+26 through INTID 410 (IRQ 69) and leaf IRQ 365. The mono deltas
+below are microseconds from each uic_sent probe.
+
+| Write | Parent | Leaf | Handler | First IS | Reply | Handler exit | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | 3 | 7 | 8 | 12 | 28 | 34 | 40 |
+| Second | 4 | 7 | 8 | 13 | 30 | 35 | 43 |
+
+Both first reads showed 0x400. Each active command received zero
+ARG2 and ARG3 before slot clear and returned zero. Each window had
+two CPU 0 idle transitions and no other action entries. This adds
+a successful control. The v79 lane delay did not recur.
+
+The return request at 120.005867 s preceded a 0xd085=1 timeout
+at 120.544771 s and an unhandled 0x400 on CPU 0 at 120.545679 s.
+The startup trace had closed, so those log times cannot localize
+the shutdown delay. Fastboot reported Volume Down and two B tries
+remaining from three. The USB observer marked continuity inconclusive
+because this mode has no Composer gadget. Stock D1 A booted with
+the original fingerprint and vbmeta digest, verity and SELinux
+enforcing. Keep the 500 ms wait unchanged.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
