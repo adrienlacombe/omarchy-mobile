@@ -1692,6 +1692,11 @@ fail:
     return false;
 }
 
+#ifdef FRAME_CAPTURE
+void collect_frame(int irq, void (*emit)(const char *));
+static int frame_irq;
+#endif
+
 static bool export_trace(bool *intact)
 {
     char domain[64] = { 0 }, enforce;
@@ -1757,6 +1762,9 @@ static bool export_trace(bool *intact)
         stopped[i] = fd >= 0 && write(fd, "0\n", 2) == 2;
         if (fd >= 0) close(fd);
     }
+#ifdef FRAME_CAPTURE
+    collect_frame(frame_irq, trace_log);
+#endif
     FILE *profile = fopen("/grizzly-composer/tracefs/kprobe_profile", "r");
     bool profile_ok = profile && binder_profile(profile);
     if (profile) fclose(profile);
@@ -2197,7 +2205,18 @@ int main(int argc, char **argv)
         return intact ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 #endif
+#ifdef FRAME_CAPTURE
+    if (argc < 3)
+        return EXIT_FAILURE;
+    char *tail;
+    long irq = strtol(argv[--argc], &tail, 10);
+    if (*tail || irq <= 0 || irq > INT_MAX)
+        return EXIT_FAILURE;
+#endif
     if (argc == 3 && !strcmp(argv[1], "export")) {
+#ifdef FRAME_CAPTURE
+        frame_irq = (int)irq;
+#endif
         char *end;
         errno = 0;
         long fd = strtol(argv[2], &end, 10);
@@ -2244,7 +2263,11 @@ int main(int argc, char **argv)
     }
     char fd_string[32];
     snprintf(fd_string, sizeof(fd_string), "%d", log_fd);
-    char *const export_argv[] = { COLLECTOR, "export", fd_string, NULL };
+    char *const export_argv[] = { COLLECTOR, "export", fd_string,
+#ifdef FRAME_CAPTURE
+                                  argv[argc],
+#endif
+                                  NULL };
     execv(COLLECTOR, export_argv);
     trace_log("collector transition exec failed");
     return EXIT_FAILURE;

@@ -17220,6 +17220,72 @@ boot with the preflight fingerprint, vbmeta digest, verified boot state,
 enforcing verity and enforcing SELinux. Keep the attended return and
 fresh backup requirements for any further trial.
 
+###### Offline D1 Composer v79 frame retention
+
+Start with the verified v78 archive. From the bringup directory, with
+a private output directory and a fresh tag for each build:
+
+```sh
+tag=$(openssl rand -hex 16)
+cat stock-composer-frame.sh stock-composer-exec-trace.sh > "$out/stock-composer-trace.sh"
+zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra -Werror \
+  "-DRETAIN_TRIAL=\"$tag\"" -DFRAME_CAPTURE -DVND_MANAGER_GATE \
+  stock-composer-retain.c stock-composer-frame.c stock-composer-exec-trace.c \
+  -o "$out/trace-collector"
+```
+
+Replace grizzly-inventory/stock-composer-trace.sh and
+grizzly-composer/trace-collector only. Keep the v78 runtime, initial
+ramdisk script, prior-console gate, NV guard, 120 s return, payload,
+service definitions and enforcing policy. No new MMIO or DRM client.
+The script requires the exact D1 HAL already checked by Binder arm.
+After module loading it locates output 0 by the stock BE action and
+GIA input 4 at f46e020. Never assume a fixed Linux IRQ number.
+
+**Capture.** A separate non-overwriting 4096 KiB per CPU mono ring
+records TGIDs from before Android starts until the existing graphics
+window closes. Check the five ordered frame rows in the direct log or
+the CRC-verified relay. Match the HAL main PID at hal_init with
+vendor.hwcomposer-3 from init. Independently require successful
+publication and complete Binder and BinderRetry records.
+
+* client tracks the first client_create worker. Path 1 means the
+  same thread reached client_ok, 2 and 3 mark error branches A and B,
+  and 0 means no paired outcome. This tests status construction only.
+* mode tracks the first successful ordinary mode submission observed
+  at D1 HAL offsets 0xa4af8, 0xa529c and 0xa52a0 on one thread.
+  Require a nonzero MODE_ID, ALLOW_MODESET, no TEST_ONLY and a zero
+  return. The cleanup site is excluded. Zero timestamps mean absent.
+* fence requires exactly one non-null kernel mode blob and one vs-drm
+  CRTC output-0 out-fence initialized inside that submission. Match
+  timeline, context and seqno. A later commit cannot replace the first.
+* irq reports the matching signal inside a handled output-0 IRQ on
+  the same CPU and interrupted thread as the existing pending sample
+  at dc_hw_get_be_interrupt+0x98. Require bit 0 before the signal.
+  A blocking call can return after the signal.
+* end reports event counts and the earliest observed bit-0 sample
+  inside the selected IRQ independently of the commit. Require joined=1
+  for frame-start evidence tied to that mode. This cannot prove visible
+  pixels or delivery of the client to SurfaceFlinger. Check timestamp
+  order before relating the mode to client creation. A missing match
+  within the 12 s graphics window is inconclusive.
+
+A missing HAL identity, malformed trace, counter loss or unavailable
+capture produces frame unavailable. The relay accepts that diagnostic
+or exactly five ordered rows with the expected PID. Preserve the v77
+identity, CRC and size checks. Never interpret a relay as new activity.
+
+**Offline evidence.** Native and arm64 replays exercised both signal
+orderings, test-only and failed calls, duplicate fences, mismatches,
+missing pending or exit, dropped events and damaged relays. Extending
+the 37 recovered v78 rows with five synthetic frame rows used 6687
+of 7680 budgeted bytes and preserved all 42 rows through another
+relay. The packed BusyBox emitted the probe definitions on mock tracefs.
+Archive comparison, signed ramdisk readback, AVB, image checksums,
+NV transport and return tests passed. Live probe availability and
+scanout remain unverified. Require fresh approval, a new verified
+nine-partition backup and attended recovery before testing.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

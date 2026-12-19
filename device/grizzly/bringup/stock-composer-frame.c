@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: MIT
+/* Stock D1 only. One independent, non-overwriting mono ring includes
+ * HAL worker threads, mode commits and output-0 interrupt boundaries. */
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <unistd.h>
+#include "stock-composer-record.h"
+
+#define FS "/grizzly-composer/tracefs"
+#define RING FS "/instances/grizzly_frame"
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+
+struct attempt {
+    int tid, blobs, fences;
+    unsigned flags;
+    double mode, submit, created, returned, enter, pending, signal, exit;
+    struct fence fence;
+    int cpu;
+    unsigned bits;
+};
+
+struct window {
+    int pid, client, result, irq, events, calls, pending_reads;
+    double start, finish, first_pending;
+    unsigned first_bits;
+    struct attempt threads[MAX_THREADS], first;
+    struct {
+        int tid;
+        unsigned bits;
+        double enter, pending;
+    } cpu[MAX_CPUS];
+};
+
+static bool same(const struct fence *a, const struct fence *b)
+{
+    return a->context == b->context && a->sequence == b->sequence &&
+           !strcmp(a->timeline, b->timeline);
+}
+
+static bool interrupt(struct window *w, struct record *r)
+{
+    typeof(w->cpu[0]) *cpu = &w->cpu[r->cpu];
+    int irq;
+    char field[80];
+    if (!strcmp(r->event, "irq_handler_entry")) {
+        if (cpu->enter || sscanf(r->data, "irq=%d name=%79s", &irq, field) != 2 ||
+            irq != w->irq || strcmp(field, DISPLAY_IRQ_NAME))
+            return false;
+        cpu->enter = r->time;
+        cpu->tid = r->tid;
+        w->calls++;
+    } else if (!strcmp(r->event, "grc_pending")) {
+        const char *value = strstr(r->data, " value=");
+        w->pending_reads++;
+        if (cpu->enter) {
+            if (r->tid != cpu->tid || cpu->pending || !value ||
+                sscanf(value, " value=%x", &cpu->bits) != 1)
+                return false;
+            cpu->pending = r->time;
+            if (!w->first_pending && (cpu->bits & FRAME_START)) {
+                w->first_pending = r->time;
+                w->first_bits = cpu->bits;
+            }
+        }
+    } else if (!strcmp(r->event, "dma_fence_signaled")) {
+        struct fence f;
+        if (!parse_fence(r->data, &f))
+            return true;
+        /* A blocking commit can signal before its userspace return. */
+        for (size_t i = 0; i <= COUNT(w->threads); i++) {
+            struct attempt *a = i ? &w->threads[i-1] : &w->first;
+            if (a->fences != 1 || !same(&a->fence, &f))
+                continue;
+            if (a->signal)
+                return false;
+            if (cpu->tid == r->tid && cpu->pending && (cpu->bits & FRAME_START) &&
+                a->created <= cpu->enter) {
+                a->enter = cpu->enter;
+                a->cpu = r->cpu;
+                a->bits = cpu->bits;
+                a->pending = cpu->pending;
+                a->signal = r->time;
+            }
+        }
+    } else {
+        if (sscanf(r->data, "irq=%d ret=%79s", &irq, field) != 2 || irq != w->irq)
+            return false;
+        if (!cpu->enter)
+            return true; /* Already in flight when tracing started. */
+        if (cpu->tid != r->tid)
+            return false;
+        for (size_t i = 0; i <= COUNT(w->threads); i++) {
+            struct attempt *a = i ? &w->threads[i-1] : &w->first;
+            if (a->signal && !a->exit && a->cpu == r->cpu && a->enter == cpu->enter &&
+                !strcmp(field, "handled"))
+                a->exit = r->time;
+        }
+        memset(cpu, 0, sizeof(*cpu));
+    }
+    return true;
+}
+
+static bool consume(struct window *w, struct record *r)
+{
+    const char *e = r->event, *field;
+    if (!strcmp(e, "irq_handler_entry") || !strcmp(e, "irq_handler_exit") ||
+        !strcmp(e, "grc_pending") || !strcmp(e, "dma_fence_signaled"))
+        return interrupt(w, r);
+    if (!strcmp(e, "hal_init")) {
+        if (w->pid || r->tid <= 0 || r->tid != r->tgid)
+            return false;
+        w->pid = r->tgid;
+        return true;
+    }
+    if (!strcmp(e, "dma_fence_init") || !strcmp(e, "grc_mode")) {
+        if (!w->pid || r->tgid != w->pid)
+            return true;
+    }
+    if (!w->pid || r->tgid != w->pid || r->tid <= 0)
+        return false;
+    if (!strcmp(e, "client_create")) {
+        if (!w->client) {
+            w->client = r->tid;
+            w->start = r->time;
+        } else if (!w->finish && w->client == r->tid) {
+            return false;
+        }
+        return true;
+    }
+    if (!strcmp(e, "client_ok") || !strcmp(e, "client_error_a") || !strcmp(e, "client_error_b")) {
+        if (w->client == r->tid && !w->finish) {
+            w->finish = r->time;
+            w->result = !strcmp(e, "client_ok") ? 1 : !strcmp(e, "client_error_a") ? 2 : 3;
+        }
+        return true;
+    }
+    struct attempt *a = NULL;
+    for (size_t i = 0; i < COUNT(w->threads); i++)
+        if (!w->threads[i].tid || w->threads[i].tid == r->tid) {
+            a = &w->threads[i];
+            a->tid = r->tid;
+            break;
+        }
+    if (!a)
+        return false;
+    if (!strcmp(e, "mode")) {
+        unsigned id;
+        field = strstr(r->data, " id=");
+        if (a->submit || !field || sscanf(field, " id=%u", &id) != 1)
+            return false;
+        a->mode = id ? r->time : 0;
+    } else if (!strcmp(e, "submit")) {
+        field = strstr(r->data, " flags=");
+        if (a->submit || !field || sscanf(field, " flags=%x", &a->flags) != 1)
+            return false;
+        a->submit = r->time;
+    } else if (!strcmp(e, "grc_mode")) {
+        if (a->submit)
+            a->blobs++; /* filtered to non-null in tracefs */
+    } else if (!strcmp(e, "dma_fence_init")) {
+        struct fence f;
+        if (a->submit && parse_fence(r->data, &f)) {
+            a->fence = f;
+            a->created = r->time;
+            a->fences++;
+        }
+    } else if (!strcmp(e, "returned")) {
+        int rc;
+        field = strstr(r->data, " rc=");
+        if (!a->submit || !field || sscanf(field, " rc=%d", &rc) != 1)
+            return false;
+        if (!rc && a->mode && !(a->flags & ATOMIC_TEST_ONLY) &&
+            (a->flags & ATOMIC_ALLOW_MODESET) && !w->first.submit) {
+            a->returned = r->time;
+            w->first = *a; /* Never substitute a later matching fence. */
+        }
+        *a = (struct attempt){ .tid = r->tid };
+    } else {
+        return false;
+    }
+    return true;
+}
+
+static bool intact(FILE *trace, FILE *profile, struct window *w)
+{
+    char line[1024], name[80];
+    unsigned have = 0, written = 0, headers = 0, seen = 0;
+    unsigned long hits, missed;
+    double last = 0;
+    for (unsigned n = 0; fgets(line, sizeof(line), trace); n++) {
+        struct record r;
+        if (n >= MAX_LINES || !strchr(line, '\n') || strstr(line, "LOST EVENTS"))
+            return false;
+        if (*line == '#') {
+            if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u", &have, &written) == 2)
+                headers++;
+            continue;
+        }
+        if (*line == '\n')
+            continue;
+        if (!parse_record(line, &r) || !isfinite(r.time) || r.time <= 0 ||
+            r.time < last || r.time >= 120 || !consume(w, &r))
+            return false;
+        last = r.time;
+        w->events++;
+    }
+    while (fgets(line, sizeof(line), profile)) {
+        if (!strchr(line, '\n') || sscanf(line, "%79s", name) != 1)
+            return false;
+        unsigned bit = !strcmp(name, "grc_pending") ? 1 : !strcmp(name, "grc_mode") ? 2 : 0;
+        if (bit) {
+            if ((seen & bit) || sscanf(line, "%*s %lu %lu", &hits, &missed) != 2 || missed ||
+                (bit == 1 && hits < (unsigned)w->pending_reads))
+                return false;
+            seen |= bit;
+        }
+    }
+    return !ferror(trace) && !ferror(profile) && seen == 3 && headers == 1 &&
+           have == written && have == (unsigned)w->events && w->pid;
+}
+
+static bool report(FILE *trace, FILE *profile, int irq, void (*emit)(const char *))
+{
+    struct window w = { .irq = irq };
+    char line[232];
+    if (!trace || !profile || irq <= 0 || !intact(trace, profile, &w))
+        return false;
+    struct attempt *a = &w.first;
+    bool joined = a->blobs == 1 && a->fences == 1 && a->exit;
+    snprintf(line, sizeof(line), "frame client pid=%d tid=%d start=%.6f end=%.6f path=%d",
+             w.pid, w.client, w.start, w.finish, w.result);
+    emit(line);
+    snprintf(line, sizeof(line), "frame mode tid=%d mode=%.6f submit=%.6f flags=%u returned=%.6f blobs=%d fences=%d",
+             a->tid, a->mode, a->submit, a->flags, a->returned, a->blobs, a->fences);
+    emit(line);
+    snprintf(line, sizeof(line), "frame fence timeline=%s context=%llu seqno=%llu init=%.6f",
+             a->fences == 1 ? a->fence.timeline : "none", a->fence.context, a->fence.sequence, a->created);
+    emit(line);
+    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f",
+             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit);
+    emit(line);
+    snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d",
+             w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined);
+    emit(line);
+    return true;
+}
+
+/* A full non-overwriting ring can discard new events without an overrun. */
+static bool stats_ok(FILE *stats)
+{
+    char line[160];
+    unsigned seen = 0;
+    while (fgets(line, sizeof(line), stats)) {
+        unsigned long count;
+        unsigned bit = sscanf(line, "overrun: %lu", &count) == 1 ? 1 :
+                       sscanf(line, "commit overrun: %lu", &count) == 1 ? 2 :
+                       sscanf(line, "dropped events: %lu", &count) == 1 ? 4 : 0;
+        if (bit && (count || (seen & bit)))
+            return false;
+        seen |= bit;
+    }
+    return seen == 7 && !ferror(stats);
+}
+
+#ifdef FRAME_REPLAY
+static void print_line(const char *s) { puts(s); }
+int main(void)
+{
+    FILE *profile = tmpfile();
+    char line[256];
+    if (!profile)
+        return 1;
+    while (fgets(line, sizeof(line), stdin) && strcmp(line, "--\n"))
+        fputs(line, profile);
+    rewind(profile);
+    if (!stats_ok(profile))
+        return 1;
+    rewind(profile);
+    return !report(stdin, profile, 439, print_line);
+}
+#else
+static bool buffers_ok(void)
+{
+    DIR *dir = opendir(RING "/per_cpu");
+    if (!dir)
+        return false;
+    bool ok = true;
+    unsigned seen = 0;
+    for (;;) {
+        errno = 0;
+        struct dirent *item = readdir(dir);
+        if (!item) {
+            ok = !errno;
+            break;
+        }
+        if (strncmp(item->d_name, "cpu", 3))
+            continue;
+        char path[64];
+        if (++seen > MAX_CPUS || strlen(item->d_name) > 8) {
+            ok = false;
+            break;
+        }
+        snprintf(path, sizeof(path), "%.8s/stats", item->d_name);
+        int fd = openat(dirfd(dir), path, O_RDONLY | O_CLOEXEC);
+        FILE *stats = fd >= 0 ? fdopen(fd, "r") : NULL;
+        ok = stats && stats_ok(stats);
+        if (stats) fclose(stats);
+        else if (fd >= 0) close(fd);
+        if (!ok)
+            break;
+    }
+    closedir(dir);
+    return ok && seen;
+}
+
+void collect_frame(int irq, void (*emit)(const char *))
+{
+    int fd = open(RING "/tracing_on", O_WRONLY | O_CLOEXEC);
+    bool stopped = fd >= 0 && write(fd, "0\n", 2) == 2;
+    if (fd >= 0) close(fd);
+    FILE *trace = stopped && buffers_ok() ? fopen(RING "/trace", "r") : NULL;
+    FILE *profile = fopen(FS "/kprobe_profile", "r");
+    if (!report(trace, profile, irq, emit))
+        emit("frame unavailable");
+    if (trace) fclose(trace);
+    if (profile) fclose(profile);
+}
+#endif

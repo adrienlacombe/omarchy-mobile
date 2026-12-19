@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
 # shellcheck shell=sh
 # Sourced by stock-inventory-init only for the guarded stock D1 Composer run.
-# Record init exec attempts and ELF interpreter opens, not display MMIO or IRQs.
+# A prepended frame helper opts the v79 archive into passive display tracing.
 # shellcheck disable=SC2016,SC2154
 
 stock_composer_trace_cleanup() {
+    if command -v stock_frame_cleanup >/dev/null; then
+        stock_frame_cleanup
+    fi
     for ring in "$composer_binder_instance" "$composer_retry_instance"; do
         if [ -d "$ring" ]; then
             printf '0\n' > "$ring/tracing_on" || :
@@ -387,7 +390,12 @@ stock_composer_trace_start() {
         composer_trace_arm_deadline=49
         composer_trace_export_deadline=50
     fi
+    set -- start
+    if command -v stock_frame_arm >/dev/null; then
+        stock_frame_arm || return 1
+        set -- start "$composer_display_irq"
+    fi
     stock_composer_check_time "$composer_trace_arm_deadline" &&
-        /grizzly-composer/trace-collector start || return 1
+        /grizzly-composer/trace-collector "$@" || return 1
     stock_inventory_log "Composer init exec trace collector armed for ${composer_trace_export_deadline}-second export"
 }

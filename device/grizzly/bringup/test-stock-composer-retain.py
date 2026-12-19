@@ -45,11 +45,22 @@ def exercise(binary):
                       "prop_access rc=-1", "prop_contexts rc=0", "prop_init rc=-1",
                       "sm_wait_enter"):
             rows.append(EXEC + f"Binder tid={pid} mono=50.100000 {event}")
+    frame = [EXEC + item for item in (
+        "frame client pid=101 tid=110 start=51.000001 end=51.000002 path=1",
+        "frame mode tid=115 mode=51.000003 submit=51.000004 flags=1024 returned=51.000007 blobs=1 fences=1",
+        "frame fence timeline=CRTC:32-Out_ctrl0 context=91 seqno=12 init=51.000006",
+        "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011",
+        "frame end events=12 calls=1 reads=1 first=51.000009 bits=1 joined=1")]
+    rows += frame
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
     first = console(rows)
+    assert b"frame unavailable" in run(first.replace(console(frame), console([EXEC + "frame unavailable"])), 2)
+    for bad in (first.replace(console(frame), b""), first.replace(b"pid=101", b"pid=102"),
+                first.replace(b"seqno=12", b"seqno=bad"), first.replace(console(frame), console(frame[::-1]))):
+        run(bad, 1)
     for row in rows:
-        if "servicemanager_prop" in row:
+        if "servicemanager_prop" in row or row in frame:
             run(console([item for item in rows if item != row]), 1)
             run(console(rows + [row]), 1)
     ready = [row.replace("0700", "0711" if " directory " in row or " prop_dir " in row else "0444")
@@ -57,6 +68,7 @@ def exercise(binary):
              for row in rows]
     assert b"servicemanager_prop dev=2 ino=44 mode=0444" in run(console(ready), 2)
     result = run(first, 2)
+    assert all(row.encode() in result for row in frame)
     assert b"private" not in result and result.count(b"prop_dir ") == 2
     lines = [line.removeprefix("<6>") for line in result.decode().splitlines()]
     assert lines[0] == "grizzly-retain: source " + source
@@ -84,7 +96,7 @@ if __name__ == "__main__":
         binary = os.getenv("RETAIN_TEST_BINARY")
         if not binary:
             binary = Path(tmp) / "retain"
-            subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-DRETAIN_REPLAY",
+            subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-DRETAIN_REPLAY", "-DFRAME_CAPTURE",
                             f'-DRETAIN_TRIAL="{TAG}"', Path(__file__).with_name("stock-composer-retain.c"),
                             "-o", binary], check=True)
         exercise(binary)

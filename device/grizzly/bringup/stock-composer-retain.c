@@ -25,6 +25,7 @@
 #define EXEC "grizzly-composer-exec: "
 #define ID "[0-9a-f]{32}"
 #define NUM "[0-9]{1,20}"
+#define TIME "[0-9]{1,3}[.][0-9]{6}"
 #define META "dev=" NUM " ino=" NUM " mode=0?[0-7]{4} uid=" NUM " gid=" NUM
 #define NAME "(directory|property_info|properties_serial|servicemanager_prop)"
 #define SERVICE "(pixel[.]graphics[.]allocator-aidl|vendor[.]hwcomposer-3)"
@@ -44,12 +45,21 @@ static const char *const rules[] = {
         "|sm_wait_(enter|done)|hal_publish|hal_published rc=-?[0-9]{1,10})$",
     "^" EXEC "Binder profile (intact|incomplete)$",
     "^" EXEC "Binder(Retry)? (hits=" NUM " written=" NUM " reported=" NUM "|unavailable) complete=[01]$",
+    "^" EXEC "frame client pid=" NUM " tid=" NUM " start=" TIME " end=" TIME " path=[0-3]$",
+    "^" EXEC "frame mode tid=" NUM " mode=" TIME " submit=" TIME " flags=" NUM
+        " returned=" TIME " blobs=" NUM " fences=" NUM "$",
+    "^" EXEC "frame fence timeline=(none|CRTC:[0-9]{1,10}-Out_ctrl0) context=" NUM
+        " seqno=" NUM " init=" TIME "$",
+    "^" EXEC "frame irq number=" NUM " cpu=" NUM " enter=" TIME " pending=" TIME
+        " bits=" NUM " signal=" TIME " exit=" TIME "$",
+    "^" EXEC "frame end events=" NUM " calls=" NUM " reads=" NUM " first=" TIME " bits=" NUM " joined=[01]$",
+    "^" EXEC "frame unavailable$",
 };
-enum { SERVICE_ROW, PATH_ROW, CLIENT_ROW, PROFILE_ROW, COUNT_ROW };
+enum { SERVICE_ROW, PATH_ROW, CLIENT_ROW, PROFILE_ROW, COUNT_ROW, FRAME_ROW };
 static regex_t allow[COUNT(rules)], prefix, boot;
 static struct {
     char *row[48];
-    unsigned count, bytes, pid[2], paths, labels, clients[2], counts;
+    unsigned frame, count, bytes, pid[2], paths, labels, clients[2], counts;
     bool profile, invalid;
     uint32_t crc;
 } saved;
@@ -99,6 +109,17 @@ static void record(char *line, bool relay)
         mask = strstr(line, " context ") ? &saved.labels : &saved.paths;
         bit = strstr(line, " directory") ? 1 : strstr(line, " property_info") ? 2 :
               strstr(line, " properties_serial") ? 4 : 8;
+    } else if (i >= FRAME_ROW) {
+        /* One complete ordered summary, or an explicit capture failure. */
+        if (i - FRAME_ROW == 5 && !saved.frame) {
+            saved.frame = 6;
+        } else if (i - FRAME_ROW != saved.frame || saved.frame >= 5 ||
+                   (!saved.frame && (!saved.pid[1] ||
+                    strtoul(strstr(line, "pid=") + 4, NULL, 10) != saved.pid[1]))) {
+            saved.invalid = true;
+        } else {
+            saved.frame++;
+        }
     } else if (i == PROFILE_ROW) {
         if (saved.profile)
             saved.invalid = true;
@@ -202,6 +223,10 @@ static int recover(char *data, const char *current)
     }
     if (!previous)
         return step == COUNT(rescue) && !evidence ? 0 : 1;
+#ifdef FRAME_CAPTURE
+    if (saved.frame != 5 && saved.frame != 6)
+        return 1;
+#endif
     if (step > 2 || saved.invalid || framed != ended || !saved.profile ||
         saved.counts != 3 || saved.labels != 15 || saved.paths != 15 ||
         saved.clients[0] != 31 || saved.clients[1] != 31)
