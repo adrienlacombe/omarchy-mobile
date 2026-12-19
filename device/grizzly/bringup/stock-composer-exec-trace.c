@@ -456,7 +456,7 @@ static bool binder_event(char *line, char *report, size_t size, const char *labe
     char *task = strrchr(line, '-');
     int tid, end = 0;
     unsigned int sec, usec;
-    char event[24], detail[40] = "";
+    char event[24], detail[112] = "";
     if (!task || sscanf(task + 1, "%d %n", &tid, &end) != 1 ||
         tid <= 0 || !end || task[1 + end])
         return false;
@@ -517,6 +517,22 @@ static bool binder_event(char *line, char *report, size_t size, const char *labe
         if (strcmp(args, " rc=0") && strcmp(args, " rc=1"))
             return false;
         strcpy(detail, args);
+    } else if (!strcmp(event, "prop_dir")) {
+        const char *keys[] = { " dev=", " ino=", " mode=", " uid=", " gid=" };
+        unsigned long long values[5];
+        for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
+            size_t len = strlen(keys[i]);
+            if (strncmp(args, keys[i], len) || !isdigit((unsigned char)args[len]))
+                return false;
+            errno = 0;
+            values[i] = strtoull(args + len, &args, 10);
+            if (errno || (i >= 2 && values[i] > UINT32_MAX))
+                return false;
+        }
+        if (*args || !values[1] || (values[2] & ~07777ULL) != S_IFDIR)
+            return false;
+        snprintf(detail, sizeof(detail), " dev=%llu ino=%llu mode=%04llo uid=%llu gid=%llu",
+                 values[0], values[1], values[2] & 07777, values[3], values[4]);
     } else if (!strcmp(event, "prop_stat") ||
                !strcmp(event, "prop_access") ||
                !strcmp(event, "prop_init")) {
@@ -616,7 +632,7 @@ static bool collect_binder_trace(FILE *source, bool profile_ok, enum binder_capt
     const bool retries = capture == BINDER_RETRIES;
     const char *label = retries ? "BinderRetry" : "Binder";
     const unsigned int limit = retries ? 64 : 256;
-    char line[1024], report[160];
+    char line[1024], report[192];
     unsigned int present = 0, written = 0, lines = 0, hits = 0, reported = 0;
     bool header = false, complete = profile_ok;
     unsigned int registrations = 0, system_registrations = 0;
@@ -678,6 +694,42 @@ static bool send_ready(int fd)
            recv(fd, &reply, sizeof(reply), MSG_WAITALL) == sizeof(reply) && !reply;
 }
 
+static void report_context(const char *name, const char *path);
+
+/* Snapshot the fixed PID 1 paths before releasing graphics. The libc
+ * probe supplies the independent per-client directory identity. */
+static void report_property_paths(void)
+{
+    static const char *const paths[] = {
+        PID1_ROOT "/dev/__properties__",
+        PID1_ROOT "/dev/__properties__/property_info",
+        PID1_ROOT "/dev/__properties__/properties_serial",
+    };
+    static const char *const names[] = { "directory", "property_info", "properties_serial" };
+    for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); i++) {
+        struct stat st;
+        char report[192];
+        if (lstat(paths[i], &st) < 0) {
+            snprintf(report, sizeof(report), "properties pid1 %s stat failed errno=%d",
+                     names[i], errno);
+        } else if (i ? !S_ISREG(st.st_mode) : !S_ISDIR(st.st_mode)) {
+            snprintf(report, sizeof(report), "properties pid1 %s unexpected type", names[i]);
+            trace_log(report);
+            if (!i)
+                return;
+            continue;
+        } else {
+            snprintf(report, sizeof(report),
+                     "properties pid1 %s dev=%llu ino=%llu mode=%04o uid=%u gid=%u",
+                     names[i], (unsigned long long)st.st_dev, (unsigned long long)st.st_ino,
+                     (unsigned int)st.st_mode & 07777, (unsigned int)st.st_uid,
+                     (unsigned int)st.st_gid);
+        }
+        trace_log(report);
+        report_context(names[i], paths[i]);
+    }
+}
+
 static bool release_graphics(void)
 {
     /* A non-consuming snapshot. Close trace before releasing init so
@@ -695,6 +747,7 @@ static bool release_graphics(void)
     if (!ok)
         return false;
     trace_log("Binder gate verified vndbinder registration before graphics");
+    report_property_paths();
     struct sockaddr_un address = {
         .sun_family = AF_UNIX,
         .sun_path = PID1_ROOT "/dev/socket/property_service_for_system",
@@ -1902,6 +1955,8 @@ static void report_attr(const char *path)
 static void report_context(const char *name, const char *path)
 {
     char context[80], report[224];
+    const char *view = !strncmp(path, PID1_ROOT "/", sizeof(PID1_ROOT)) ?
+                       "properties pid1" : "default-ns";
     ssize_t length;
     int failure;
 
@@ -1921,13 +1976,13 @@ static void report_context(const char *name, const char *path)
         }
         if (valid) {
             context[length - (context[length - 1] == '\0')] = '\0';
-            snprintf(report, sizeof(report), "default-ns context %s=%s", name, context);
+            snprintf(report, sizeof(report), "%s context %s=%s", view, name, context);
             trace_log(report);
             return;
         }
     }
-    snprintf(report, sizeof(report), "default-ns context %s unavailable errno=%d length=%ld",
-             name, failure, (long)length);
+    snprintf(report, sizeof(report), "%s context %s unavailable errno=%d length=%ld",
+             view, name, failure, (long)length);
     trace_log(report);
 }
 

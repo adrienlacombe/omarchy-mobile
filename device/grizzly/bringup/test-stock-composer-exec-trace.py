@@ -180,7 +180,20 @@ def main():
         rpc = ["sm_recheck: (0x74de4) rc=1", "sm_access: (0x74b4c) rc=-1",
                "sm_rpc: (0xa2f0c)", "sm_connected: (0xa2f10) rc=-2",
                "sm_retry: (0x7509c)"] * 12
-        assert gate([*properties, register, *properties, vendor]) == "ready"
+        directory_row = "prop_dir: (0x79524) dev=42 ino=501 mode=16832 uid=0 gid=0"
+        assert gate([*properties, register, directory_row, *properties, vendor]) == "ready"
+        for bits in (0o700, 0o711, 0o755):
+            row = directory_row.replace("16832", str(0o40000 | bits))
+            result = binder_replay([row])
+            assert f"prop_dir dev=42 ino=501 mode={bits:04o} uid=0 gid=0" in result
+            assert "complete=1" in result
+        for bad in ("ino=0", "ino=(fault)", "mode=33188", "uid=-1",
+                    "gid=4294967296", "dev=18446744073709551616"):
+            key = bad.split("=")[0]
+            row = " ".join(bad if part.startswith(key + "=") else part
+                           for part in directory_row.split())
+            assert "complete=0" in binder_replay([row])
+        assert "complete=0" in binder_replay([directory_row + " extra"])
         assert gate([register, vendor, *properties, startup[0]]) == "blocked"
         assert "complete=0" in binder_replay(rpc, lost=1, mode="retry-replay")
         assert "BinderRetry hits=60 written=60 reported=60 complete=1" in binder_replay(

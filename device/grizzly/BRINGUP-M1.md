@@ -16786,6 +16786,52 @@ the restrictive inventory mask, file labels, policy, services,
 NV guard and timer. Require both clients to pass prop_access,
 prop_init and the readiness wait before evaluating publication.
 
+###### Offline D1 Composer v76 property directory diagnostic
+
+Build the static arm64 collector with `-DVND_MANAGER_GATE` and
+replace only grizzly-composer/trace-collector and
+grizzly-inventory/stock-composer-trace.sh in the verified v75
+inventory. Keep the payload, services, policy, permissions, NV
+guard, 50 s gate, 12 s graphics window and 120 s return unchanged.
+
+After both Binder registrations and before sending the existing
+graphics release, the collector samples three fixed paths under
+/proc/1/root/dev/__properties__. Match the properties pid1 rows
+for the directory, property_info and properties_serial. Each
+reports device, inode, octal mode, UID, GID and the security.selinux
+label or an explicit error. Expected types are properties_device,
+property_info and properties_serial respectively. An unavailable
+label leaves that check open. No property contents are collected.
+
+The new prop_dir uprobe is on the D1 libc nop at 0x79524 after
+successful stat and the directory test. At 0x794d4 x29 is sp+144.
+The stat buffer passed at 0x794f0 starts at sp. Device and inode
+are 64-bit fields at offsets 0 and 8. Mode, UID and GID are 32-bit
+fields at 16, 24 and 28. Only this metadata is sampled. A failed
+stat skips this site. No additional client syscall is injected.
+
+Require an intact profile and complete startup capture. For each
+allocator and Composer main thread match prop_stat, prop_dir,
+prop_access and prop_init to the init service PID. Compare the
+directory device and inode with PID 1 before using its label as
+evidence for the same object. Matching identities do not establish
+identical child mounts. Root-owned 0700 with non-root service users
+and failed access supports the search permission hypothesis.
+A searchable mode, conflicting identities or missing labels require
+further checks before any correction. Check the retry summary
+separately and retain the v75 readiness and publication criteria.
+
+Offline verification covered all 46 archive entries, signed ramdisk
+readback, AVB, payload digest and four unchanged images. Fixture
+BusyBox emitted 57 uprobes and three kprobes on mock tracefs with
+unchanged retry routing. The wrong libc was refused. Arm64 replay
+covered directory modes, malformed records, gate checks and retry
+overflow. A container snapshot test used simulated labels and
+access errors. NV transport and return tests passed. Live probe
+installation, permissions and labels remain unverified. Any trial
+requires approval, a fresh verified backup and attended return
+with counters recorded before selecting A.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

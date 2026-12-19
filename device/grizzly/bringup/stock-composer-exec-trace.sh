@@ -51,7 +51,7 @@ stock_composer_trace_cleanup() {
                 color_status hal_init hal_plugin hal_loader hal_device \
                 hal_no_device hal_initialized hal_publish hal_published hal_join \
                 ndk_manager ndk_acquired ndk_add ndk_added \
-                prop_stat prop_access prop_metadata prop_nodes \
+                prop_stat prop_dir prop_access prop_metadata prop_nodes \
                 prop_serialized prop_contexts prop_init \
                 sm_once sm_resolved sm_installed sm_wait_enter \
                 sm_wait_done sm_recheck sm_access \
@@ -169,6 +169,9 @@ stock_composer_binder_arm() (
     printf 'p:grizzly_binder/sm_wait_done %s:0x74da4\n' "$system" >> "$composer_tracefs/uprobe_events" &&
     # Runtime APEX libc initialization results only. Never fetch property data.
     printf 'p:grizzly_binder/prop_stat %s:0x7950c rc=%%x0:s32\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
+    # D1 passes sp to stat with x29 = sp + 144. Only the successful
+    # S_IFDIR path reaches the nop before access. Fetch no file contents.
+    printf 'p:grizzly_binder/prop_dir %s:0x79524 dev=-144(%%x29):u64 ino=-136(%%x29):u64 mode=-128(%%x29):u32 uid=-120(%%x29):u32 gid=-116(%%x29):u32\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/prop_access %s:0x79534 rc=%%x0:s32\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/prop_metadata %s:0x786a0 rc=%%x0:u8\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
     printf 'p:grizzly_binder/prop_nodes %s:0x786ac rc=%%x0:u8\n' "$libc" >> "$composer_tracefs/uprobe_events" &&
