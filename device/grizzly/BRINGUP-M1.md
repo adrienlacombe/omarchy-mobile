@@ -22,6 +22,9 @@
   Pixel 9a cost the data partition. Do not rely on automatic fallback
   to preserve user data. An [extra v76 boot](#attended-d1-composer-v76-property-directory-trial)
   also left only the second boot's console available after recovery.
+  [v78](#attended-d1-composer-v78-property-handoff-trial) consumed a
+  second B try too. Its recovery gate preserved Composer publication
+  evidence and suppressed another startup. It cannot prevent re-entry.
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
@@ -17176,12 +17179,46 @@ Only runtime and collector changed across 46 archive members. The
 SELinux policy, service payload, NV guard, 120 s return and four other
 images remain unchanged. The signed init_boot image passed AVB checks.
 
-**Pending hardware evidence.** Require fresh approval, a verified
-nine-partition backup, readback and attended return to healthy stock A.
-Check enforcing SELinux, root ownership, directory 0711 and all three
-files 0444 with their expected labels. Compare allocator and Composer
-directory identities and check access, libc initialization, readiness
-wait completion and HAL publication separately. No device test yet.
+###### Attended D1 Composer v78 property handoff trial
+
+On 2026-12-19 the fresh rescue verified all nine read-only, unmounted
+NV partitions on the phone and independently on the Mac. Both stages
+passed the full 64 MiB vendor_boot_b readback. The host requested one
+v78 boot and sent one verified 131,027,802-byte RAM payload.
+
+**Unexpected B re-entry.** Fastboot returned to the USB observer
+261.410 s after the request with three retries left on A and one on B.
+The observer flagged an extra B try. The second console confirmed the
+120 s return was armed and suppressed startup at 2.361797 s after
+recovering the prior trace. The trial tag matched, source and current
+boot IDs differed, and all 37 sequential rows passed CRC32. The direct
+console and one new SYSTEM_LAST_KMSG entry agreed on all 40 retention
+markers. The rows below describe the first boot. The relay omits the
+original handoff message, final NV log and restart request. The reason
+Fastboot was missed on the first return remains unknown.
+
+**Property access and publication.** PID 1 saw root-owned objects
+with the expected SELinux types. The directory was 0711 with type
+properties_device. The property_info, properties_serial and
+servicemanager_prop files were 0444 with their respective named types.
+The allocator and Composer main threads saw the same directory device
+and inode as PID 1. Both reported zero for prop_stat, prop_access and
+prop_init, with successful metadata, node, serialized and context
+checks. Both readiness waits completed.
+
+Composer entered AServiceManager_addService for IComposer/default at
+50.176437 s. Its readiness wait ran from 50.176550 to 50.176565 s.
+The paired hal_published returned zero at 50.179482 s. Binder and
+BinderRetry counts were complete at 157/157 and 58/58. This proves
+publication in the RAM fixture. Client creation, first scanout and
+the matching CRTC fence remain unverified because the recovery filter
+does not retain them. Preserve those milestones in a bounded relay
+before relying on another attended boot.
+
+After recording the counters the host selected A. Stock D1 completed
+boot with the preflight fingerprint, vbmeta digest, verified boot state,
+enforcing verity and enforcing SELinux. Keep the attended return and
+fresh backup requirements for any further trial.
 
 ###### Attended stock D1 BE trace
 
