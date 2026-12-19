@@ -17313,6 +17313,32 @@ completed boot with the preflight fingerprint, vbmeta digest, verified
 boot state, enforcing verity and enforcing SELinux. A further trial
 requires fresh approval and a new verified backup.
 
+###### Attended v79 retry stopped in backup rescue
+
+On 2026-12-19 the unchanged v79 bundle passed host verification.
+Only the backup rescue was staged and booted. Its full 64 MiB
+vendor_boot_b readback matched. Neither USB discovery window saw
+a reader. No fresh backup was created, so the host did not stage
+or boot the Composer fixture or send a payload.
+
+The direct console and one new SYSTEM_LAST_KMSG entry agreed.
+The rescue logged a UIC command 2 timeout at 2.112808 s and
+asynchronous scan failure (-110) at 2.114171 s. Its first dump
+showed IS=0x400, IE=0x470 and command words 2 / 0x15600000 / 0 / 0.
+CPU 0 logged an unhandled 0x400 interrupt at 2.453285 s, 340.477 ms
+after the timeout message. The next dump showed IS clear. Both
+dumps match the corresponding registers from the original v79
+trial. This reproduces the failure without the v79 frame probes.
+The log interval does not measure IRQ delivery latency. Neither
+dump identifies when the bit first asserted.
+
+Inventory reported all nine labels missing and stopped at 21.610847 s.
+The no-host timer requested restart at 180.857168 s. Fastboot showed
+two B tries remaining before the host selected A. Stock D1 A completed
+boot with the preflight fingerprint, vbmeta digest, verified boot
+state, enforcing verity and enforcing SELinux. All v79 display checks
+remain pending a separately approved trial and fresh verified backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
