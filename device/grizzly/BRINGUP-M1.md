@@ -15,6 +15,12 @@
   Fastboot on screen, check the selected slot and verify stock A after
   recovery. See the [return comparison](#offline-d1-timed-return-comparison)
   for the last confirmed step in each case.
+- **Missing Fastboot can exhaust slot B retries.** During the first
+  [v73 Composer rescue](#attended-d1-composer-v73-startup-trace), the
+  rescue ran again without a host and the bootloader fell back to A.
+  Stock A recovered intact on this Grizzly. A similar fallback on a
+  Pixel 9a cost the data partition. Do not rely on automatic fallback
+  to preserve user data.
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
