@@ -20,7 +20,8 @@
   rescue ran again without a host and the bootloader fell back to A.
   Stock A recovered intact on this Grizzly. A similar fallback on a
   Pixel 9a cost the data partition. Do not rely on automatic fallback
-  to preserve user data.
+  to preserve user data. An [extra v76 boot](#attended-d1-composer-v76-property-directory-trial)
+  also left only the second boot's console available after recovery.
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
@@ -16831,6 +16832,36 @@ access errors. NV transport and return tests passed. Live probe
 installation, permissions and labels remain unverified. Any trial
 requires approval, a fresh verified backup and attended return
 with counters recorded before selecting A.
+
+###### Attended D1 Composer v76 property directory trial
+
+On 2026-12-19 the fresh rescue verified all nine read-only,
+unmounted NV targets (3,392,151,552 bytes) on the phone and
+independently on the Mac. Fastboot returned after USB reconnection.
+A was selected before staging v76. Both stages passed the full
+64 MiB vendor boot readback.
+
+The host issued one v76 boot request. USB appeared at 23.919 s,
+the fixture verified 131,027,802 bytes by 34.138 s and detached
+at 35.329 s. The observer saw the fixture again at 184.142 s
+and a second detach at 275.110 s. No second payload was sent.
+The observer timed out at 301.300 s. The operator saw the Google
+logo during recovery and later confirmed Fastboot. The subsequent
+Fastboot capture before selecting A showed B still active with
+one try remaining from three. A stayed at three. The two B attempts
+are confirmed. The first restart path and the reason for missing
+Fastboot remain uncertain.
+
+The direct console and the only new SYSTEM_LAST_KMSG entry both
+show the second boot. The NV guard covered five parents and nine
+targets. Composer startup stopped at receive at 101.616327 s.
+The timer requested a warm return at 120.006433 s and Linux logged
+restart at 120.041178 s. Neither copy contains the first boot's
+directory metadata, SELinux labels or Binder events. The payload
+receipt alone cannot establish that the probes ran. Keep the
+permissions hypothesis open. Stock A matched the preflight baseline
+with boot complete, SELinux enforcing, SurfaceFlinger running and
+Composer present. Review trace retention before another trial.
 
 ###### Attended stock D1 BE trace
 
