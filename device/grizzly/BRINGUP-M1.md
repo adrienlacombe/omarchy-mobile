@@ -16558,6 +16558,75 @@ went from three to two and A stayed at three. No B re-entry was
 observed. Stock A matched baseline with SurfaceFlinger running and
 Composer present.
 
+###### Offline D1 v74 property wait and trace limits
+
+The allocator's 81 failed waits took 2 to 12 microseconds each.
+Init had already observed readiness. Those observations can coexist
+because each process initializes its own view of the property areas.
+The allocator is the only graphics caller in the exported prefix.
+Do not infer Composer's state from it.
+
+Compared both EROFS images against the v74 payload. The system and
+vendor libbase.so wait code matches byte for byte from 0x19040 to
+0x192df. The libc offsets below refer to the inner runtime APEX
+lib64/bionic/libc.so (SHA-256
+`5993e246dbad76466df543bbecbeb25ebc106981c4f44229c6fe49e69bf22fcf`).
+The outer bootstrap libc is a different file.
+
+* System libbinder sets 1000 ms at 0x74d38. In libbase, a miss at
+  __system_property_find (0x1924c) leads to a global serial wait
+  with a null property at 0x19234. False returns a null lookup,
+  then WaitForProperty returns false at 0x19178. A found property
+  with a different value takes the per-property wait at 0x190f8.
+  Both paths compute the remaining duration from a steady clock.
+* In Bionic, an unset initialized flag at 0x798fc makes Find return
+  null. The global wait checks the same flag at 0x7a740 and returns
+  false before futex if unset. A null serial area at 0x7a75c also
+  returns false immediately. With a valid area or property, the
+  syscall at 0x7a704 checks for ETIMEDOUT. Other errors recheck
+  the serial and retry if unchanged. A missing key alone does not
+  explain repeated immediate failures with a valid serial area.
+* Failed process initialization explains both a missing lookup and
+  an immediate false wait. The serialized reader requires a serial
+  mapping at 0x78774 to succeed before setting the initialized flag
+  at 0x794a4. Common libc startup continues after the init call at
+  0x8a450. The packaged policy permits the expected allocator and
+  Composer domains to search and stat the properties directory and
+  read and map property_info, properties_serial and servicemanager_prop.
+  Init's relabel warnings do not establish the clients' live labels
+  or a read denial. v74 captured neither client's initialization
+  result. This remains a hypothesis.
+
+**Passive follow-up.** The runtime APEX is mounted before trace
+arming. Verify its digest and match startup TIDs against init's
+service PIDs. Capture signed w0 after __system_properties_init at
+0x8a454 (zero or -1). For failure localization, record stat and
+access results at 0x7950c and 0x79534, serialized metadata and node
+results at 0x786a0 and 0x786ac, and the final boolean at 0x78744.
+Keep addresses, names and property contents out of the trace.
+Verify the probe sites on the actual mapped inode before drawing
+conclusions from missing records.
+
+Remove sm_wait, sm_ready and sm_timeout at source. Keep sm_installed
+and mark 0x74d00 once on entry and 0x74da4 after the wait or bypass.
+The failure back edge targets 0x74d30. Only interpret the second
+marker as readiness when installed was true. The RPC retry jumps
+back to 0x74db4. Keep its repeated access, connect and sleep events
+in a separate bounded instance if needed. Reserve the existing
+guarded ring for manager registration and HAL, displaycolor and
+client markers. Preserve the pre-graphics gate and report loss
+separately for each ring. Filtering by Composer PID after launch
+risks missing startup, and filtering only at export cannot reclaim
+a full ring.
+
+Offline arm64 v74 replay used a synthetic burst of 76,821 loop
+events between two initial and eight later records. Even with all
+input available, the 4096-line parser and 256-record export lost
+the late publication marker. Omitting the burst retained all ten
+records. A control burst of 257 unrelated markers also lost the
+tail. This tests the collector limits only. The 76,821 writes on
+the phone cannot all be attributed to the allocator.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
