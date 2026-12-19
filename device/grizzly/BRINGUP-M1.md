@@ -17061,6 +17061,77 @@ returned recovery status 2. All 26 relay rows passed sequence and
 CRC checks including both client directory samples and all six
 PID 1 rows. Live recovery after a repeated boot remains untested.
 
+###### Offline D1 v77 property creation modes
+
+**Where the mask diverges.** The saved factory D1 init_boot matched
+the pinned extraction hash. In its static first-stage /init the entry
+path passes 0x325070 at 0x28c090. That branches to 0x31e250.
+At 0x31e284 the argument is zero. The call at 0x31e290 reaches
+the checked mask wrapper at 0x2ea270 and arm64 syscall 166 at
+0x301884–0x301888 before /dev setup. This is separate from the
+ueventd branch in /system/bin/init.
+
+The v77 archive starts PID 1 with 077 and skips the factory first
+stage. Its stock-composer-runtime.sh and NV guard match the checked
+sources. The guard sets 077 inside a subshell. The parent already
+has 077 from inventory init. The Android branch of boot_android
+moves the RAM root and execs /system/bin/init selinux_setup without
+resetting the mask. Exec preserves it. This predicts the live v77
+modes. The actual mask at exec has not yet been sampled.
+
+**Which files need access.** D1 init and the Bionic serialized
+writer both request mkdir mode 0711. Bionic's second request at
+0x786bc cannot repair an existing directory. The context loop calls
+ContextNode::Open at 0x786f0. Its writer at 0x77590 and the serial
+creator at 0x78724 both call map_prop_area_rw. It passes 0444 to
+open at 0x78ac4–0x78acc with exclusive creation, sets the xattr
+at 0x78b00 and has no corresponding fchmod. The separate libbase
+metadata writer explicitly applies 0444. This explains why
+property_info survived the mask while properties_serial did not.
+The packaged property contexts map servicemanager.ready to
+servicemanager_prop. Its file mode is predicted, unmeasured on v77.
+
+**Offline arm64 Linux tmpfs replay.** A child inherited 077, execed
+a test writer and reproduced the creation calls, including the
+metadata fchmod. The last two cases changed the child mask just
+before exec. After dropping supplementary groups and switching
+to UIDs 1000, 1003 and 1036, each reader checked stat, R_OK, open
+and denial of writes. The parent retained 077 in all cases.
+
+| Case | Directory | Metadata | Serial | Modeled readiness area | Readable files |
+| --- | --- | --- | --- | --- | --- |
+| Inherited 077 | 0700 | 0444 | 0400 | 0400 | None |
+| Repair directory | 0711 | 0444 | 0400 | 0400 | Metadata |
+| Also repair serial | 0711 | 0444 | 0444 | 0400 | Metadata and serial |
+| Handoff 022 | 0711 | 0444 | 0444 | 0444 | All three |
+| Factory 000 | 0711 | 0444 | 0444 | 0444 | All three |
+
+This exercises Unix permissions only. Separate compiled D1 policy
+queries confirmed both expected graphics domains have directory
+search and getattr plus read, open and map on all three expected
+file types. Existing policy and per-area labels remain essential.
+
+**Proposed next trial.** Use 022 only in the Composer PID 1 Android
+branch after the final NV recheck, deadline check and successful
+RAM root move and chroot, immediately before execve. Record and
+require the prior mask to be 077. Restore it on unexpected state
+or failed exec and use the existing failure path. Keep the change
+out of inventory, rescue, the NV subshell, collector and independent
+120 s timer. Retain the v77 prior-console gate with a fresh trial tag.
+Avoid recursive chmod, relabeling or policy changes.
+
+022 is the most restrictive mask preserving both requested modes.
+It differs from factory 000. A 0666 control file became 0644 under
+022, 0666 under 000 and 0600 under 077. This affects subsequent
+creation by Android and inheriting children, including unrelated
+files. Check socket availability and service startup for regressions.
+Measure the exact servicemanager_prop file alongside the existing
+three paths without logging values. Verify owner, mode and label,
+matching client directory identities, successful access and libc
+initialization, both readiness exits and HAL publication separately.
+Require enforcing SELinux, the unchanged NV checks, verified return
+and healthy stock A. No image or device state changed in this study.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
