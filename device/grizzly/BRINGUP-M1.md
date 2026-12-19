@@ -16679,9 +16679,54 @@ refusals and a synthetic 76,821-event retry burst. Retry export
 stopped at 64 with complete=0. The independent startup replay
 retained hal_published with complete=1. NV transport and return
 tests passed. The v74 slot capture and vendor boot readback are
-offline controls only. Live installation and timing remain untested.
-Require separate approval, a fresh verified backup, live staging
-checks and an attended return with counters captured before selecting A.
+offline controls only.
+
+###### Attended D1 Composer v75 property initialization trace
+
+On 2026-12-19 the fresh rescue verified nine read-only, unmounted
+targets on the phone and independently on the Mac. Both stages
+passed the 64 MiB vendor boot readback. The fixture verified
+131,027,802 payload bytes. The last NV guard at 37.161790 s
+covered five parents and nine targets.
+
+Init started logd and servicemanager. System Binder registration
+returned zero at 37.627322 s. Init observed servicemanager.ready=true
+at 37.632930 s and started vndservicemanager. Vendor registration
+returned zero at 37.709765 s. The gate acknowledged readiness at
+50.009726 s before init started pixel.graphics.allocator-aidl,
+vendor.hwcomposer-3, surfaceflinger and bootanim. No storageproxyd
+start appears in the retained console. The separate init exec
+capture reported loss or a parse failure.
+
+The profile was intact. The direct console and new DropBox entry
+match on all 97 startup and two retry rows. Each instance reported
+equal hit, write and export counts with complete=1. Matching init
+PIDs to main threads shows the same sequence in all seven services
+including both managers. The property path stat succeeded, but
+prop_access returned -1, prop_contexts returned zero and prop_init
+returned -1. PID 1 earlier reached prop_serialized=1. A separate
+thread at 37.567636 s passed the access check and completed
+prop_init=0. The console reports context-setting permission errors
+including properties_serial. The access probe gives no errno.
+Check property_info visibility and labeling in the service mount
+namespace before attributing the failure to permissions.
+
+The allocator entered the readiness wait at 50.081599 s. Composer
+pinged vndbinder and its context lookup returned zero. Displaycolor
+registration and lookup succeeded. HAL initialization returned zero
+at 50.173687 s. Composer entered publication, requested the NDK
+manager and entered the wait at 50.173838 s. Both threads saw
+sm_installed=1, also the default when the property is unavailable.
+Neither reached sm_wait_done before the 62 s cutoff. This supports
+the early false return seen in v74. Publication completion, client
+creation and first scanout remain unconfirmed.
+
+The timer requested restart at 120.004939 s. Linux logged restart at
+120.024544 s and GCDD saved context. Fastboot appeared on USB
+165.025 s after the host request. Before selecting A the B counter
+went from three to two and A stayed at three. No B re-entry was
+observed. Stock A matched baseline with SurfaceFlinger running
+and Composer present.
 
 ###### Attended stock D1 BE trace
 
