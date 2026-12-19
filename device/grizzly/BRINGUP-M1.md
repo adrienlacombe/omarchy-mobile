@@ -17006,6 +17006,61 @@ The archived BusyBox allowed only status zero to proceed. Status
 were checked offline. Live rescue marker retention, mount access,
 alarm margin and recovery remain untested.
 
+###### Attended D1 Composer v77 property directory trial
+
+On 2026-12-19 the fresh rescue verified all nine read-only,
+unmounted NV targets on the phone and independently on the Mac.
+Both stages passed the full 64 MiB vendor boot readback. The v77
+console matched the staged trial tag and confirmed prior rescue
+evidence at 1.983987 s. The fixture verified 131,027,802 payload
+bytes. The last NV guard at 37.781378 s covered five parents and
+nine targets.
+
+System and vendor Binder registrations returned zero at 38.228035
+and 38.302793 s. Init observed servicemanager.ready=true at
+38.233801 s. After verifying vendor registration and before releasing
+graphics at 50.008940 s, the collector measured the following
+through PID 1's root. Both console copies agree on all six rows.
+
+| Object | Mode | UID:GID | SELinux type |
+| --- | --- | --- | --- |
+| /dev/__properties__ | 0700 | 0:0 | properties_device |
+| property_info | 0444 | 0:0 | property_info |
+| properties_serial | 0400 | 0:0 | properties_serial |
+
+All seven service main threads and the vendor_init subcontext
+reported the same directory as PID 1 (device 24, inode 21).
+The subcontext passed access and initialization. All seven services
+saw prop_stat=0, prop_access=-1, prop_contexts=0 and prop_init=-1.
+The system UID allocator and Composer lack directory search under
+0700. Even with search restored, the measured 0400 serial file
+would still deny ordinary non-root reads. The labels match policy.
+The probe does not supply the access errno or establish the modes
+of individual property areas. Check creation modes and the inherited
+mask before testing a fix. No permissions or policy changed here.
+
+The allocator entered the readiness wait at 50.078671 s. Composer
+registered displaycolor, initialized the HAL and entered publication
+and then the wait at 50.155044 s. Neither wait exited before the
+62 s cutoff. Publication completion and first scanout remain open.
+The intact profile and both complete traces agree across the direct
+console and the new DropBox entry (105 startup and two retry rows).
+The separate init exec capture reported loss or a parse failure.
+No storageproxyd start appeared in the retained console.
+
+The timer requested restart at 120.004891 s. Linux logged restart at
+120.025612 s and GCDD saved context. Fastboot appeared on USB
+162.142 s after the host request with Volume Down recorded. Before
+selecting A the B counter went from three to two and A stayed at
+three. Stock A matched baseline with SurfaceFlinger running and
+Composer present. No B re-entry was observed.
+
+DropBox retained the exact final 65,536 console bytes, excluding
+the early trial marker. Offline arm64 replay of the full console
+returned recovery status 2. All 26 relay rows passed sequence and
+CRC checks including both client directory samples and all six
+PID 1 rows. Live recovery after a repeated boot remains untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
