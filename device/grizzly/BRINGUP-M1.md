@@ -16863,6 +16863,77 @@ permissions hypothesis open. Stock A matched the preflight baseline
 with boot complete, SELinux enforcing, SurfaceFlinger running and
 Composer present. Review trace retention before another trial.
 
+###### Offline D1 v76 property trace retention
+
+**Recovery window.** D1 ramoops retains one previous console as
+described in the [v67 investigation](#offline-d1-console-retention-after-the-v67-retry).
+In a B to B to A sequence the second B can potentially read the
+first console before A replaces it. The Mac saw the first fixture
+detach at 35.329 s. The graphics gate and export are scheduled for
+50 and 62 s on the phone's clock. The one-shot USB receiver releases
+the gadget after delivery. The host observer only samples USB and
+Fastboot state. Neither currently collects the later diagnostic.
+The first v76 console cannot be reconstructed from the second one.
+
+**Where to read.** In the checked v76 inventory, only the mainline
+path calls check_mainline_previous_boot. That path prepares /run
+and uses a read-only pstore mount. Composer skips it. Its independent
+timer was armed at 1.892939 s on the second boot and ramoops console
+registration was checked at 1.893836 s. Use a separate, private
+mountpoint in the RAM root after verifying Grizzly B, the timer,
+console and disabled module autoload, before supplier loading.
+The archive includes mount, umount and timeout. Mount pstore with
+ro,nosuid,nodev,noexec, inspect only console-ramoops-0, bound the
+read to the 2 MiB console bank and unmount on every path. Do not
+unlink records or write a partition. Registration alone does not
+prove the old record is present or accessible.
+
+**Budget check.** Each new v75 and v76 SYSTEM_LAST_KMSG entry
+contained the exact final 65,536 bytes of its direct console.
+Inserting bytes just after the v76 registration line left 54,299
+subsequent bytes, or 11,237 bytes of space. An 8 KiB insertion
+survived and 12 KiB was clipped. Only 612 bytes followed the receive
+refusal line. The v75 console alone had 104 Binder-related lines
+taking 9,797 bytes before adding v76 metadata or relay framing.
+A size model using the two v75 service identities and client rows,
+gate and summary records, six simulated PID 1 metadata and label
+rows and two synthetic directory rows cost 7,450 bytes for 47 rows
+with 96 extra bytes per row and 512 framing bytes. This tests space
+on saved logs only. Future log traffic may differ.
+
+**Proposed next fixture.** Give each attended trial a fresh public
+diagnostic tag in the signed image, recorded on the Mac. Use a
+separate per-boot identifier. The v68 timer ID depends on the
+ufs-shutdown marker, absent from v76. Emit the tag before starting
+the receiver. On the first boot export a compact, versioned summary
+as soon as the rings freeze. Include the two init PID mappings,
+directory device, inode, mode and owners, PID 1 labels or errors,
+property and readiness results, profile state and both completeness
+counts. Include source boot ID, sequence, row count and an end
+digest. Keep the whole framed export within 8 KiB including kernel
+prefixes. Mark overflow or missing fields explicitly. Keep the
+original detailed trace for normal B to A recovery.
+
+On a matching prior attempt, report re-entry immediately. Skip
+another payload, graphics startup and storage bring-up. Keep the
+independent 120 s return alive. Carry only strictly parsed, bounded
+diagnostic fields into the new console, clearly marked as previous
+boot evidence. Retain the original ID across another restart and
+avoid nesting copies. Emit early for manual recovery and repeat the
+same summary near the deadline if still running, deduplicating by
+source ID and digest on the Mac. Do not forward arbitrary console
+text. A prior tag without a complete record establishes an attempt
+only. Reject stale, mixed, duplicate or truncated records. Preserve
+the NV guard for normal startup. Keep failures isolated from timer
+execution and treat missing evidence as inconclusive.
+
+Test the parser and tail budget with stale and partial inputs,
+multiple restarts, absent pstore and reset before export. A cold
+reset, invalid ring or failure before capture can still lose the
+trace. Independent host capture would require a separately tested
+USB lifetime and protocol change. No device operation or fixture
+change was made for this investigation.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
