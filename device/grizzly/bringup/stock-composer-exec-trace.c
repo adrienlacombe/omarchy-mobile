@@ -2109,8 +2109,16 @@ static int export_deadline(void)
     return errno == ENOENT ? EXPORT_DEADLINE : -1;
 }
 
+#ifdef RETAIN_TRIAL
+int retain_previous(void);
+#endif
+
 int main(int argc, char **argv)
 {
+#ifdef RETAIN_TRIAL
+    if (argc == 2 && !strcmp(argv[1], "prior-console"))
+        return retain_previous();
+#endif
     struct stat st;
 #ifdef TRACE_REPLAY
     if (argc == 3 && !strcmp(argv[1], "gate-replay")) {

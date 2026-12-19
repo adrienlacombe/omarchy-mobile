@@ -16934,6 +16934,78 @@ trace. Independent host capture would require a separately tested
 USB lifetime and protocol change. No device operation or fixture
 change was made for this investigation.
 
+###### Offline D1 Composer v77 prior console gate
+
+Use the verified v76 archive as the base. Generate a fresh 32-digit
+lowercase hex RETAIN_TRIAL for each attended trial, record it privately
+with the image digest and compile it as a C string in both translation
+units. For example, from the bringup directory:
+
+```sh
+tag=$(openssl rand -hex 16)
+zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra -Werror \
+  -DVND_MANAGER_GATE "-DRETAIN_TRIAL=\"$tag\"" \
+  stock-composer-exec-trace.c stock-composer-retain.c -o "$out/trace-collector"
+```
+
+Replace grizzly-composer/trace-collector. Insert the exact contents
+of stock-composer-retain.sh once in the v76 /init immediately before
+the fixture case beginning with handoff-only, after disabling module
+autoload. Removing that block must restore the v76 /init byte for
+byte. Do not replace the rest of the pinned init with a newer version.
+Keep the existing return process, service definitions, SELinux policy,
+permissions, trace sites, payload, NV guard and four other images.
+
+**First boot.** The independent 120 s timer runs before the gate.
+The PID 1 child has a five-second alarm, emits the trial tag and a
+random boot ID, mounts pstore read-only with nodev, nosuid and noexec,
+reads at most the 2 MiB prior console plus one oversize check byte,
+then unmounts before parsing. Only a preceding stock Grizzly B rescue
+with the five-parent nine-target guard, reader acknowledgement and
+warm return markers in order permits normal startup. These markers
+do not establish backup freshness. Require the usual fresh phone
+and independent host checks before staging, plus staging readback
+and attended Fastboot recovery. Missing console or mismatched tag,
+parse failure and helper errors stop startup with the timer still
+running. Do not send a second payload if USB fails to appear.
+
+**Re-entry.** For a matching trial with a different boot ID, the
+helper reads the original v76-format rows directly from the prior
+console. It filters the two service PIDs, PID 1 path and label
+results, client property and wait events, profile and both counts.
+It emits one bounded summary early and skips supplier loading,
+USB receive and Android startup. This avoids adding work to the
+first graphics export or depending on a second late write.
+No data partition, NV write, pstore deletion or new MMIO is needed.
+
+Read only the grizzly-retain records in the new console for a
+recovered trace. Do not count embedded Binder text as new activity.
+Check the boot tag against the staged image. Require one source ID,
+consecutive rows from zero and a matching end count and CRC32.
+Compute standard CRC32 over the original source ID then each row
+body without its sequence prefix, each followed by a NUL byte.
+Another re-entry checks the framing and retains the original ID.
+The CRC detects damage only. At most 48 rows fit the 8 KiB budget.
+A valid frame can carry label errors or incomplete trace counts.
+Apply v76 completeness and identity checks before drawing conclusions.
+Missing fields, reset before export, console loss or an interrupted
+relay can leave no usable trace. The timer still requires Volume
+Down and manual confirmation of Fastboot. Check both retry counters
+before restoring stock A even if the observer misses the return.
+
+**Offline checks.** test-stock-composer-retain.py exercised rescue
+admission, stale and mixed tags, invalid rows, overflow, truncation,
+checksum failure and repeated recovery. Arm64 replay of the saved
+v75 console with synthetic v76 directory and label samples produced
+a 3,424-byte framed block including the simulated boot line and
+kernel prefixes. It survived insertion in the saved v76 console's
+final 64 KiB and a second pass returned identical source and rows.
+The archived BusyBox allowed only status zero to proceed. Status
+1, 2, 127 and 142 stopped startup. The signed ramdisk, AVB, payload,
+46 archive members, NV transport, return tests and Binder replay
+were checked offline. Live rescue marker retention, mount access,
+alarm margin and recovery remain untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
