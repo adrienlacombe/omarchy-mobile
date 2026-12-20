@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through the v91 retry.** Nine lane writes
+- **UFS startup through v92.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through the v91 retry.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v92.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through the v91 retry.** Fifteen rescue attempts
+- **Backup failures through v92.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -19540,6 +19540,55 @@ power settings, IRQ routing, NV guard, shutdown collector and
 symbol formatting and ring capacity remain unverified. No device
 operation was part of this build.
 
+###### Attended v92 runtime PM result
+
+The fresh rescue recovered three USB framing interruptions. All nine
+read-only, unmounted NV copies passed phone and independent host checks.
+Fastboot recorded one rescue attempt and A was selected. Both full
+vendor_boot_b readbacks matched. The v92 guard passed five parents
+and nine targets. No Composer payload was sent.
+
+Console and fresh DropBox records matched the trial tag and agreed
+on 183 startup rows in 17 batches and 62 shutdown rows in five batches.
+All 32465 startup events parsed with 140 selected, no malformed or
+lost events, 24 probes with zero misses and four closed IRQ 365 pairs.
+Both copies passed --require-ipi. Strict --require-rpm rejected the
+capture because the bounded CPU 0 summaries omitted five edges.
+The PM mask was 7 with zero invalid records on both CPUs.
+
+All four writes returned zero with 125 ticks left. Times in µs
+from UIC send, except the CPU 6 interval measured from IPI send.
+
+| Write | CPU 0 at send | First idle exit before parent | Parent | Result | CPU 6 IPI to exit |
+| --- | --- | ---: | ---: | ---: | ---: |
+| First 0x1580 | State 1 | 121 | 138 | 185 | 1 |
+| First 0x1560 | State 1 | 120 | 136 | 181 | 2 |
+| Second 0x1580 | Awake | None | 7 | 35 | No IPI |
+| Second 0x1560 | State 0 | 1 | 4 | 57 | 1 |
+
+CPU 0 recorded 14 and 15 edges on the first two writes. The first
+four slots held idle entry, put, put return and send. Keeping the last
+eight then dropped the initial resume boundaries on both writes and
+the first exit on the second. Independent CPU 0 phase rows retained
+both exits. Each later state 1 request lasted 11 µs. Its get occurred
+5 µs before exit and get returned zero 3 µs before exit. These later
+pairs cannot partition the earlier 121 and 120 µs waits. CPU 6
+requested state 0 three times and recorded no idle or IPI edge on
+the second 0x1580. No CPU 6 state 1 PM pair was observed.
+
+Before repeating, reserve space for the request spanning send through
+its first exit, independently of re-entry and trailing idle activity.
+Replay both overflow patterns and preserve explicit omission counts.
+No PM timing can be recovered for the missing boundaries from these
+two copies.
+
+Shutdown 0xd085 returned zero at +234 µs. The separate
+hsios_gpio_ref_clk timeout persisted with transport zero and firmware
+-13. Restart was logged at 120.030874 s. Neither retained copy shows
+init service starts or storageproxyd. Earlier service history is
+incomplete. USB continuity was inconclusive. Fastboot recorded Volume
+Down and one B attempt. Stock A booted with matching D1 fingerprint
+and vbmeta digest, verity and SELinux enforcing.
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
