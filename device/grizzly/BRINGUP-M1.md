@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v86.** Nine lane writes
+- **UFS startup through v87.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v86.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v87.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v86.** Fifteen rescue attempts
+- **Backup failures through v87.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -18631,9 +18631,49 @@ archive members. Only the startup helper and tagged collector changed.
 The shutdown reader, timer, NV guard, init and four other images
 match v86 byte for byte. Keep the 50 ms NOP and 500 ms UIC defaults,
 IRQ routing, power settings and independent 120 s return. No new
-probes, MMIO or Composer startup. Live accounting remains untested.
+probes, MMIO or Composer startup. Live expiry remains untested.
 An attended trial requires approval and a fresh independently
 verified nine-partition backup.
+
+###### Attended v87 CPU 0 idle accounting result
+
+Both windows survived in the console and one fresh DropBox record
+despite earlier truncation. The retention tag, all 156 startup rows
+in 13 batches, fresh shutdown ID and all 62 shutdown rows in five
+batches agreed. All 10,105 startup events parsed with 129 selected,
+zero losses or malformed events and zero misses across 21 probes.
+All four mapped IRQ 365 pairs closed. No competing CPU 0 IRQ action
+was recorded in the five waits.
+
+Times in µs from uic_sent. Each pair is CPU 0 time inside / outside
+idle requests, split at parent entry. Unknown time was zero. Each
+sum agrees with the corresponding result timestamp. All results
+were zero. These intervals do not establish hardware residency.
+
+| Write | Before parent | After parent | Total wait |
+| --- | ---: | ---: | ---: |
+| 0x1580 first | 112 / 14 | 0 / 53 | 179 |
+| 0x1560 first | 3 / 4 | 4 / 31 | 42 |
+| 0x1580 second | 4 / 4 | 1 / 39 | 48 |
+| 0x1560 second | 123 / 6 | 3 / 38 | 170 |
+| 0xd085 shutdown | 191 / 4 | 2 / 33 | 230 |
+
+First 0x1560 parent entry took 7 µs versus 1168 on v86. Time from
+parent to result was 35 versus 37 µs. No expiry occurred.
+
+Shutdown totals were reconstructed from the unchanged reader.
+CPU 0 started in state 1, exited at +185, entered at +186 and
+exited at +192. Parent entry followed at +195, IRQ 365 at +198,
+matching reply at +217 and state 1 entry at +228. No transition
+was omitted. The clock warning recurred with transport zero and
+firmware -13. Restart was logged at 120.030927 s.
+
+The rescue recovered two framing errors. All nine fresh copies
+passed phone and independent host verification. Both full
+vendor_boot_b readbacks matched and the five-parent, nine-target
+guard passed. USB continuity remained inconclusive. Fastboot
+recorded Volume Down and one B attempt. Stock A booted with matching
+fingerprint and vbmeta digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
