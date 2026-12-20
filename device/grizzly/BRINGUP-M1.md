@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v85.** Nine lane writes
+- **UFS startup through v86.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v85.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v86.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v85.** Fifteen rescue attempts
+- **Backup failures through v86.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -18480,8 +18480,49 @@ the watcher. Arm64 replay retained the v66 expiry and subsequent
 cleared slot separately. The signed init_boot round-trip, all five
 hashes and the prior-console gate passed. Five of 48 archive entries
 changed. The timer, shutdown reader, guard, payload and other four
-images match v85 byte for byte. Combined live timing and retention
-remain untested.
+images match v85 byte for byte. The attended result below covers
+live retention without expiry.
+
+###### Attended v86 combined UFS trace result
+
+Both windows survived in the direct console and one fresh DropBox
+entry. The retention tag matched. Despite earlier DropBox truncation,
+all 155 startup rows in 13 batches and all 62 shutdown rows in five
+batches agreed, including the fresh shutdown ID and checked end.
+Startup parsed 10,342 of 10,342 entries, selected 128 events and
+reported zero lost, malformed or missed events across 21 probes.
+All four pairs closed on mapped leaf 365.
+
+Times in µs from each uic_sent. Parent and IRQ columns give handler
+entry, not electrical assertion. All five results were zero.
+
+| Write | Parent | IRQ 365 | Reply | Result |
+| --- | ---: | ---: | ---: | ---: |
+| 0x1580 first | 101 | 105 | 128 | 140 |
+| 0x1560 first | 1168 | 1171 | 1193 | 1205 |
+| 0x1580 second | 5 | 9 | 31 | 167 |
+| 0x1560 second | 3 | 7 | 29 | 40 |
+| 0xd085 shutdown | 207 | 210 | 233 | 251 |
+
+Before the first 0x1560 parent, CPU 0 recorded ten idle exits,
+nine entries and no competing IRQ action. The longest quiet gap
+was 131 µs. The second 0x1580 took 136 µs from reply to result.
+These delays occurred in different phases. Neither reached expiry.
+
+At shutdown CPU 0 exited idle state 1 at +193, re-entered at +195,
+exited at +202 and recorded IRQ 6 at +204. It returned to state 1
+at +248. The competing action preceded successful delivery and does
+not establish the wake source. Device off at +8152 preceded the
+clock request at +8157, transport zero at +8477 and firmware -13
+at +8478. The clock warning recurred. The checked end preceded the
+restart message at 120.030883 s by 684 µs on the printk clock.
+
+All nine fresh NV copies verified on phone and host. Both full
+vendor_boot_b readbacks matched. The five-parent, nine-target
+guard passed. USB continuity remained inconclusive without a
+Composer gadget. Fastboot recorded Volume Down and one B attempt.
+Stock A booted with matching fingerprint and vbmeta digest, verity
+and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
