@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v87.** Nine lane writes
+- **UFS startup through v88.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v87.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v88.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v87.** Fifteen rescue attempts
+- **Backup failures through v88.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -18772,6 +18772,41 @@ accounting, 500 ms UIC and 50 ms NOP waits, power settings, IRQ
 routing, NV guard and 120-second return are unchanged. No device
 trial yet. Require separate approval and a fresh independently
 verified nine-partition backup before a trial.
+
+###### Attended v88 shutdown idle accounting result
+
+**No expiry in this run.** Both the console and one fresh DropBox
+record retained the same trial tag and five shutdown batches (62
+rows) despite earlier truncation. All 9946 startup events parsed,
+128 selected, zero malformed or lost, 21 probes with no misses and
+four closed IRQ 365 pairs. All five writes returned zero. Times are
+µs from send, split at parent entry into CPU 0 time inside / outside
+idle requests. No unknown time or competing IRQ actions were recorded.
+
+| Write | Before parent | After parent | Total wait |
+| --- | ---: | ---: | ---: |
+| 0x1580 first | 94 / 20 | 0 / 72 | 186 |
+| 0x1560 first | 27 / 5 | 1 / 41 | 74 |
+| 0x1580 second | 1 / 3 | 0 / 29 | 33 |
+| 0x1560 second | 0 / 3 | 2 / 28 | 33 |
+| 0xd085 shutdown | 181 / 5 | 6 / 34 | 226 |
+
+First 0x1580 started in state 1, exited at +94 and reached parent
+at +114 without re-entry. This breaks the earlier separation by
+re-entry. The first 0x1560 started outside a request and entered
+at +2. Neither observation establishes the IRQ assertion time.
+
+Shutdown began in state 1. Exit at +175, entry at +177, exit at
++183 and entry at +220 reproduce the reader totals. Parent arrived
+at +186, IRQ 365 at +189 and matching reply at +208. The expiry
+segment remains tested only by replay. Clock transport returned
+zero and firmware -13. Restart was logged at 120.030065 s.
+
+All nine fresh NV copies passed phone and independent host checks.
+Both full vendor_boot_b readbacks matched. The guard passed five
+parents and nine targets. USB continuity was inconclusive. Fastboot
+recorded Volume Down and one B attempt. Stock A booted with matching
+fingerprint and vbmeta digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
