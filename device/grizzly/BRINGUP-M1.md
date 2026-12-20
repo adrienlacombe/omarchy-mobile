@@ -18736,6 +18736,43 @@ Retain the tail and validate transport size offline. This can test
 whether the same overlap occurs during expiry. It cannot date IRQ
 assertion. Keep both timeouts, power settings and IRQ routing intact.
 
+###### Offline v88 CPU 0 accounting through shutdown expiry
+
+The shutdown reader now appends requested, outside-request and
+unknown microseconds to each UFS88 segment, separated from the
+existing summary by a slash. Charge each interval to its prior
+state, carry that state through expiry and parent entry in trace
+order, and stop at the existing checked endpoint. Competing IRQs
+do not change the idle state. No additional event source is needed.
+
+The host requires each triple to sum to segment length. It checks
+the split against all available idle edges when complete and bounds
+it using retained intervals otherwise. It accepts older UFS69 and
+UFS85 captures separately. Do not infer residency, a wake source or
+physical assertion time from these totals.
+
+- ARM64 replay of the saved v65, v66 and v69 sequences preserved
+  both successes and the cleared v66 slot. Missing CPU activity
+  stayed unknown, including all 530659 µs to v66 expiry and the
+  next 1070 µs to parent.
+- Adding the two synthetic histories above to v66 timing retained
+  430659 versus 270659 µs requested before expiry despite identical
+  tails. Both carried the request across expiry and parent entry.
+  These are parser tests, not measurements of the failed boot.
+- A separate 30000-action burst plus two later competing actions
+  used seven of nine writes, 62 rows and at most 902 characters
+  before newline. Both boundary orders, tied events, missing parent,
+  immediate confirmation, invalid totals and mixed versions were
+  tested. Both v85 captures, v86 and v87 still passed the host check.
+
+The private image passed AVB and archive checks. Only the shutdown
+reader and freshly tagged retention collector changed among 48
+entries. The four companion images are identical to v87. Startup
+accounting, 500 ms UIC and 50 ms NOP waits, power settings, IRQ
+routing, NV guard and 120-second return are unchanged. No device
+trial yet. Require separate approval and a fresh independently
+verified nine-partition backup before a trial.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

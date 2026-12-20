@@ -34,7 +34,7 @@ def capture(timeout):
         emit("uic_exit", "handled=1", 0)
         emit("gia_irq_handler_exit", parent, 0, False)
 
-    emit("tracing_mark_write", "grizzly85", probe=False)
+    emit("tracing_mark_write", "grizzly88", probe=False)
     emit("wl_begin")
     for attr in ("8118", "d085"):
         late = timeout and attr == "d085"
@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for seq, record in enumerate(records, 1):
             assert len(record) < 960
             count += record.count("|")
-            assert record.startswith(f"<6>UFS85 {seq} ")
+            assert record.startswith(f"<6>UFS88 {seq} ")
             assert int(record.split()[3]) == count
             assert record.split()[4] == f"trial={trial}"
         if ok:
@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (old, record.replace(trial, "unavailable")),
         (old, record.replace("mode=warm", "mode=unknown")),
         (old, record.replace(request, "")),
-        (old, record.replace("UFS85 2 ", "UFS85 8 ")),
+        (old, record.replace("UFS88 2 ", "UFS88 8 ")),
         (old, record.replace(" end ", " data ")),
         (old, record + f"grizzly-reset: trial={trial} reboot_returned=-1 errno=5\n"),
     ):
@@ -181,10 +181,30 @@ with tempfile.TemporaryDirectory() as tmp:
         return check(old.encode(), (header + pre + request + output).encode())
 
     detail = validate(result)
+    assert "requested_us=6 outside_us=4 unknown_us=0" in detail
+    assert "requested_us=60 outside_us=0 unknown_us=0" in detail
+    assert "requested_us=120 outside_us=0 unknown_us=0" in detail
     assert "idle=-1 stop=190 S+0:1,1,1,4;X1@2:0;E2@4:1;I3@8:42" in detail
     assert "X+10:1,0,0,57;I1@13:42" in detail and "P+70:0,0,0,120" in detail
     assert "matched_reply result=0 idle=-2" in validate(replay(capture(False), True))
     assert "cleared_slot_unattributed result=-110" in validate(output)
+
+    # The same four-event tail and maximum gap can hide different
+    # durations. Keep the requested state across expiry and parent.
+    histories = []
+    for offsets, expected in (((1, 2, 3, 4, 6, 7, 8, 9), 4),
+                              ((1, 3, 3, 5, 6, 7, 8, 9), 6)):
+        data = spaced
+        for i, offset in reversed(list(enumerate(offsets))):
+            data = activity(data, entry if i % 2 == 0 else leave, send, offset)
+        data = activity(data, leave, "wl_begin")
+        report = validate(replay(data, True, 9))
+        histories.append(report.split(" requested_us=")[0])
+        assert f"requested_us={expected} outside_us={10-expected} unknown_us=0" in report
+    assert histories[0] == histories[1] and "omitted_from_tail=4" in histories[0]
+    assert "requested_us=0 outside_us=0 unknown_us=1 " in validate(output)
+    legacy = re.sub(r"/[0-9]+,[0-9]+,[0-9]+", "", result).replace("UFS88 ", "UFS85 ")
+    assert "requested_us=" not in validate(legacy)
 
     # Move the second parent ahead of expiry. The device handler still
     # runs after the waiter clears its slot. Exercise equal timestamps.
@@ -204,10 +224,12 @@ with tempfile.TemporaryDirectory() as tmp:
     detail = validate(packed)
     assert "S+0:30000,1,1,4;E2@4:1;X1@2:0;I29999@8:42" in detail
     assert "I30002@8:42 omitted_from_tail=29998" in detail and "private" not in packed
-    for damaged in (result.replace("I3@8", "I3@18"), result.replace("X1@2", "X2@2"),
+    for damaged in (result.replace("/6,4,0", ""), result.replace("/6,4,0", "/5,5,0"),
+                    result.replace("/6,4,0", "/6,5,0"), result.replace("UFS88 2", "UFS85 2"),
+                    result.replace("I3@8", "I3@18"), result.replace("X1@2", "X2@2"),
                     result.replace("X1@2:0", "X1@2:1"), result.replace("I3@8:42", "I3@8:365"),
                     result.replace(" P=", " S="), result.replace("stop=190", "stop=189"),
-                    result.replace("UFS85 2", "UFS69 2"), result.replace("uic_absent", "uic_present"),
+                    result.replace("UFS88 2", "UFS69 2"), result.replace("uic_absent", "uic_present"),
                     result.replace("status=0x400 enable=0x171ef5", "status=0x400 enable=0x40"),
                     result.replace("gia_irq_handler_exit virq=69", "gia_irq_handler_exit virq=70"),
                     result.replace("/0 uic_enter", "/2 uic_enter"),
@@ -225,7 +247,7 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(sample.replace("[000] d....", "[001] d...."), False)
     for damaged in (trace[:-3], trace.split("wl_end")[0], trace.replace("irq=365", "irq=364"),
                     trace.replace("wl_end", "LOST EVENTS"), trace.replace("ret=-110", "ret=private"),
-                    trace.replace("grizzly85", "wrong"), trace.replace("wl_begin", "wl_end"),
+                    trace.replace("grizzly88", "wrong"), trace.replace("wl_begin", "wl_end"),
                     trace + trace, trace + "x" * 2048):
         replay(damaged, False)
     for broken in (good.replace("1 0", "1 1", 1), good[:-1], good.split("\n", 1)[1],

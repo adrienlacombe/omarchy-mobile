@@ -19,7 +19,7 @@ static size_t used, partial;
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS85 %u %s %u trial=%s %s\n",
+    int n = snprintf(msg, sizeof(msg), "<6>UFS88 %u %s %u trial=%s %s\n",
                      ++sequence, state, rows, trial, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
@@ -103,6 +103,7 @@ enum kind { IRQ, ENTER, EXIT_IDLE };
 struct edge { unsigned index, delta, value; enum kind kind; };
 struct segment {
     unsigned counts[3], total, last, gap;
+    unsigned requested, outside, unknown;
     struct edge recent[4], latest[3];
     char start;
 };
@@ -110,9 +111,17 @@ static struct segment parts[3];
 static unsigned sent, previous, part, stop;
 static int parent, closed, result, expired, idle = -2, initial;
 
+// The parser has already decoded the incoming idle state. Charge the
+// preceding interval to the previous request, including at a segment cut.
+static int prior;
 static void gap(struct segment *s, unsigned delta)
 {
-    if (delta - s->last > s->gap) s->gap = delta - s->last;
+    unsigned elapsed = delta - s->last;
+    if (prior == -2) s->unknown += elapsed;
+    else if (prior == -1) s->outside += elapsed;
+    else s->requested += elapsed;
+    prior = idle;
+    if (elapsed > s->gap) s->gap = elapsed;
     s->last = delta;
 }
 
@@ -125,7 +134,7 @@ static int observe(unsigned now, const char *name, const char *body, unsigned ir
     if (!strcmp(name, "uic_sent") && target) {
         if (sent) return -1;
         sent = now;
-        initial = idle;
+        initial = prior = idle;
         parts[0].start = 'S';
     }
     if (!sent || stop) return 0;
@@ -191,6 +200,7 @@ static int summary(char *buf, size_t size)
             APPEND(";%c%u@%u:%u", "IEX"[e.kind], e.index, e.delta,
                    e.kind == ENTER ? e.value - 1 : e.value);
         }
+        APPEND("/%u,%u,%u", s->requested, s->outside, s->unknown);
     }
 #undef APPEND
     return 0;
@@ -220,7 +230,7 @@ static int record(char *s)
         return observe(now, name, body, 0);
     }
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly85")) return -1;
+        if (live || strcmp(body, "grizzly88")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -303,7 +313,7 @@ static int collect(void)
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
     profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly85", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly88", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;

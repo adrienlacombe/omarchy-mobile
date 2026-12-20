@@ -8,7 +8,7 @@ import re
 
 HEADER = re.compile(rb"^20\d\d-\d\d-\d\d [^\n]* SYSTEM_LAST_KMSG \([^\n]*\)\r?\n", re.M)
 TOKEN = re.compile(rb"\btrial=([0-9a-f]{32})\b")
-BATCH = re.compile(rb"UFS(?:69|85) (\d+) (live|data|end|tail) (\d+) trial=[0-9a-f]{32} (.+)")
+BATCH = re.compile(rb"UFS(?:69|85|88) (\d+) (live|data|end|tail) (\d+) trial=[0-9a-f]{32} (.+)")
 
 
 def records(data):
@@ -23,7 +23,9 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def segment(text, start, end, leaf):
+def segment(text, start, end, leaf, state, accounting):
+    text, sep, totals = text.partition("/")
+    require(bool(sep) == accounting, "wrong activity format")
     header, *edges = text.split(";")
     require(re.fullmatch(r"\d+,\d+,\d+,\d+", header), "invalid activity counts")
     irq, enter, leave, gap = map(int, header.split(","))
@@ -58,10 +60,34 @@ def segment(text, start, end, leaf):
     times = [start] + [seen[i][0] for i in sorted(seen)] + [end]
     gaps = [b-a for a, b in zip(times, times[1:])]
     require(min(gaps) >= 0 and (skip or max(gaps) == gap), "activity timing mismatch")
-    return f"{text} omitted_from_tail={skip}"
+    detail = f"{text} omitted_from_tail={skip}"
+    if accounting:
+        require(re.fullmatch(r"\d+,\d+,\d+", totals), "invalid idle accounting")
+        durations = list(map(int, totals.split(",")))
+        require(sum(durations) == end-start, "idle duration mismatch")
+        # IRQs never change idle state. If idle edges were evicted, the
+        # retained last-of-kind records still determine the next segment's
+        # initial state. Only charge intervals with known transitions.
+        initial_unknown = state == 2
+        transitions = [(i, t, k) for i, (t, k) in sorted(seen.items()) if k != "I"]
+        complete = len(transitions) == enter + leave
+        lower = [0, 0, 0]
+        prev, prev_index = start, 0
+        for i, at, kind in transitions:
+            if complete or (prev_index > skip):
+                lower[state] += at-prev
+            state = int(kind == "X")
+            prev, prev_index = at, i
+        lower[state] += end-prev
+        require(all(a >= b for a, b in zip(durations, lower)), "idle edge mismatch")
+        if durations[2]:
+            require(initial_unknown and (not transitions or durations[2] <= transitions[0][1]-start),
+                    "unexpected unknown interval")
+        detail += " requested_us={} outside_us={} unknown_us={}".format(*durations)
+    return detail, state
 
 
-def activity(rows):
+def activity(rows, accounting=False):
     # Validate routing from the raw rows, independently of the provisional
     # parent used by the reader. A post-wl_end tail is never a substitute.
     parsed = []
@@ -158,11 +184,13 @@ def activity(rows):
     require(len(summary) == len(cuts)+2 and re.fullmatch(r"idle=(-[12]|\d{1,3})", summary[0])
             and int(summary[0][5:]) <= 255 and summary[1] == f"stop={parsed[stop][0]-base}", "bad shutdown boundary")
     parts = [outcome, f"result={ret}", summary[0], summary[1]]
+    state = {-2: 2, -1: 1}.get(int(summary[0][5:]), 0)
     cuts.sort()
     for token, (i, label), (j, _) in zip(summary[2:], cuts, cuts[1:]+[(stop, "")], strict=True):
         require(token.startswith(label+"="), "wrong activity segment")
-        parts.append(f"{label}+{parsed[i][0]-base}:" +
-                     segment(token[2:], parsed[i][0]-base, parsed[j][0]-base, leaf))
+        detail, state = segment(token[2:], parsed[i][0]-base, parsed[j][0]-base,
+                                leaf, state, accounting)
+        parts.append(f"{label}+{parsed[i][0]-base}:{detail}")
     return " ".join(parts)
 
 
@@ -231,7 +259,7 @@ def check(before, after):
     candidates = []
     for entry in records(after):
         lines = [line for line in entry.splitlines() if
-                 b"UFS69 " in line or b"UFS85 " in line or b"grizzly-reset: trial=" in line or
+                 re.search(rb"UFS(?:69|85|88) ", line) or b"grizzly-reset: trial=" in line or
                  (b"timed warm return requested" in line and b"trial=" in line)]
         if not lines:
             continue
@@ -248,14 +276,15 @@ def check(before, after):
     if len(candidates) != 1:
         raise ValueError(f"expected one new trial, found {len(candidates)}")
     entry, lines = candidates[0]
-    modern = any(b"UFS85 " in line for line in lines)
+    versions = {v for line in lines for v in re.findall(rb"UFS(69|85|88) ", line)}
+    require(len(versions) == 1, "missing or mixed collector versions")
+    modern = b"69" not in versions
     seq = count = 0
     rows = []
     ended = False
     for line in lines:
-        if b"UFS69 " not in line and b"UFS85 " not in line:
+        if not re.search(rb"UFS(?:69|85|88) ", line):
             continue
-        require(modern == (b"UFS85 " in line), "mixed collector versions")
         match = BATCH.search(line)
         if not match:
             raise ValueError("incomplete or malformed collector stream")
@@ -279,7 +308,7 @@ def check(before, after):
             sum(b"timed warm return requested deadline_s=120 outer_binds_verified=0" in line
                 for line in lines) != 1):
         raise ValueError("warm policy or 120-second request unconfirmed")
-    detail = activity(rows) if modern else ""
+    detail = activity(rows, b"88" in versions) if modern else ""
     return (f"fresh batches={seq} rows={count} {clock_timing(rows, modern)} {detail} "
             f"arm_seen={b'armed deadline_s=120 clock=boottime' in entry} "
             f"restart_seen={b'reboot: Restarting system' in entry} "
