@@ -18524,6 +18524,76 @@ Composer gadget. Fastboot recorded Volume Down and one B attempt.
 Stock A booted with matching fingerprint and vbmeta digest, verity
 and SELinux enforcing.
 
+###### Offline first 0x1560 comparison after v86
+
+**The extra time preceded the parent handler.** Use the first
+`0x1560=2` with IE 0x470 in each boot. Do not mix in the second
+write with IE 0x171ef5. Rechecking the nine v64–v81 delivery
+captures above, v84 and both v85 runs gave 12 earlier first writes.
+Each had zero misses and a closed parent 410 with the mapped UFS
+action. Times in µs on the mono clock from uic_sent unless noted.
+
+| Interval | Earlier 12 | v86 |
+| --- | ---: | ---: |
+| Send to parent | 1–261 | 1168 |
+| Parent to result | 29–41 | 37 |
+| Send to result | 30–300 | 1205 |
+
+On v86 CPU 0 entered IRQ 365 at +1171 and UFS at +1172. First
+IS was 0x400 at +1177. The post-IS/IE probe at +1179 still saw
+command 2 and the correct selector. Acknowledgement was bracketed
+at +1181 and +1185, lock at +1186 and +1187, matching reply at
++1193 and CPU 6 result zero at +1205. The second 0x1560 took 40 µs.
+The first 0x1580 already succeeded. No slow acknowledgement, lock
+or waiter recovery is needed to explain the first 0x1560 duration.
+
+**Use the shared probe for older logs.** The first v63 and v72
+writes reached the same post-IS/IE site at +1713 and +7351 and
+succeeded at +1740 and +7368. Neither measured the parent. The
+earlier 2.698683 s dispatch below uses the retained v62 comparison.
+The other two failures were rechecked against saved trace rows.
+
+| Failed first 0x1560 | Send to result | Send to post-IS/IE | Result to post-IS/IE |
+| --- | ---: | ---: | ---: |
+| Earlier dispatch at 2.698683 s | 501336 | 875605 | 374269 |
+| v62 retry | 513404 | 928851 | 415447 |
+| v79 | 505658 | 793749 | 288091 |
+
+The first result interval is derived by subtraction. All three
+reported a cleared command at the late probe and no matching reply.
+Across eight 0x1560 and one 0x1580 startup failures the dumps showed
+bit 10 pending and enabled by the time of the dump. None captured
+parent entry or the assertion edge. A pending dump after expiry
+cannot prove readiness before expiry. Keep printk intervals separate.
+The v86 delay is not evidence that these failures have the same cause.
+
+**Measurement gap.** Before parent entry v86 recorded ten CPU 0
+idle exits, nine entries, no competing IRQ action and a maximum
+131 µs gap. Only the final eight transitions survived individually.
+Their four state-1 entry-to-exit spans were 128, 129, 128 and 8 µs.
+The final exit preceded parent by 3 µs. Do not extrapolate that
+pattern across the eleven omitted transitions.
+
+A private BusyBox replay held the phase length, counts, endpoints,
+longest gap and eight-event tail fixed. Two synthetic histories
+produced identical packed reports despite 1156 versus 516 µs
+inside idle requests. A scratch exporter accumulated time by prior
+state before each transition and phase end. It distinguished both
+cases (12 versus 652 µs outside requests), with zero unknown time.
+The existing dual-lane, loss, batch and shutdown mapping tests passed.
+These are examples, not estimates of actual v86 residency.
+
+D1 saves the idle callback return at Image 0x12d2830. The normal
+exit event at 0x12d2860 precedes the negative-result check at
+0x12d2880 and rejection accounting at 0x12d29c0. An exit therefore
+does not prove a successful suspension. For a future diagnostic,
+retain requested, outside-request and unknown time separately per
+phase. Require their sum to equal duration, split at expiry, preserve
+ties and enforce the batch budget. Use existing events only. Keep
+the 500 ms UIC and 50 ms NOP waits, IRQ routing, power policy and
+stock retry decisions unchanged. A retry while a prior completion
+is outstanding risks associating it with the wrong command.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
