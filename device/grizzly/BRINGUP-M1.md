@@ -18675,6 +18675,67 @@ guard passed. USB continuity remained inconclusive. Fastboot
 recorded Volume Down and one B attempt. Stock A booted with matching
 fingerprint and vbmeta digest, verity and SELinux enforcing.
 
+###### Offline CPU 0 idle comparison after v87
+
+**Idle requests overlap most of the longer successful waits.**
+They do not establish why UFS service was late. Rechecked 36
+successful lane writes across 14 captures with parent 410, mapped
+IRQ 365, first IS 0x400 and matching replies. Only v84, v86 and
+v87 retained pre-parent transition detail. Split at parent entry
+to exclude idle requests during waiter recovery. Times in µs from
+send, grouped descriptively across both selectors and occurrences.
+No competing IRQ action was recorded before parent in these 12.
+
+| CPU 0 before parent | Writes | To parent | Inside requests | Outside requests |
+| --- | ---: | ---: | ---: | ---: |
+| No new entry | 7 | 2–8 | 0–4 | 2–6 |
+| One re-entry | 4 | 101–148 | 95–144 | 4–14 |
+| Nine re-entries, v86 first 0x1560 | 1 | 1168 | 511–1162 | 6–657 |
+
+The last row gives bounds. The first 118 µs and 393 of the final
+399 µs were inside requests. The intervening 651 µs cannot be
+partitioned from the retained edges. In all five re-entry cases
+the last exit preceded parent by 2–8 µs.
+
+All four v87 sends started in state 1. The second 0x1560 took
+122 µs longer to parent than the first, with 120 more inside
+requests and 2 more outside. For 0x1580 the first took 118 µs
+longer, with 108 more inside and 10 more outside. The slower
+occurrence switched selectors. The interrupt enables also differed
+between passes. A longer controller wait can itself allow re-entry.
+D1 emits the exit before checking for rejected idle and before
+normal IRQ re-enable. Neither hardware residency nor time from
+physical IRQ assertion to wake can be derived from these gaps.
+
+**Expired waits.** None of the nine lane timeouts captured both
+idle transitions and parent entry. Status was pending and enabled
+at the later dumps. The three timed 0x1560 failures reached the
+shared post-IS/IE probe 288091–415447 µs after the failed result,
+with the slot already clear. That site is later than parent entry.
+There is no timestamp for when completion first became pending.
+
+Keep the 28 shutdown timeouts separate. Both v85 runs, v86 and
+v87 completed 0xd085 after an exit, re-entry and exit. Of 185–207 µs
+to parent, 181–200 were inside requests and 4–7 outside. The last
+exit preceded parent by 3–5 µs. The v66 timeout had expiry at
++530659 and the next parent at +531729, without idle accounting.
+The 1070 µs between those events cannot explain the preceding wait.
+
+**Next measurement.** The shutdown reader keeps four recent edges
+and the latest of each kind per segment. An offline counterexample
+starts in state 1 and alternates exits and entries at 100, 110,
+210, 240, 340, 370, 440 and 470 ms. Move only the second and fourth
+edges to 200 and 310 ms. At a synthetic expiry of 530659 µs both
+reports have identical counts, tail, latest edges and 100 ms maximum
+gap, yet requested time changes from 430659 to 270659 µs.
+
+Accumulate requested, outside and unknown time in the shutdown
+reader before replacing the prior state. Split at expiry and parent
+in observed order and check each sum against segment length.
+Retain the tail and validate transport size offline. This can test
+whether the same overlap occurs during expiry. It cannot date IRQ
+assertion. Keep both timeouts, power settings and IRQ routing intact.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
