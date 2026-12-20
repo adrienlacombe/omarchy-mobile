@@ -19310,6 +19310,94 @@ was logged at 120.032059 s. USB continuity was inconclusive. Fastboot
 recorded Volume Down and one B attempt. Stock A booted with matching
 D1 fingerprint and vbmeta digest, verity and SELinux enforcing.
 
+###### Offline comparison of the two v91 retry delays
+
+Re-decoded both copies from v89, v90 and both v91 boots. The two
+longer intervals on the retry occurred on different 0x1580 writes
+and on opposite sides of the matching UFS reply. All times are µs.
+
+**Second write, CPU 6.** From dispatch the parent ran at +9, reply
+at +31, waking at +34, CPU 0 IPI send at +35 and the probe after
+complete at +37. CPU 6 logged idle exit at +157, function-call
+entry at +162, wakeup at +164, switch-in at +170 and result at +183.
+Thus 120 of the 122 µs from send to exit elapsed after the completion
+call had already returned on CPU 0. Only 6 µs separated wakeup from
+switch-in. All eight v91 waits returned with 125 ticks left.
+
+The seven state 0 windows took 1–3 µs from IPI send to exit. Two
+of those sends came 22 µs after idle entry, exactly the spacing of
+the state 1 send. They took 1 and 3 µs. The state 1 request lasted
+144 µs, with waking to exit at 123 µs versus 128 and 111 on the two
+v90 state 1 requests. Only v91 timestamps the IPI send.
+
+The saved D1 Image matches the disassembly input byte for byte.
+On the queued wake path, try_to_wake_up calls __ttwu_queue_wakelist
+at 0xab768. The queue helper traces the send at 0x1be3ac before
+arch_send_call_function_single_ipi at 0x1be34c, which calls
+__ipi_send_mask at 0x115e4c. These calls run inside the observed
+signal bracket. This bounds sender work but cannot date receipt.
+The domain idle path calls psci_cpu_suspend_enter at 0x12d5a70
+and runs domain and CPU PM cleanup before the idle exit trace.
+The request and exit markers surround the driver call at 0x12d282c.
+Exit at 0x12d2860 precedes local IRQ enable at 0x12d287c. The miss
+check follows that enable and skips negative driver returns at
+0x12d2880. Absence of a miss cannot prove admission or residency.
+
+**First write, CPU 0.** Compare the same first 0x1580=2 after
+0x15a8 with IE 0x470. Prior gap starts at previous parent exit.
+Age is time since the last idle request at send. The next two
+columns partition send to parent. The last three cover the handler
+and waiter through the result.
+
+| Boot | Prior gap | State | Age | Requested | Outside | Parent to first IS | First IS to reply | Reply to result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| v89 | 72 | 1 | 70 | 97 | 13 | 19 | 41 | 15 |
+| v90 | 72 | 1 | 70 | 118 | 14 | 21 | 34 | 20 |
+| v91 | 72 | 0 | 71 | 0 | 9 | 6 | 10 | 19 |
+| v91 retry | 73 | 1 | 72 | 284 | 24 | 24 | 37 | 26 |
+
+The retry spent 284 of 308 µs inside one existing request, with no
+other recorded IRQ action before parent entry. Compared with v90,
+166 of the extra 176 µs overlapped that request. CPU 0 exited at
++284, parent 410 entered at +308, IRQ 365 at +314 and the first
+IS sample showed 0x400 at +332. Reply arrived at +369 and result
+at +395. The initial v91 idle exit tied the send at trace resolution.
+The retry's CPU 6 IPI send to exit took just 2 µs on this write.
+
+Entry 19 maps CPU 0 state 1 to cpu-lit-c2 and CPU 6 state 1 to
+cpu-big-c2. Entry, exit and minimum residency values are 120/300/1800
+and 80/400/1300 respectively. These parameters cannot convert either
+request interval into a measured physical exit latency. A controller
+still working while the CPU sleeps gives the same ordering.
+
+**Timeout comparison.** D1 stores completion before waking the task.
+A slow switch back after that store cannot explain the missing reply
+on the timed lane failures. On v79 the first 0x1560 returned -110 at
++505658 and the post-IS/IE probe found a cleared command at +793749.
+Rechecking v79, the retry rescue and the 0x1580 return-check rescue
+places pending and enabled dumps 377, 378 and 357 µs after the timeout
+messages. The dumps give no earlier assertion timestamp. The 308 µs
+pre-parent interval is in the phase worth measuring, but accounts
+for under 0.062% of the 500 ms wait.
+
+The retained v66 shutdown comparison has expiry at +530659 and
+next parent at +531729 with the pointer already clear. In v84
+the CPU 0 warning followed the timeout message by 103 µs on the
+printk clock. Neither failure has the complete idle and IPI history.
+The retry's 0xd085 succeeded at +239. Keep the nine startup failures
+and 28 shutdown timeouts separate.
+
+**Remaining measurement gap.** The driver return moves from w0 to
+w20 at 0x12d2830. D1 passes that value to the Android CPU idle exit
+hook at 0x12d2864–0x12d286c. The saved symbol map has event_cpu_idle
+and event_cpu_idle_miss but no corresponding event descriptor for
+the Android hook. Do not assume it is available through tracefs.
+Before another trial, check whether existing runtime PM resume
+events cover the domain resume on both CPUs and can distinguish
+it from unrelated devices without adding probes in idle code.
+Preserve the expiry and late-parent tail. These timings do not
+justify changing power policy, IRQ routing or either timeout.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
