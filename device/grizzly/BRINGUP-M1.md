@@ -18965,6 +18965,56 @@ USB continuity was inconclusive. Fastboot recorded Volume Down and
 one B attempt. Stock A booted with matching fingerprint and vbmeta
 digest, verity and SELinux enforcing.
 
+###### Offline v89 reply to result and rescue reconstruction
+
+Across 30 successful startup writes in nine saved captures (v80,
+v81, v84, both v85 runs and v86–v89), 27 reply-to-result intervals
+were 10–20 µs. The median was 13 µs. Match each selector and zero
+result before the next dispatch. All replies were on CPU 0 and
+all results on the sending CPU 6. The eight earlier second 0x1560
+writes took 11–14 µs from reply to result.
+
+| Longer interval | Send to parent | Reply to waiter lock probe | Lock probe to result | Reply to result |
+| --- | ---: | ---: | ---: | ---: |
+| v86 second 0x1580 | 5 | 129 | 7 | 136 |
+| v89 second 0x1580 | 8 | 44 | 5 | 49 |
+| v89 second 0x1560 | 3 | 117 | 6 | 123 |
+
+All columns are µs on the trace clock. On the last row, relative
+to send, CPU 0 observed the reply at +19, left the UFS handler at
++25 and closed the parent at +28. Its next state-0 request at +29
+followed interrupt servicing. CPU 6 reached the waiter probe at
++136, bracketed the active-pointer clear at +138 and +141 and
+reported zero at +142. The 108 µs after parent exit and before
+the waiter probe cannot be time spent acquiring that host lock.
+
+D1 Image disassembly places the reply probe at the ARG3 store
+(0xebb6b0), before the completion call at 0xebb6c4. The waiter
+returns from its timed wait at 0xeb39dc, tests the return and loads
+the result byte before the probe at 0xeb39e4. Lock acquisition
+is called at 0xeb39ec. The gap includes completion signalling and
+waiter progress. The trace cannot tell whether CPU 6 slept, ran
+other work or was interrupted. In contrast, the three timed lane
+failures had already cleared the command by the late IRQ probe.
+
+To separate these costs, bracket the completion call and wait
+return and correlate the sender TID with bounded scheduler wakeup
+and switch events plus local IRQ and idle edges. Follow migration
+and allow a wait that never sleeps. Keep the CPU 0 capture separate.
+There is no evidence here for changing timeout, routing or power.
+
+The private rescue was rebuilt from the earlier inventory sources
+and retained D1 components. The reader and isolation DTBO matched
+their pins. Zeroing only alignment padding in the offline merged
+tree reproduced the board pin with identical decoded DTS. The
+generic ramdisk prefix matched two retained builds. The new
+test-signed init_boot has a different identity. No original image
+pin was changed. The 3381112-byte inventory compressed to 1597549
+bytes. Initrd and FDT upper bounds remained 0x8903a56a and
+0x8a0b2e97. Archive, AVB, manifest, transport tests and saved
+capacity and vendor_boot readback checks passed offline. This
+does not establish a successful boot or a fresh backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
