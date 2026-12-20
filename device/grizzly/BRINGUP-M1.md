@@ -56,7 +56,8 @@
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
   was the [v79 retry rescue](#attended-v79-retry-stopped-in-backup-rescue).
   The ninth, the [return-check rescue](#attended-fastboot-return-check-after-v80),
-  failed at the earlier write of `0x1580=2`.
+  failed at the earlier write of `0x1580=2`. See the [two-selector
+  comparison](#offline-comparison-of-both-d1-lane-attributes-after-v80).
   The [first six dumps](#offline-d1-lane-completion-comparison-after-v62)
   and [both v79 dumps](#offline-comparison-of-both-v79-ufs-stops) showed
   completion pending and enabled after timeout. The assertion time is
@@ -17610,6 +17611,70 @@ one B try left, select and verify A immediately.
 Stock A completed boot with the original D1 fingerprint, vbmeta digest
 and verified boot state, with verity and SELinux enforcing. Another
 trial needs separate approval and a fresh verified backup.
+
+###### Offline comparison of both D1 lane attributes after v80
+
+The earlier tables count the first and second **observed 0x1560**
+commands in a boot. There is also an earlier 0x1580 command. In
+D1 ufs.ko, ufs_google_link_startup_notify sets up a local DME_SET
+of 2 for each selector. The calls to ufshcd_dme_set_attr at 0xa588
+and 0xa5a4 use 0x15800000 and 0x15600000 respectively. The nonzero
+branch at 0xa58c bypasses the second call. Both errors converge at
+0xa698 with the failing attribute, before power mode 0x44 or 0x88.
+Thus a 0x1560 failure on this path follows a successful 0x1580.
+The return-check rescue stopped one command earlier.
+
+| Retained startup errors | Count | Timeout message to CPU 0 warning |
+| --- | ---: | ---: |
+| 0x1580, return-check rescue | 1 | 352,250 µs |
+| 0x1560, through the v62 retry | 6 | 108,065–415,470 µs |
+| 0x1560, v79 fixture and retry rescue | 2 | 288,113 and 340,477 µs |
+
+For all nine, the first dump after timeout showed IS/IE 0x400/0x470,
+command 2, the corresponding shifted selector and zero ARG2/ARG3.
+The CPU 0 warning reported unhandled 0x400. On the last three boots,
+IS was still set 357–378 µs after the timeout message and clear in
+the dump following the warning. These printk intervals overlap.
+They cannot date hardware assertion, establish a successful command
+reply or distinguish controller delay from interrupt delivery delay.
+A defect specific to the 0x1560 write cannot explain all nine.
+
+**Positive controls.** In v63, both v64 runs, v65 through the first
+v67, v68, v69 and v80, all nine complete timing exports had 21 probes
+with zero misses. The pre-dispatch history contains the CPU 0 IRQ
+probe for command 2 with 0x15800000, IS/IE 0x400/0x470, a present
+slot and handled exit. The first 0x1560 dispatch followed that
+0x1580 status probe by 22–44 µs. This is a gap between probes.
+The 0x1580 send time was filtered out. First 0x1560 send to result
+took 30–1,740 µs with return zero. Later 0x1560 IRQs used 0x171ef5.
+The D1 kernel also builds 0x1580 and 0x1560 commands at Image offsets
+0xeb4dc0 and 0xeb4ea8. Preserve phase and occurrence alongside the
+selector rather than treating every write as initial link setup.
+
+**Diagnostic fix checked offline.** The current lane filter and both
+export paths match only 0x15600000. A private BusyBox replay widened
+the filter to cmd 2 and either exact selector, tracked the selector
+from dispatch to result and kept the late interrupt window open for
+a cleared slot. Test an early 0x1580 timeout alone, a 0x1560 timeout
+after 0x1580 succeeds, and two successful pairs. Reject mismatched
+results, missing sends, missing success replies and unclosed parents.
+Keep explicit zero-command IRQs after expiry. Never assign those to
+a new command by selector alone.
+
+With four separated synthetic windows and 240 input rows, 16 rows
+of context per side selected 208 rows, exceeding the 192-row cap.
+Eight per side selected 144 and retained all four dispatches, sends,
+IRQ probes, replies, results and parent exits. A larger in-window
+burst still failed closed. Check each lane independently and require
+the mapped parent to close in the exported evidence. This replay
+does not validate live filters, buffer capacity or probe timing.
+
+Keep the stock 500 ms wait, IRQ routing, rescue, NV guard and return
+policy unchanged. Do not retry a write with an outstanding completion.
+A future timing fixture should cover both selectors using the existing
+probes and compare parent, leaf, handler entry, first IS and slot clear
+on one clock. It cannot observe an earlier failure in a separate
+unmodified backup rescue.
 
 ###### Attended stock D1 BE trace
 
