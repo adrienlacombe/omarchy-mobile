@@ -17741,6 +17741,65 @@ was inconclusive without a Composer gadget. Stock A booted with
 the original D1 fingerprint and vbmeta digest, verity and SELinux
 enforcing. A new backup is required before another B trial.
 
+###### Offline pre-interrupt comparison after v81
+
+Use the mono uic_sent probe as zero. Match each active selector to
+its response and the CPU 0 parent 410 enclosing the mapped IRQ 365
+action. A previous parent may exit between dispatch and send, as for
+the second v81 0x1580. Do not assume adjacent rows or pair by
+timestamp alone. The following 20 successful writes in nine captures
+(v64 twice, v65 through the first v67, v68, v69, v80 and v81) have
+complete exports and zero misses across 21 probes. Only v81 retained
+sends for both selectors. Ranges are µs, grouped by the interrupt enable value.
+
+| Selector | IE | Writes | Send to parent | Parent to result |
+| --- | --- | ---: | ---: | ---: |
+| 0x1580 | 0x470 | 1 | 163 | 40 |
+| 0x1560 | 0x470 | 9 | 1–133 | 29–41 |
+| 0x1580 | 0x171ef5 | 1 | 11 | 40 |
+| 0x1560 | 0x171ef5 | 9 | 4–259 | 37–44 |
+
+Parent to UFS entry took 3–7 µs and parent to first IS 6–11 µs.
+In all eleven windows with send to parent of 129–133 µs, the first
+recorded CPU 0 idle transition was 117–121 µs after send and 11–14 µs
+before parent entry. This correlation cannot identify wake latency.
+The first v81 0x1560 had its first idle event 39 µs **after** parent
+entry. The v66 first idle event preceded send by 3 µs.
+
+**Failure bounds.** Compare startup only. Across eight 0x1560
+failures, the pending IS/IE dump to CPU 0 unhandled warning spans
+107,709–415,099 µs on the printk clock. The single 0x1580 failure
+falls inside that range at 351,893 µs. Eight logs were rechecked
+directly. The 3.204799 s case uses the retained
+[earlier table](#offline-d1-cpu-0-interrupt-delivery-comparison)
+and saved analysis because its original excerpt was unavailable.
+Both selectors were pending and enabled by the dump. None of these
+failures records parent entry. The three timed 0x1560 failures
+reached the post-IS/IE probe 793,749–928,851 µs after send with a
+cleared command. No such send interval exists for the failed 0x1580.
+Do not apply control handler durations to failures or combine clocks.
+
+D1 stores first IS and a timestamp at HBA offsets 0x2b0 and 0x2b8
+(Image 0xebb574–0xebb57c). The last-interrupt print loads that pair
+at 0x3ffd7c and 0x3ffd8c without a selector. It cannot date assertion
+or exclude a handler delayed before the stores.
+
+**Fix the measurement first.** The current CPU 0 summary covers
+dispatch through result or late exit. In a private packed BusyBox
+replay, moving just the middle of three idle transitions across
+parent entry produced byte-identical exports. A prototype snapshot
+at candidate parent entry, selected at the mapped UFS action,
+distinguished two versus one pre-parent transitions in that replay.
+
+For a follow-up, retain the last idle state at send (unknown if
+missing), then count idle entries, exits and other IRQs with first,
+last and longest quiet interval up to the matching parent. Split at
+expiry if it comes first. Keep unmatched parents and overlapping
+handlers inconclusive. Preserve cleared-slot evidence and require
+the parent to close. Reuse existing events without new MMIO. No
+evidence supports changing CPU idle, routing, the 500 ms wait or
+retrying either write while a completion might still arrive.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
