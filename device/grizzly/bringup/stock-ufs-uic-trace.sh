@@ -37,6 +37,17 @@ stock_ufs_delivery_enable() {
     for route_event in gia_domain_map gia_irq_unmask; do
         stock_ufs_delivery_event "irq_gia/$route_event" "$route_node && hwirq == 26" || return 1
     done
+    if [ "${ufs_mode:-}" = irq-timing-v5 ]; then
+        stock_ufs_delivery_event sched/sched_switch 'CPU == 6' &&
+            stock_ufs_delivery_event sched/sched_migrate_task 'orig_cpu == 6 || dest_cpu == 6' &&
+            stock_ufs_delivery_event sched/sched_waking 'target_cpu == 6 || CPU == 0' &&
+            stock_ufs_delivery_event sched/sched_wakeup 'target_cpu == 6 || CPU == 0' &&
+            stock_ufs_delivery_event irq/irq_handler_exit 'CPU == 6' &&
+            stock_ufs_delivery_event irq/irq_handler_entry 'CPU == 0 || CPU == 6 || name == "ufshcd"' &&
+            stock_ufs_delivery_event power/cpu_idle 'cpu_id == 0 || cpu_id == 6' || return 1
+        stock_inventory_log 'UFS delivery armed HSIO input=26 CPU0 and CPU6 waiter'
+        return $?
+    fi
     stock_ufs_delivery_event irq/irq_handler_entry 'CPU == 0 || name == "ufshcd"' &&
         stock_ufs_delivery_event power/cpu_idle 'cpu_id == 0' || return 1
     stock_inventory_log 'UFS delivery armed HSIO input=26 CPU0 IRQ and idle'
@@ -134,6 +145,14 @@ stock_ufs_uic_trace_enable() {
     stock_ufs_uic_add uic_irq "ufshcd_intr+0xe0 status=%x20:x32 enable=%x0:x32 $command" \
         "$irq_filter" || return 1
     command='cmd=+0(%x27):u32 arg1=+4(%x27):x32'
+    # D1: bracket complete(cmd + 0x18). Filter the other branch to
+    # +0x19c and sample the wait return before the timeout test.
+    if [ "${ufs_mode:-}" = irq-timing-v5 ]; then
+        stock_ufs_uic_add uic_signal "ufshcd_intr+0x194 $command" "$lane_filter" &&
+        stock_ufs_uic_add uic_signalled "ufshcd_intr+0x19c $command pending=%x22:x32" "($lane_filter) && (pending & 0x400)" &&
+        stock_ufs_uic_add uic_resumed 'ufshcd_wait_for_uic_cmd+0x38 cmd=+0(%x19):u32 arg1=+4(%x19):x32 left=%x0:u64' "$lane_filter" ||
+            return 1
+    fi
     # At +0x184 stock has copied the ARG2 result into RAM and has just read ARG3.
     stock_ufs_uic_add uic_reply "ufshcd_intr+0x184 $command arg2=+8(%x27):x32 arg3=%x0:x32" "$command_filter" &&
     stock_ufs_uic_add uic_power_irq "ufshcd_intr+0x1ac $command pending=%x22:x32" "$power_filter"
@@ -158,7 +177,9 @@ stock_ufs_uic_timing_dump() {
     if [ "${ufs_delivery:-no}" = yes ]; then delivery=1; fi
     dual=0
     if stock_ufs_dual_lane; then dual=1; fi
-    timing_output=$("$ufs_trace_bb" awk -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
+    waiter=0
+    if [ "${ufs_mode:-}" = irq-timing-v5 ]; then waiter=1; fi
+    timing_output=$("$ufs_trace_bb" awk -v waiter="$waiter" -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
         BEGIN {
             context=(dual ? 8 : 16)
             limit=(delivery ? 192 : 128)
@@ -271,6 +292,62 @@ stock_ufs_uic_timing_dump() {
             }
             window=0
         }
+        # Only the sender TID and numeric CPU/IRQ data leave the ring.
+        # Keep the first four and last eight edges, not an unbounded log.
+        function edge(kind,value,    rec) {
+            rec=kind ":" value "@" (now_us-origin)
+            if (nw<4) head[nw]=rec
+            else ring[nw%8]=rec
+            nw++
+        }
+        function waiter_event(    a,b,p,q,state) {
+            if (name=="irq_handler_exit" || (name=="irq_handler_entry" && cpu+0==6 && body !~ / name=ufshcd$/)) {
+                if (cpu+0!=6 || body !~ /^irq=[0-9]+ (name|ret)=/) bad++
+                else if (active) edge(name=="irq_handler_exit" ? "end" : "irq",substr(body,5,index(body," ")-5))
+                return 1
+            }
+            if (name=="cpu_idle" && cpu+0==6) {
+                if (body !~ /^state=[0-9]+ cpu_id=6$/) bad++
+                else if (active) edge("idle",substr(body,7,index(body," ")-7))
+                return 1
+            }
+            if (name !~ /^sched_/) return 0
+            if (!active) return 1
+            if (name=="sched_switch") {
+                if (cpu+0!=6 || split(body,a," ==> ")!=2) { bad++; return 1 }
+                if (a[1] ~ / prev_pid=[0-9]+ prev_prio=[0-9]+ prev_state=[A-Za-z+|]+$/ &&
+                    a[2] ~ / next_pid=[0-9]+ next_prio=[0-9]+$/) {
+                    sub(/^.* prev_pid=/,"",a[1]); sub(/^.* next_pid=/,"",a[2])
+                    state=a[1]; sub(/^.* prev_state=/,"",state)
+                } else if (a[1] ~ /:[0-9]+ \[[0-9]+\] [A-Za-z+|]+$/ && a[2] ~ /:[0-9]+ \[[0-9]+\]$/) {
+                    sub(/^.*:/,"",a[1]); sub(/^.*:/,"",a[2])
+                    state=a[1]; sub(/^.* /,"",state)
+                } else { bad++; return 1 }
+                if (a[1]+0==tid) edge("out",state ~ /^R/ ? 1 : 0)
+                if (a[2]+0==tid) edge("in",6)
+                return 1
+            }
+            if (body !~ / pid=[0-9]+ prio=[0-9]+ /) { bad++; return 1 }
+            sub(/^.* pid=/,"",body)
+            if (body+0!=tid) return 1
+            if (name=="sched_migrate_task" && body ~ / orig_cpu=[0-9]+ dest_cpu=[0-9]+$/) {
+                sub(/^.* dest_cpu=/,"",body)
+                edge("move",body+0)
+                moved=1
+            } else if ((name=="sched_waking" || name=="sched_wakeup") && body ~ / target_cpu=[0-9]+$/) {
+                sub(/^.* target_cpu=/,"",body)
+                edge(name=="sched_waking" ? "waking" : "wake",body+0)
+                if (body+0!=6) moved=1
+            } else bad++
+            return 1
+        }
+        function waiter_report(    i,skip) {
+            skip=(nw>12 ? nw-12 : 0)
+            printf "waiter lane=%d tid=%d send_cpu=%d result_cpu=%d moved=%d count=%d omitted=%d",lanes,tid,sender,cpu,moved,nw,skip
+            for (i=0;i<nw && i<4;i++) printf " %s",head[i]
+            for (i=4+skip;i<nw;i++) printf " %s",ring[i%8]
+            printf "\n"
+        }
         function route(    f,n,irq,hw) {
             if (name=="cpu_idle") {
                 if (cpu+0 || body !~ /^state=[0-9]+ cpu_id=0$/) bad++
@@ -349,6 +426,7 @@ stock_ufs_uic_timing_dump() {
         /LOST EVENTS/ { lost++; next }
         {
             if (!match($0, /\[[0-9]+\]/)) { bad++; next }
+            prefix=substr($0,1,RSTART-1)
             cpu=substr($0, RSTART+1, RLENGTH-2)
             if (!match($0, /[0-9]+\.[0-9]+: [a-z_]+: /)) { bad++; next }
             split(substr($0, RSTART, RLENGTH), event, ": ")
@@ -369,6 +447,7 @@ stock_ufs_uic_timing_dump() {
                 }
             } else {
                 if (!delivery) { bad++; next }
+                if (waiter && waiter_event()) next
                 if (!route()) next
             }
             row=event[1] " cpu=" cpu " " name " " body
@@ -389,6 +468,14 @@ stock_ufs_uic_timing_dump() {
             if (dual && lane && body !~ /(^| )cmd=2( |$)/) bad++
             if (lane && name=="uic_dispatch") {
                 if (active || (delivery && late)) bad++
+                if (waiter) {
+                    nw=moved=signal=signalled=resumed=locked=0
+                    origin=now_us
+                    if (!match(prefix,/-[0-9]+[[:space:]]+$/)) bad++
+                    tid=substr(prefix,RSTART+1)+0
+                    sender=cpu+0
+                    if (!tid) bad++
+                }
                 attr=selector
                 occurrence=++seen_attr[attr]
                 sent=reply=status_seen=0
@@ -404,6 +491,21 @@ stock_ufs_uic_timing_dump() {
             # IRQ in the open window without inventing a selector for it.
             if (dual && lane && name!="uic_dispatch") {
                 if (!active || selector!=attr) bad++
+                if (waiter) {
+                    if (name ~ /^uic_(sent|resumed|wait_lock|read_result)$/) {
+                        if (!match(prefix,/-[0-9]+[[:space:]]+$/) || substr(prefix,RSTART+1)+0!=tid) bad++
+                        if (cpu+0!=sender) moved=1
+                        if (name=="uic_sent") sender=cpu+0
+                    }
+                    if (name=="uic_signal" && (!reply || ++signal!=1 || !paired[cpu])) bad++
+                    if (name=="uic_signalled" && (!signal || ++signalled!=1 || !paired[cpu])) bad++
+                    if (name=="uic_resumed" && (!sent || ++resumed!=1 || body !~ / left=[0-9]+$/)) bad++
+                    if (name=="uic_wait_lock" && (!resumed || ++locked!=1)) bad++
+                    if (name=="uic_read_result") {
+                        if (!locked || reply!=signalled || signal!=signalled) bad++
+                        waiter_report()
+                    }
+                }
                 if (name=="uic_sent") {
                     if (++sent!=1 || phase!="") bad++
                     boundary("pre_parent",now_us)
@@ -505,7 +607,9 @@ EOF_TIMING
     else
         stock_inventory_log "UFS UIC timing $timing_profile" || return 1
     fi
-    [ "$timing_profile" = 'profile probes=21 missed=0' ] || return 1
+    expected_probes=21
+    if [ "$waiter" = 1 ]; then expected_probes=24; fi
+    [ "$timing_profile" = "profile probes=$expected_probes missed=0" ] || return 1
     case $timing_summary in *' complete=1') return 0 ;; *) return 1 ;; esac
 }
 

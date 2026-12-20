@@ -19015,6 +19015,57 @@ bytes. Initrd and FDT upper bounds remained 0x8903a56a and
 capacity and vendor_boot readback checks passed offline. This
 does not establish a successful boot or a fresh backup.
 
+###### Offline v90 UFS completion and CPU 6 waiter trace
+
+The combined irq-timing-v5 startup script now brackets the D1
+completion call and the sender's return from its timed wait. Both
+0x1580 and 0x1560 use the existing selector filters. The new sites
+sample registers and command RAM only.
+
+| Probe | D1 site | Meaning |
+| --- | --- | --- |
+| uic_signal | ufshcd_intr+0x194 | Before preparing the completion argument |
+| uic_signalled | ufshcd_intr+0x19c | After complete returns, require pending bit 10 |
+| uic_resumed | ufshcd_wait_for_uic_cmd+0x38 | Remaining ticks in x0 before the zero test |
+
+From each lane dispatch through its result, match the sender TID
+from the trace prefix. Keep CPU 6 idle transitions, IRQ action
+entries and exits, switches involving this TID and migration to or
+from CPU 6. Capture waking and wakeup for target CPU 6 or emitters
+on CPU 0, then select only this TID. CPU 0 phase accounting remains
+separate. No task or unrelated IRQ names enter the summary.
+
+Each waiter row reports the lane index, TID, send and result CPUs,
+migration flag and edge counts. Offsets after @ are µs from
+dispatch, including ties in trace order. Out value 1 denotes
+runnable, 0 another switch-out state. In, wake, waking and move
+give CPU numbers. IRQ and end give action numbers. Idle gives the
+raw request or exit value. Retain the first four and last eight
+edges. If omitted is nonzero, moved is set or the sender was off
+CPU 6, do not claim continuous CPU 6 coverage. IRQ action records
+cannot account for every exception or time with IRQs masked.
+
+Run check-stock-ufs-startup.py with --require-waiter on the two
+matching private copies. Require 24 startup probes with no misses,
+closed parent pairs, no loss and valid waiter and CPU 0 summaries.
+Compare reply to signal, wake to switch-in, and wait return to
+lock probe independently. A waiter may resume before complete
+returns or may never switch out. An expired wait can have no reply.
+Do not infer wake latency from an absent scheduler event.
+
+Offline replay covered both selectors twice, a late interrupt after
+timeout, migration, unrelated wakeups, no switches, tied events,
+bounded IRQ bursts and rejection of missing probes or a wrong TID.
+The startup decoder also accepted the saved v89 stream in legacy
+mode. Shutdown replay and the inventory and re-entry gates passed.
+Only the startup helper and freshly tagged retention collector
+changed among 48 archive entries. The signed image roundtrip, all
+five hashes and saved slot checks passed. Initrd including allowance
+ends at 0x891c039a, below 0x8a000000. Both timeouts, power settings,
+IRQ routing, NV guard, shutdown collector and 120-second return are
+unchanged. Live filter acceptance, ring capacity and timings remain
+untested. No device operation was part of this build.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

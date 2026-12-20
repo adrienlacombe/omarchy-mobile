@@ -13,6 +13,30 @@ LAST = (b"grizzly-stock-inventory: UFS86 2 end 4 delivery leaf=99 paired=1 close
 
 
 class Startup(unittest.TestCase):
+    def test_waiter(self):
+        check = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-startup.py")))["check_waiters"]
+
+        def event(us, cpu, name):
+            return (f"2.{us:06} cpu={cpu:03} uic_{name} cmd=2 arg1=0x15600000 "
+                    + ("ret=0" if name == "read_result" else "")).encode()
+
+        rows = [event(0, 6, "dispatch"), event(1, 6, "sent"), event(20, 0, "reply"),
+                event(22, 0, "signal"), event(23, 6, "resumed"), event(24, 0, "signalled"),
+                event(137, 6, "wait_lock"), event(139, 6, "clear"), event(142, 6, "cleared"),
+                b"waiter lane=1 tid=7 send_cpu=6 result_cpu=6 moved=0 count=2 omitted=0 wake:6@23 in:6@133",
+                event(143, 6, "read_result")]
+        check(rows, 1)
+        for i in range(len(rows)):
+            with self.assertRaises(ValueError):
+                check(rows[:i] + rows[i+1:], 1)
+        for key, bad in ((b"result_cpu=6", b"result_cpu=5"), (b"omitted=0", b"omitted=1"),
+                         (b"in:6@133", b"in:6@144"), (b"in:6@133", b"in:6@22"),
+                         (b"wake:6", b"move:5"), (b"lane=1", b"lane=2")):
+            with self.assertRaises(ValueError):
+                check([row.replace(key, bad) for row in rows], 1)
+        with self.assertRaises(ValueError):
+            decode(FIRST + LAST, require_waiter=True)
+
     def test_interleaved(self):
         rows = decode(FIRST + b"unrelated log\n" + LAST + b"UFS85 1 live ...\n")
         self.assertEqual(len(rows), 4)

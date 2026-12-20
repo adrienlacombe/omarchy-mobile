@@ -69,7 +69,65 @@ def check_history(rows, lanes):
         raise ValueError("lane send and initial state disagree")
 
 
-def decode(data, require_accounting=False, require_history=False):
+def check_waiters(rows, lanes):
+    """Match the two CPUs independently. The waiter can resume inside complete()."""
+    events = {}
+    count = 0
+    summary = None
+    for row in rows:
+        if row.startswith(b"waiter "):
+            match = re.fullmatch(
+                rb"waiter lane=(\d+) tid=[1-9]\d* send_cpu=(\d+) result_cpu=(\d+) "
+                rb"moved=([01]) count=(\d+) omitted=(\d+)((?: (?:out:[01]|in:6|"
+                rb"(?:wake|waking|move|irq|end|idle):\d+)@\d+)*)", row)
+            if not match or not events or summary is not None:
+                raise ValueError("unexpected waiter summary")
+            lane, sender, result, moved, total, skipped = map(int, match.groups()[:6])
+            offsets = [int(edge.split(b"@")[1]) for edge in match[7].split()]
+            if (lane != count + 1 or len(offsets) != min(total, 12) or
+                    skipped != total - len(offsets) or offsets != sorted(offsets) or
+                    (not moved and (sender != result or b" move:" in row))):
+                raise ValueError("invalid waiter edge accounting")
+            summary = sender, result, moved, max(offsets, default=0)
+            continue
+        match = re.match(rb"(\d+)\.(\d{6}) cpu=(\d+) uic_(\w+) cmd=2 arg1=(0x15[68]00000) ", row+b" ")
+        if not match:
+            continue
+        stamp = int(match[1])*1000000 + int(match[2])
+        cpu, name = int(match[3]), match[4]
+        if name == b"dispatch":
+            if events:
+                raise ValueError("overlapping waiter windows")
+            attr, origin = match[5], stamp
+        if not events and name != b"dispatch":
+            raise ValueError("orphan waiter event")
+        if match[5] != attr or name in events or (events and stamp < last):
+            raise ValueError("unordered or mismatched waiter event")
+        events[name] = cpu
+        last = stamp
+        if name != b"read_result":
+            continue
+        order = list(events)
+        required = b"dispatch sent resumed wait_lock clear cleared read_result".split()
+        signal = b"reply signal signalled".split()
+        if (not summary or [k for k in order if k in required] != required or
+                (b"reply" in events or row.endswith(b" ret=0")) and
+                ([k for k in order if k in signal] != signal or
+                 len({events[k] for k in signal}) != 1) or
+                (b"reply" not in events and any(k in events for k in signal))):
+            raise ValueError("incomplete waiter sequence")
+        sender, result, moved, offset = summary
+        if (events[b"sent"] != sender or result != cpu or offset > stamp-origin or
+                (not moved and any(events[k] != cpu for k in required))):
+            raise ValueError("waiter CPU or timestamp mismatch")
+        count += 1
+        events.clear()
+        summary = None
+    if count != lanes or events or summary:
+        raise ValueError("missing waiter window")
+
+
+def decode(data, require_accounting=False, require_history=False, require_waiter=False):
     rows = []
     seq = 0
     ended = False
@@ -87,7 +145,9 @@ def decode(data, require_accounting=False, require_history=False):
         if int(match[3]) != len(rows):
             raise ValueError("startup row count mismatch")
         ended = match[2] == b"end"
-    if not ended or len(rows) < 4 or rows[-1] != b"timing profile probes=21 missed=0":
+    waiter = require_waiter or any(row.startswith(b"waiter ") or b" uic_resumed " in row for row in rows)
+    profile = b"24" if waiter else b"21"
+    if not ended or len(rows) < 4 or rows[-1] != b"timing profile probes=" + profile + b" missed=0":
         raise ValueError("missing final batch or invalid probe profile")
     route = re.fullmatch(rb"delivery leaf=([1-9]\d*) paired=([1-9]\d*) closed=\2", rows[-3])
     summary = re.fullmatch(
@@ -98,11 +158,13 @@ def decode(data, require_accounting=False, require_history=False):
     events = sum(bool(re.match(rb"\d+\.\d+ cpu=", row)) for row in rows[:-3])
     if events != int(summary[2]):
         raise ValueError("startup event count mismatch")
-    history = require_history or any(b"entry_age_us=" in row for row in rows)
+    history = waiter or require_history or any(b"entry_age_us=" in row for row in rows)
     if history or require_accounting or any(b"requested_us=" in row for row in rows):
         check_accounting(rows[:-3], int(summary[3]))
     if history:
         check_history(rows[:-3], int(summary[3]))
+    if waiter:
+        check_waiters(rows[:-3], int(summary[3]))
     return rows
 
 
@@ -113,9 +175,10 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, help="create a private decoded log")
     parser.add_argument("--require-accounting", action="store_true", help="require v87 CPU 0 phase totals")
     parser.add_argument("--require-history", action="store_true", help="require v89 idle ages at every send")
+    parser.add_argument("--require-waiter", action="store_true", help="require v90 sender and completion evidence")
     args = parser.parse_args()
     try:
-        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history)
+        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history, args.require_waiter)
         if args.other and report != decode(args.other.read_bytes()):
             raise ValueError("startup copies differ")
         if args.output:

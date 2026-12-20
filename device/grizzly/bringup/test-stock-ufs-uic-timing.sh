@@ -11,7 +11,7 @@ ufs_trace_mount=$dir
 ufs_trace_instance=$dir
 ufs_trace_bb=$bb
 ufs_irq_timing=yes
-ufs_uic_probes=$(awk '$1 == "stock_ufs_uic_add" {print $2}' "$(dirname "$0")/stock-ufs-uic-trace.sh")
+ufs_uic_probes=$(awk '$1 == "stock_ufs_uic_add" && $2 !~ /^uic_(signal|signalled|resumed)$/ {print $2}' "$(dirname "$0")/stock-ufs-uic-trace.sh")
 for name in $ufs_uic_probes; do
     echo "$name 1 0"
 done > "$dir/kprobe_profile"
@@ -140,11 +140,16 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
     touch "$ufs_trace_mount/kprobe_events"
     echo '[mono]' > "$dir/trace_clock"
     for name in $ufs_uic_probes; do mkdir -p "$ufs_trace_events/grizzly_uic/$name"; done
+    for path in sched/sched_switch sched/sched_wakeup sched/sched_waking sched/sched_migrate_task irq/irq_handler_exit; do
+        mkdir -p "$ufs_trace_events/$path"
+        touch "$ufs_trace_events/$path/format"
+    done
+    for name in uic_signal uic_signalled uic_resumed; do mkdir -p "$ufs_trace_events/grizzly_uic/$name"; done
     for mode in standalone shutdown combined; do
         ufs_shutdown=yes ufs_combined=no
         case $mode in
             standalone) ufs_shutdown=no ;;
-            combined) ufs_combined=yes ;;
+            combined) ufs_combined=yes ufs_mode=irq-timing-v5 ;;
         esac
         ufs_uic_probes=
         stock_ufs_uic_trace_enable > "$dir/armed"
@@ -157,6 +162,11 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
                 if grep -q 0x15800000 "$filter"; then exit 1; fi
             fi
         done
+        if [ "$mode" = combined ]; then
+            grep -q 'CPU == 6' "$ufs_trace_events/sched/sched_switch/filter"
+            grep -q 'target_cpu == 6' "$ufs_trace_events/sched/sched_waking/filter"
+            grep -q 'pending & 0x400' "$ufs_trace_events/grizzly_uic/uic_signalled/filter"
+        fi
         stock_ufs_uic_trace_remove
     done
 )
@@ -430,6 +440,66 @@ for k in uic_sent uic_dispatch uic_irq uic_reply uic_read_result gia_irq_handler
 done
 noise uic_sent 80 0
 reject
+# v90 keeps the combined fixture and adds only startup waiter evidence.
+(
+    ufs_mode=irq-timing-v5
+    ufs_combined=yes ufs_shutdown=yes
+    ufs_uic_probes="$ufs_uic_probes uic_signal uic_signalled uic_resumed"
+    for probe in uic_signal uic_signalled uic_resumed; do echo "$probe 1 0"; done >> "$dir/kprobe_profile"
+    delivery_rows present | awk '
+        /uic_dispatch:|uic_sent:|uic_wait_lock:|uic_clear|uic_read_result:/ {sub(/003/,"006")}
+        /uic_wait_lock:/ {print "  task-1 [006] d.... 2.650659: uic_resumed: (site) cmd=2 arg1=0x15600000 left=110"}
+        {print}
+        /uic_sent:/ {print "  task-1 [006] d.... 2.650623: sched_switch: prev_comm=private prev_pid=1 prev_prio=120 prev_state=D ==> next_comm=private next_pid=2 next_prio=120"}
+        /uic_reply:/ {
+            print "  task-2 [003] d.... 2.650630: uic_signal: (site) cmd=2 arg1=0x15600000"
+            print "  task-2 [003] d.... 2.650630: sched_waking: comm=private pid=1 prio=120 target_cpu=006"
+            print "  task-2 [003] d.... 2.650630: sched_wakeup: comm=private pid=2 prio=120 target_cpu=006"
+            print "  task-2 [003] d.... 2.650630: sched_wakeup: comm=private pid=1 prio=120 target_cpu=006"
+            print "  task-2 [003] d.... 2.650630: uic_signalled: (site) cmd=2 arg1=0x15600000 pending=0x400"
+            print "  task-2 [006] d.... 2.650630: cpu_idle: state=4294967295 cpu_id=6"
+            print "  task-2 [006] d.... 2.650630: irq_handler_entry: irq=22 name=private"
+            print "  task-2 [006] d.... 2.650630: irq_handler_exit: irq=22 ret=handled"
+            print "  task-2 [006] d.... 2.650630: sched_switch: private:2 [120] R ==> private:1 [120]"
+        }
+    ' > "$dir/wait"
+    cp "$dir/wait" "$dir/rows"
+    replay
+    grep -q 'waiter lane=1 tid=1 send_cpu=6 result_cpu=6 moved=0 count=7 omitted=0 out:0@9 waking:6@16 wake:6@16 idle:4294967295@16 irq:22@16 end:22@16 in:6@16' "$dir/result"
+    if grep -q private "$dir/result"; then exit 1; fi
+    if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT"; fi
+    for edit in '/uic_signal:/d' '/uic_signalled:/d' '/uic_resumed:/d' '/uic_resumed:/s/task-1/task-3/' '/sched_waking/s/target_cpu/bad/'; do
+        sed "$edit" "$dir/wait" > "$dir/rows"
+        reject
+    done
+    sed '/sched_/d' "$dir/wait" > "$dir/rows"
+    replay
+    grep -q 'count=3 omitted=0 idle:' "$dir/result"
+    awk '/irq_handler_entry: irq=22/ {for(i=0;i<200;i++) print} {print}' "$dir/wait" > "$dir/rows"
+    replay
+    grep -q 'count=207 omitted=195 out:0@9 .* in:6@16' "$dir/result"
+    sed '/uic_resumed:/i\
+  task-1 [006] d.... 2.650632: sched_migrate_task: comm=private pid=1 prio=120 orig_cpu=6 dest_cpu=5
+    ' "$dir/wait" > "$dir/rows"
+    replay
+    grep -q 'moved=1 .*move:5@18' "$dir/result"
+    {
+        sed 's/0x15600000/0x15800000/g' "$dir/wait"
+        sed 's/ 2\./ 3./g' "$dir/wait"
+        sed 's/0x15600000/0x15800000/g; s/ 2\./ 4./g' "$dir/wait"
+        sed 's/ 2\./ 5./g' "$dir/wait"
+    } > "$dir/rows"
+    replay
+    grep -q 'waiter lane=4 ' "$dir/result"
+    if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.four"; fi
+    delivery_rows absent | sed '/uic_expired:/i\
+  task-1 [003] d.... 3.164026: uic_resumed: (site) cmd=2 arg1=0x15600000 left=0
+    ' > "$dir/rows"
+    replay
+    grep -q 'waiter lane=1 tid=1 send_cpu=3 result_cpu=3 moved=0 count=0 omitted=0' "$dir/result"
+    if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.timeout"; fi
+    echo 'waiter replay passed'
+)
 echo 'dual lane replay and budget checks passed'
 ufs_delivery=no
 { begin_lane; handler 2.650630 2.650640 present; finish_lane 2.650660 0; } > "$dir/rows"
@@ -451,7 +521,7 @@ for path in irq_gia/gia_irq_handler_entry irq_gia/gia_irq_handler_exit irq/irq_h
     mkdir -p "$ufs_trace_events/$path"
     touch "$ufs_trace_events/$path/format"
 done
-for name in $(awk '$1 == "stock_ufs_uic_add" {print $2}' "$(dirname "$0")"/stock-ufs-*.sh); do
+for name in $(awk '$1 == "stock_ufs_uic_add" && $2 !~ /^uic_(signal|signalled|resumed)$/ {print $2}' "$(dirname "$0")"/stock-ufs-*.sh); do
     mkdir -p "$ufs_trace_events/grizzly_end/$name"
 done
 : > "$dir/kprobe_events"
