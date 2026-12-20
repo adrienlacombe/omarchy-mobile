@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v88.** Nine lane writes
+- **UFS startup through v89.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v88.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v89.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v88.** Fifteen rescue attempts
+- **Backup failures through v89.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -18915,6 +18915,55 @@ and freshly tagged retention collector. The other four images,
 guard and 120-second return are unchanged. No device trial yet.
 Require separate approval and a fresh independently verified
 nine-partition backup before booting the fixture.
+
+###### Attended v89 CPU 0 idle history result
+
+The console and one fresh DropBox record agree on the retention
+tag, 156 startup rows in 13 batches and 62 shutdown rows in five
+batches despite earlier truncation. All 10119 startup events parsed,
+129 selected, zero malformed or lost, 21 probes with no misses and
+four closed IRQ 365 pairs. All seven retained sends have CPU 0
+history. Ages are µs before uic_sent. Parent and result are µs
+after send. Outside means the last transition was an exit.
+
+| Command | State at send | State age | Last entry age | Parent | Result |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0x1580 first | 1 | 70 | 70 | 110 | 185 |
+| 0x1560 first | Outside | 98 | 265 | 28 | 64 |
+| 0x1571 | 1 | 16 | 16 | 552 | unavailable |
+| 0x1580 second | Outside | 169 | 740 | 8 | 82 |
+| 0x1560 second | 0 | 122 | 122 | 3 | 142 |
+| 0x8118 shutdown | 1 | 186 | 186 | 340 | 425 |
+| 0xd085 shutdown | 1 | 7 | 7 | 42 | 78 |
+
+All six retained results were zero. The 0x1571 context includes
+the next parent and matching IRQ status at +592 but no result.
+Do not count it as a third lane selector or infer a timeout.
+
+CPU 0 requested state 1 just 2 µs after the preceding 0x15a8 parent
+exit. The request spanned 167 µs, including 97 after the first
+0x1580 send. There was no re-entry. Parent followed exit by 13 µs.
+The 110 µs pre-parent wait is within the earlier 101–163 µs range.
+The first 0x1560 snapshot independently gives the same earlier entry
+and exit. Another request ran from +2 to +23 during that wait.
+
+An older request need not imply later delivery. Second 0x1560 began
+122 µs into state 0 and exited at +1. Reply arrived at +19, parent
+closed at +28 and CPU 6 reached the waiter lock probe at +136.
+The 123 µs from reply to result is separate from interrupt arrival.
+Request ages cannot determine residency or IRQ assertion time.
+
+Shutdown 0xd085 exited state 1 at +39. Parent entered at +42,
+IRQ 365 at +46 and reply at +66. IRQ 6 arrived at +77, after reply.
+The clock warning recurred with transport zero and firmware -13.
+Neither timeout reproduced. Restart was logged at 120.032372 s.
+
+The rescue recovered one framing error. All nine fresh NV copies
+passed phone and independent host checks. Both full vendor_boot_b
+readbacks matched. The guard passed five parents and nine targets.
+USB continuity was inconclusive. Fastboot recorded Volume Down and
+one B attempt. Stock A booted with matching fingerprint and vbmeta
+digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
