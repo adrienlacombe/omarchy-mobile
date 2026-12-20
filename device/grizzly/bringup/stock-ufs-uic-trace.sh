@@ -146,7 +146,36 @@ stock_ufs_uic_timing_dump() {
             n=split(names, list, " ")
             for (i=1; i<=n; i++) allowed[list[i]]=1
         }
-        function activity(kind, ts) {
+        # Only standalone delivery uses the phase summaries. A shared
+        # parent is provisional until the mapped action and UFS entry.
+        function boundary(next_phase, now,    delta) {
+            if (phase!="") {
+                delta=now-phase_start
+                if (delta<phase_last) bad++
+                if (delta-phase_last>quiet) quiet=delta-phase_last
+                if (lanes<=4 && !bad) {
+                    printf "phase lane=%d attr=%s occurrence=%d part=%s idle_start=%s", lanes,attr,occurrence,phase,initial
+                    printf " duration_us=%d irq=%d enter=%d exit=%d",delta,others,enters,exits
+                    printf " first_us=%d last_us=%d gap_us=%d\n",phase_first,(phase_first<0 ? -1 : phase_last),quiet
+                }
+            }
+            phase=next_phase
+            phase_start=now
+            initial=(idle_known ? idle : "unknown")
+            phase_first=-1
+            phase_last=quiet=others=enters=exits=0
+        }
+        function activity(kind, ts,    delta) {
+            if (dual && phase!="") {
+                delta=now_us-phase_start
+                if (delta<phase_last) bad++
+                if (delta-phase_last>quiet) quiet=delta-phase_last
+                if (phase_first<0) phase_first=delta
+                phase_last=delta
+                if (kind=="other_irq") others++
+                else if (idle=="awake") exits++
+                else enters++
+            }
             if (!(active || late)) return
             if (!hits[kind]++) first[kind]=ts
             last_ts[kind]=ts
@@ -159,6 +188,10 @@ stock_ufs_uic_timing_dump() {
         }
         function report(ts,    i,k) {
             if (!delivery || !window || lanes>4) return
+            if (dual) {
+                if (phase!="post_parent" || !matched[lanes] || ts=="") bad++
+                boundary("",now_us)
+            }
             for (i=1; i<=2; i++) {
                 k=(i==1 ? "idle" : "other_irq")
                 printf "cpu0 lane=%d kind=%s count=%d first=%s last=%s", lanes,k,hits[k],first[k],last_ts[k]
@@ -179,7 +212,11 @@ stock_ufs_uic_timing_dump() {
         function route(    f,n,irq,hw) {
             if (name=="cpu_idle") {
                 if (cpu+0 || body !~ /^state=[0-9]+ cpu_id=0$/) bad++
-                else activity("idle",event[1])
+                else {
+                    idle_known=1
+                    idle=(body ~ /^state=4294967295 / ? "awake" : substr(body,7,index(body," ")-7))
+                    activity("idle",event[1])
+                }
                 return 0
             }
             if (name=="irq_handler_entry") {
@@ -210,9 +247,15 @@ stock_ufs_uic_timing_dump() {
             }
             if (name=="gia_irq_handler_entry") {
                 if (hw!=410 || parent[cpu]) bad++
+                if (dual && phase!="") {
+                    if (phase=="post_parent" || !irq) bad++
+                    candidate=cpu
+                    boundary("post_parent",now_us)
+                }
                 parent[cpu]=irq
                 action[cpu]=0
             } else if (name=="gia_irq_handler_exit") {
+                if (dual && phase=="post_parent" && cpu==candidate && !paired[cpu]) bad++
                 if (paired[cpu]) {
                     if (hw!=410 || parent[cpu]!=irq || !returned[cpu]) bad++
                     else closed++
@@ -239,6 +282,11 @@ stock_ufs_uic_timing_dump() {
             split(substr($0, RSTART, RLENGTH), event, ": ")
             body=substr($0, RSTART+RLENGTH)
             name=event[2]
+            if (dual) {
+                now_us=int(event[1]*1000000+0.5)
+                if (phase!="" && now_us<previous_us) bad++
+                previous_us=now_us
+            }
             closing=0
             parsed++
             if (name in allowed) {
@@ -275,7 +323,14 @@ stock_ufs_uic_timing_dump() {
             # IRQ in the open window without inventing a selector for it.
             if (dual && lane && name!="uic_dispatch") {
                 if (!active || selector!=attr) bad++
-                if (name=="uic_sent" && ++sent!=1) bad++
+                if (name=="uic_sent") {
+                    if (++sent!=1 || phase!="") bad++
+                    boundary("pre_parent",now_us)
+                }
+                if (name=="uic_expired") {
+                    if (!sent || expired) bad++
+                    if (phase=="pre_parent") boundary("expired_wait",now_us)
+                }
                 if (name=="uic_irq" && paired[cpu]) status_seen=1
                 if (name=="uic_reply" && (!status_seen || ++reply!=1)) bad++
                 if (name=="uic_read_result") {
@@ -288,6 +343,7 @@ stock_ufs_uic_timing_dump() {
             if (delivery && name=="uic_enter" && (active || late)) {
                 if (!parent[cpu] || !leaf || action[cpu]!=leaf || body!="irq=" leaf) bad++
                 else {
+                    if (dual && (phase!="post_parent" || cpu!=candidate || matched[lanes])) bad++
                     paired[cpu]=1
                     returned[cpu]=0
                     pairs++

@@ -17800,6 +17800,51 @@ the parent to close. Reuse existing events without new MMIO. No
 evidence supports changing CPU idle, routing, the 500 ms wait or
 retrying either write while a completion might still arrive.
 
+###### Offline v82 CPU 0 activity around UFS interrupt delivery
+
+Start with the checked v81 images. Repeat the v81 repack with a fresh
+private collector tag and the updated stock-ufs-uic-trace.sh. Keep
+irq-timing-v2, both lane filters, the 21 probes, 192 selected rows,
+four-window limit and existing CPU 0 tracepoints. No new MMIO or
+routing changes. Retain the stock 500 ms wait, NV guard, capture
+cutoff and independent 120 s return. No Composer sender. A B trial
+requires a fresh independently verified nine-partition backup.
+
+Use the phase rows only after a complete export with zero misses
+and matching parent exits. Group by lane, attr and occurrence.
+The provisional boundary is parent 410 entry. Require the mapped
+input 26 action and UFS entry on that same CPU. Reject unmatched
+or overlapping candidates during the window. An earlier parent
+exit between dispatch and send is not a new entry.
+
+| Part | Start | End |
+| --- | --- | --- |
+| pre_parent | Lane send probe | First parent entry or earlier waiter expiry |
+| expired_wait | Expiry before parent, if any | Parent entry |
+| post_parent | Parent entry | Wait result on success or late absent-slot handler exit on timeout |
+
+Expiry during the handler stays in post_parent. Check the original
+expiry and slot rows for ordering. Each interval reports the last
+observed CPU 0 idle state at its start (numeric state, awake or
+unknown), counts of other IRQ actions and idle entries and exits,
+and first and last activity offsets in µs (-1 if empty). The longest
+gap includes both boundaries. An empty interval of activity has a
+gap equal to its duration. Silence cannot prove masking or date
+hardware assertion. The older cpu0 totals start at dispatch and may
+include activity before send.
+
+Packed BusyBox tests distinguished the two previously identical
+idle replays and covered early and late parent entry, missing or
+overlapping parents, both selectors, loss, budget and shutdown
+filters. Replaying the saved v81 selected rows with a reconstructed
+mapping reproduced pre-parent durations of 163, 2, 11 and 129 µs
+and four 40 µs post-parent intervals. Individual CPU 0 events were
+not retained in v81, so this checks timing boundaries only.
+Offline checks also covered the kernel timeout word, guard rejection,
+incomplete inventory, freeze and re-entry paths, AVB and all five
+hashes. Only the helper and collector changed in the 46-member
+archive. Live capture remains untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

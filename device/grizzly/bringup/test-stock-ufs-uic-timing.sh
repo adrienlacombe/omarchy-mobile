@@ -185,11 +185,94 @@ grep -q 'delivery leaf=99 paired=1 closed=1' "$dir/result"
 grep -q 'kind=idle count=1' "$dir/result"
 grep -q 'kind=other_irq count=1 .*gap_us=35' "$dir/result"
 if grep -q private "$dir/result"; then exit 1; fi
+# v81 reported identical totals when the middle idle event moved
+# across parent entry. v82 must attribute it to the correct side.
+for variant in 1 2; do
+    delivery_rows present | awk -v v="$variant" '
+        /: cpu_idle:/ {
+            print
+            sub("2.650624", "2.650626")
+            sub("4294967295", "1")
+            mid=$0
+            sub("2.650626", "2.650655")
+            sub("state=1", "state=4294967295")
+            last=$0
+            next
+        }
+        /gia_irq_handler_entry:/ && v==1 {print mid}
+        /uic_wait_lock:/ {
+            if (v==2) {sub("2.650626", "2.650651",mid); print mid}
+            print last
+        }
+        {print}
+    ' > "$dir/rows"
+    replay
+    grep 'cpu0 lane=' "$dir/result" > "$dir/total$variant"
+    grep -q "part=pre_parent idle_start=unknown duration_us=7 irq=1 enter=$((2-variant)) exit=1" "$dir/result"
+    grep -q "part=post_parent .*duration_us=30 irq=0 enter=$((variant-1)) exit=1" "$dir/result"
+done
+cmp "$dir/total1" "$dir/total2"
+grep -q 'part=pre_parent .*first_us=1 last_us=2 gap_us=5' "$dir/result"
+grep -q 'part=post_parent idle_start=awake .*first_us=21 last_us=25 gap_us=21' "$dir/result"
+
+# Track idle before send. A parent exit from the preceding command
+# can interleave with dispatch and must not serve as this boundary.
+{
+    echo '  private-task-1 [000] d.... 2.500000: cpu_idle: state=0 cpu_id=0'
+    delivery_rows present | awk '
+        /uic_dispatch:/ {
+            s=$0
+            sub("uic_dispatch: .*","gia_irq_handler_exit: dev_name=3c272040, hwirq=410, virq=88",s)
+            print
+            print s
+            next
+        }
+        {print}
+    '
+} > "$dir/rows"
+replay
+grep -q 'part=pre_parent idle_start=0 duration_us=7' "$dir/result"
+grep -q 'part=post_parent .*first_us=-1 last_us=-1 gap_us=30' "$dir/result"
+
 delivery_rows absent > "$dir/good"
 cp "$dir/good" "$dir/rows"
 replay
 grep -q 'kind=other_irq count=2 .*after_expiry=1' "$dir/result"
 grep -q 'gia_irq_handler_exit' "$dir/result"
+grep -q 'part=pre_parent .*duration_us=513404 irq=1 enter=0 exit=1' "$dir/result"
+grep -q 'part=expired_wait .*duration_us=415433 irq=1 .*first_us=235973 last_us=235973 gap_us=235973' "$dir/result"
+grep -q 'part=post_parent .*duration_us=0 irq=0' "$dir/result"
+for edit in '/uic_sent/s/2.650623/2.650629/' '/uic_expired/d'; do
+    sed "$edit" "$dir/good" > "$dir/rows"
+    reject
+done
+# Parent and action arrive before expiry, but the IS read returns late.
+# Post-parent activity must start at parent entry, even before the leaf.
+{
+    route 2.600000 domain_map 'virq=99, hwirq=26'
+    begin_lane
+    route 2.650630 irq_handler_entry 'hwirq=410, virq=88'
+    echo '  private-task-1 [000] d.... 2.650631: irq_handler_entry: irq=45 name=private'
+    echo '  private-task-1 [003] d.... 2.650632: irq_handler_entry: irq=99 name=ufshcd'
+    event 2.650633 enter 'irq=99'
+    event 2.650634 before_is 'budget=32'
+    finish_lane 3.164027 -110
+    handler 2.650633 3.579474 absent | tail -n +3
+    route 3.579475 irq_handler_exit 'hwirq=410, virq=88'
+} > "$dir/rows"
+replay
+grep -q 'part=pre_parent .*duration_us=7 irq=0' "$dir/result"
+grep -q 'part=post_parent .*duration_us=928844 irq=1 .*first_us=1 last_us=1 gap_us=928843' "$dir/result"
+if grep -q 'part=expired_wait' "$dir/result"; then exit 1; fi
+
+for extra in unmatched overlap; do
+    {
+        route 3.410000 irq_handler_entry 'hwirq=410, virq=88'
+        if [ "$extra" = unmatched ]; then route 3.420000 irq_handler_exit 'hwirq=410, virq=88'; fi
+    } > "$dir/extra"
+    sed "/irq=45 name=private/r $dir/extra" "$dir/good" > "$dir/rows"
+    reject
+done
 for edit in '/gia_irq_handler_entry/d' '/gia_irq_handler_exit/d' '/gia_domain_map/d; /gia_irq_unmask/d' \
     's/irq=99 name=ufshcd/irq=98 name=ufshcd/' '/name=ufshcd/s/003/002/' \
     's/hwirq=410/hwirq=411/' 's/hwirq=26/hwirq=27/' '/uic_absent/d' '/uic_exit/d'; do
@@ -217,6 +300,8 @@ grep -q 'lane=2 .*attr=0x1560 occurrence=1' "$dir/result"
 { block 1580 present 2; block 1560 present 4; block 1580 present 6; block 1560 present 8; } > "$dir/good"
 cp "$dir/good" "$dir/rows"
 replay
+test "$(grep -c 'UFS UIC phase lane=' "$dir/result")" -eq 8
+grep -q 'phase lane=3 attr=0x1580 occurrence=2 part=pre_parent' "$dir/result"
 grep -q 'lane=4 .*attr=0x1560 occurrence=2' "$dir/result"
 for edit in '/uic_sent/d' '/uic_irq/d' '/uic_reply/s/0x15600000/0x15800000/' \
     '/uic_reply/d' '/uic_read_result/s/0x15800000/0x15600000/' '/gia_irq_handler_exit/d'; do
