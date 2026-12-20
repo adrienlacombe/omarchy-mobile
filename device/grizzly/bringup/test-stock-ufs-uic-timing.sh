@@ -125,6 +125,36 @@ grep -q 'hwirq == 26' "$ufs_trace_events/irq_gia/gia_domain_map/filter"
 grep -q 'CPU == 0 || name == "ufshcd"' "$ufs_trace_events/irq/irq_handler_entry/filter"
 grep -q 'cpu_id == 0' "$ufs_trace_events/power/cpu_idle/filter"
 test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
+# Inspect the actual probe filters without accessing live tracefs.
+(
+    mock_kernel() {
+        case $1 in
+            uname) echo 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ;;
+            awk) [ "$3" = /proc/modules ] ;;
+            *) return 1 ;;
+        esac
+    }
+    ufs_trace_bb=mock_kernel
+    ufs_trace_mount=$dir/mock
+    mkdir -p "$ufs_trace_mount" "$dir/options"
+    touch "$ufs_trace_mount/kprobe_events"
+    echo '[mono]' > "$dir/trace_clock"
+    for name in $ufs_uic_probes; do mkdir -p "$ufs_trace_events/grizzly_uic/$name"; done
+    for ufs_shutdown in no yes; do
+        ufs_uic_probes=
+        stock_ufs_uic_trace_enable > "$dir/armed"
+        for name in dispatch sent read_result reply expired wait_lock clear cleared; do
+            filter=$ufs_trace_events/grizzly_uic/uic_$name/filter
+            if [ "$ufs_shutdown" = no ]; then
+                grep -Fq 'cmd == 2 && (arg1 == 0x15800000 || arg1 == 0x15600000)' "$filter"
+            else
+                grep -Fq 'cmd == 2 && arg1 == 0x15600000' "$filter"
+                if grep -q 0x15800000 "$filter"; then exit 1; fi
+            fi
+        done
+        stock_ufs_uic_trace_remove
+    done
+)
 rm "$ufs_trace_events/power/cpu_idle/format"
 if stock_ufs_delivery_enable; then exit 1; fi
 route() {
@@ -173,6 +203,48 @@ done
 replay
 grep -q 'paired=2 closed=2' "$dir/result"
 grep -q 'lane=2 kind=other_irq count=1' "$dir/result"
+# Both startup selectors, then a later pair. An early timeout may
+# prevent the second selector from being issued at all.
+block() {
+    delivery_rows "$2" | sed "s/0x15600000/0x${1}0000/g; s/ 2\\./ $3./g; s/ 3\\./ $(( $3+1 ))./g"
+}
+block 1580 absent 2 > "$dir/rows"
+replay
+grep -q 'lane=1 .*attr=0x1580 occurrence=1' "$dir/result"
+{ block 1580 present 2; block 1560 absent 4; } > "$dir/rows"
+replay
+grep -q 'lane=2 .*attr=0x1560 occurrence=1' "$dir/result"
+{ block 1580 present 2; block 1560 present 4; block 1580 present 6; block 1560 present 8; } > "$dir/good"
+cp "$dir/good" "$dir/rows"
+replay
+grep -q 'lane=4 .*attr=0x1560 occurrence=2' "$dir/result"
+for edit in '/uic_sent/d' '/uic_irq/d' '/uic_reply/s/0x15600000/0x15800000/' \
+    '/uic_reply/d' '/uic_read_result/s/0x15800000/0x15600000/' '/gia_irq_handler_exit/d'; do
+    sed "$edit" "$dir/good" > "$dir/rows"
+    reject
+done
+
+# Space the windows apart, then overflow the budget inside each wait.
+noise() {
+    awk -v point="$1" -v count="$2" -v tail="$3" '
+        $0 ~ point {
+            s=$0
+            sub(point ": .*", "uic_before_is: (site) budget=32", s)
+            for (i=0; i<count; i++) print s
+        }
+        { print }
+        END { for (i=0; i<tail; i++) print s }
+    ' "$dir/good" > "$dir/rows"
+}
+noise uic_dispatch 32 16
+replay
+grep -q 'selected=144 .*lanes=4 complete=1' "$dir/result"
+for k in uic_sent uic_dispatch uic_irq uic_reply uic_read_result gia_irq_handler_exit; do
+    test "$(grep -c " $k " "$dir/result")" -eq 4
+done
+noise uic_sent 80 0
+reject
+echo 'dual lane replay and budget checks passed'
 ufs_delivery=no
 { begin_lane; handler 2.650630 2.650640 present; finish_lane 2.650660 0; } > "$dir/rows"
 sed '1s/ 0$/ 1/' "$dir/kprobe_profile" > "$dir/missed"

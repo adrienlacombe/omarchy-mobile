@@ -17676,6 +17676,35 @@ probes and compare parent, leaf, handler entry, first IS and slot clear
 on one clock. It cannot observe an earlier failure in a separate
 unmodified backup rescue.
 
+###### Offline D1 v81 dual lane delivery
+
+Start from the verified v80 bundle. Repeat its collector build with a
+fresh private 128-bit tag. Replace only grizzly-composer/trace-collector
+and grizzly-inventory/stock-ufs-uic-trace.sh in init_boot. Repack and
+verify as for v80. Keep the irq-timing-v2 marker, stock 500 ms wait,
+NV guard, four-sleep capture cutoff and independent 120 s return.
+Require a fresh independently verified nine-partition backup before
+any B trial. No Composer sender. The separate rescue is unchanged.
+
+Only standalone delivery widens the command 2 filter to 0x15800000
+or 0x15600000. Use the existing 21 probes and eight rows of context
+per side within 192 rows. Read attr and occurrence in the CPU 0
+summaries alongside the chronological lane index. Compare the first
+0x1580 and following 0x1560 using the v80 delivery checks above.
+Keep later occurrences separate and check IE and surrounding power
+events for phase. A complete capture can document an early failure
+with no second write. Require both startup results to be zero for a
+successful control. A late cmd=0 after expiry is evidence of a cleared
+slot. It cannot identify the original selector by itself.
+
+Offline verification covered all five image hashes, AVB, the two
+changed members out of 46, the stock timeout word, guard failure,
+missing inventory, re-entry and freeze paths. Packed BusyBox replay
+covered either timeout, four separated successes (144 selected rows),
+wrong selectors, missing replies or parent exits, overflow and the
+unchanged shutdown filter. Live filter acceptance and timing remain
+untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

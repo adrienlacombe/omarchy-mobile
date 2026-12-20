@@ -72,6 +72,11 @@ stock_ufs_uic_timing_enable() {
     stock_ufs_uic_add uic_cleared "ufshcd_wait_for_uic_cmd+0x54 $timing_lane" "$lane_filter"
 }
 
+# Only the standalone delivery capture has room for both lane windows.
+stock_ufs_dual_lane() {
+    [ "${ufs_delivery:-no}" = yes ] && [ "${ufs_shutdown:-no}" = no ]
+}
+
 stock_ufs_uic_trace_enable() {
     [ "$("$ufs_trace_bb" uname -r)" = 6.12.81-android16-6-gf5369e7496cb-ab16467452-4k ] &&
         [ -f "$ufs_trace_mount/kprobe_events" ] &&
@@ -83,6 +88,9 @@ stock_ufs_uic_trace_enable() {
     # Lane setup is the intermittent pre-inventory timeout. Keep its DME SET
     # in the same bounded register/RAM-only trace as the capability reads.
     lane_filter='cmd == 2 && arg1 == 0x15600000'
+    if stock_ufs_dual_lane; then
+        lane_filter='cmd == 2 && (arg1 == 0x15800000 || arg1 == 0x15600000)'
+    fi
     wait_filter="($read_filter) || ($lane_filter)"
     command_filter="($wait_filter) || ($power_filter)"
     command='cmd=+0(%x19):u32 arg1=+4(%x19):x32 arg2=+8(%x19):x32 arg3=+12(%x19):x32'
@@ -122,14 +130,18 @@ stock_ufs_uic_trace_remove() {
     return "$ufs_uic_cleanup"
 }
 
-# A scan can produce many unrelated interrupts. Keep 16 rows before
-# each lane dispatch, its entire wait and 16 following rows. On timeout
+# A scan can produce many unrelated interrupts. Keep 8 rows before
+# each lane dispatch, its entire wait and 8 after (16 each in legacy modes).
+# On timeout
 # continue through the late completion and handler exit even across noise.
 stock_ufs_uic_timing_dump() {
     delivery=0
     if [ "${ufs_delivery:-no}" = yes ]; then delivery=1; fi
-    timing_output=$("$ufs_trace_bb" awk -v delivery="$delivery" -v names="$ufs_uic_probes" '
+    dual=0
+    if stock_ufs_dual_lane; then dual=1; fi
+    timing_output=$("$ufs_trace_bb" awk -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
         BEGIN {
+            context=(dual ? 8 : 16)
             limit=(delivery ? 192 : 128)
             n=split(names, list, " ")
             for (i=1; i<=n; i++) allowed[list[i]]=1
@@ -157,6 +169,7 @@ stock_ufs_uic_timing_dump() {
                 }
                 after[k]=0
                 if (i==1 && hits[k]) printf " %s", idle_state
+                if (dual) printf " attr=%s occurrence=%d",attr,occurrence
                 print ""
                 hits[k]=0
                 first[k]=last_ts[k]=""
@@ -203,6 +216,7 @@ stock_ufs_uic_timing_dump() {
                 if (paired[cpu]) {
                     if (hw!=410 || parent[cpu]!=irq || !returned[cpu]) bad++
                     else closed++
+                    closing=1
                 }
                 parent[cpu]=paired[cpu]=0
             } else bad++
@@ -225,6 +239,7 @@ stock_ufs_uic_timing_dump() {
             split(substr($0, RSTART, RLENGTH), event, ": ")
             body=substr($0, RSTART+RLENGTH)
             name=event[2]
+            closing=0
             parsed++
             if (name in allowed) {
                 if (!sub(/^\([^)]*\) /, "", body) ||
@@ -238,16 +253,36 @@ stock_ufs_uic_timing_dump() {
             }
             row=event[1] " cpu=" cpu " " name " " body
             total++
-            lane=(body ~ /(^| )arg1=0x15600000( |$)/)
+            selector=""
+            if (body ~ /(^| )arg1=0x15600000( |$)/) selector="0x1560"
+            if (dual && body ~ /(^| )arg1=0x15800000( |$)/) selector="0x1580"
+            lane=(selector!="")
+            if (dual && lane && body !~ /(^| )cmd=2( |$)/) bad++
             if (lane && name=="uic_dispatch") {
                 if (active || (delivery && late)) bad++
+                attr=selector
+                occurrence=++seen_attr[attr]
+                sent=reply=status_seen=0
                 window=1
                 expired=gap=0
                 prev_irq=gap_start=event[1]
                 active=1
                 lanes++
-                for (i=total-16; i<total; i++)
-                    if (i>0) emit(i, history[i%16])
+                for (i=total-context; i<total; i++)
+                    if (i>0) emit(i, history[i%context])
+            }
+            # A cleared slot can report cmd=0 after timeout. Keep that
+            # IRQ in the open window without inventing a selector for it.
+            if (dual && lane && name!="uic_dispatch") {
+                if (!active || selector!=attr) bad++
+                if (name=="uic_sent" && ++sent!=1) bad++
+                if (name=="uic_irq" && paired[cpu]) status_seen=1
+                if (name=="uic_reply" && (!status_seen || ++reply!=1)) bad++
+                if (name=="uic_read_result") {
+                    if (sent!=1 || body !~ / ret=-?[0-9]+$/) bad++
+                    if (body ~ / ret=0$/ && reply!=1) bad++
+                    if (body ~ / ret=-110$/ && !expired) bad++
+                }
             }
             if (lane && name=="uic_expired") expired=1
             if (delivery && name=="uic_enter" && (active || late)) {
@@ -261,16 +296,17 @@ stock_ufs_uic_timing_dump() {
                 action[cpu]=0
             }
             if (delivery && name=="uic_exit" && paired[cpu]) returned[cpu]=1
-            history[total%16]=row
-            if (active || total<=through || late) emit(total, row)
+            history[total%context]=row
+            if (active || total<=through || late || (dual && (pairs!=closed || closing)))
+                emit(total, row)
             if (lane && name=="uic_read_result") {
                 if (!active) bad++
                 active=0
-                through=total+16
+                through=total+context
                 late=(body ~ /ret=-110( |$)/)
                 if (!late) report(event[1])
             }
-            if (late && name=="uic_absent") late_cpu=cpu
+            if (late && name=="uic_absent" && (!dual || paired[cpu])) late_cpu=cpu
             if (late && name=="uic_exit" && cpu==late_cpu) {
                 late=0
                 late_cpu=""
