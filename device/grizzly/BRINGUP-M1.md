@@ -18347,6 +18347,33 @@ Fastboot recorded Volume Down and two of three B tries remaining.
 Stock A was selected and booted with matching fingerprint and vbmeta
 digest, verity and SELinux enforcing.
 
+###### Attended v85 retry with unchanged images
+
+The retry had a distinct shutdown ID. The console and one fresh
+DropBox entry agreed on all five batches and 62 rows through wl_end
+despite earlier DropBox truncation. Times in µs from uic_sent for
+`0xd085=1` on CPU 6.
+
+| Run | CPU 0 idle state 1 exit, entry, exit | Parent | IRQ 365 | Reply | Result |
+| --- | --- | ---: | ---: | ---: | ---: |
+| First | 175, 176, 182 | 185 | 189 | 210 | 224 |
+| Retry | 185, 186, 192 | 196 | 199 | 218 | 233 |
+
+CPU 0 re-entered state 1 at +231 on retry. Both writes returned
+zero without expiry, competing IRQ actions or omitted events in
+either segment. The clock warning recurred after device off with
+transport zero and firmware -13. Neither run explains the 28
+retained shutdown timeouts.
+
+All nine fresh NV copies verified on phone and host. Both full
+vendor_boot_b readbacks matched. Startup parsed 9,715 of 9,715
+entries with no losses, malformed events or probe misses. Both
+delivery pairs closed and the five-parent, nine-target guard passed.
+Restart was logged at 120.031213 s. USB continuity remained
+inconclusive. Fastboot recorded Volume Down and one B attempt.
+Stock A booted with matching fingerprint and vbmeta digest, verity
+and SELinux enforcing.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
