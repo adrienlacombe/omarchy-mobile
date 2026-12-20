@@ -18028,6 +18028,72 @@ Down and two B tries remaining from three. Stock A was selected and
 boot completed with matching fingerprint and vbmeta digest, verity and
 SELinux enforcing.
 
+###### Offline CPU 0 idle exit and UFS delivery after v83
+
+**What the idle timestamp measures.** In the saved D1 Image,
+cpuidle_enter_state calls the idle driver at 0x12d282c. On the
+normal return path it checks IRQ flags, reports state -1 through
+trace_cpu_idle at 0x12d2860, calls the Android exit hook and clears
+the scheduler idle state. It reaches arch_local_irq_enable at
+0x12d287c, via broadcast exit first if needed. The exit event
+therefore precedes local re-enable on this path. It cannot date
+the hardware wake, interrupt assertion or first unmasked instruction.
+
+**Controls.** Compare intervals on the mono clock within each boot.
+The v83 NOP ring probe precedes the write at 0x3bbfac. The lane
+uic_sent probe at 0x254554 follows the write at 0x254530. The two
+commands use different status bits. The shared handler sample at
+0xebb60c follows the IS and IE reads and precedes acknowledgement.
+
+| Successful command | Send to last recorded idle exit (µs) | Exit to parent 410 (µs) | Other CPU 0 IRQ entries between |
+| --- | ---: | ---: | ---: |
+| v83 legacy NOP, tag 31 | 568 | 26 | 0 |
+| v81 first 0x1580 | 148 | 15 | 1, at send +151 µs |
+| v81 second 0x1580 | 6 | 5 | 0 |
+
+v83 started with CPU 0 last reported in state 1. Its one exit
+accounts for the only recorded CPU 0 activity before the parent.
+The UFS handler entered 19 µs after the parent, sampled status and
+enable at +34 µs and called completion at +53 µs relative to parent.
+The clear doorbell and matching completed mask establish progress
+by the poll, not when the interrupt became pending.
+
+Replaying the [20 lane controls](#offline-pre-interrupt-comparison-after-v81)
+found only the two rows above with an explicit final exit before
+the parent. All 18 successful 0x1560 summaries end in state 0 or 1
+after parent entry. They preserve the first and last transition
+times but only the last state. In particular, the eleven 11–14 µs
+first-transition gaps are not measured exit latencies. No other
+IRQ action was counted in those 18 windows. These counters do not
+cover every exception or prove continuous idle.
+
+**Failures.** Eight directly available lane failures (seven 0x1560
+and one 0x1580) already showed IS 0x400 and IE 0x470 in the dump.
+On the printk clock the CPU 0 warning followed by 107,709–415,099 µs,
+with no intervening C0 printk lines. A quiet log cannot establish
+that CPU 0 slept or masked interrupts. The ninth is available only
+in the earlier analysis. On the separate mono clock, the v62 retry
+and v79 reached the shared status probe 415,447 and 288,091 µs
+after their failed wait results, with the command slot clear.
+Neither captured idle exit or parent entry. The v66 shutdown
+parent arrived 531,729 µs after send and reached the handler in
+17 µs. Its command slot was already clear too. That is a separate
+shutdown observation, without an idle trace or proven command ID.
+
+The v82 rescue failed after lane setup. Its final NOP -11 lacks
+even the pending dump, so the v83 success cannot tie that failure
+to the lane delays. No evidence supports changing idle policy, IRQ
+affinity, either timeout or retry behavior.
+
+**Next measurement.** Keep the existing passive CPU 0 filters and
+the v82 phase boundaries. Retain the last explicit exit and any
+subsequent idle entry and other IRQ action timestamps up to the
+matched parent, carrying them across wait expiry. Report missing
+samples as unknown. Require the mapped UFS action, closed parent
+and loss-free capture. This separates observed CPU activity during
+the wait from handler time without polling hardware. A fixture
+cannot observe a failure in the preceding backup rescue.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
