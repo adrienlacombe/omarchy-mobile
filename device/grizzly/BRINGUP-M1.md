@@ -71,14 +71,16 @@
   then the v64 retry, v66, the v73 retry and v80. Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through the return check.** Fourteen rescue attempts
+- **Backup failures through the v82 rescue.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
   attempts and v43), v52 rejected the `devinfo` scan order, and two v29
   transfers timed out mid-copy. The [first v62 rescue](#attended-v62-backup-rescue-stopped-before-the-binder-trial)
   failed earlier at UFS power mode `0x44`. The v79 retry and return-check
-  rescues stopped at lane setup and count in both lists. Each failure stopped the trial
+  rescues stopped at lane setup and count in both lists. The
+  [v82 rescue](#attended-v82-backup-rescue-stopped-at-ufs-nop-out)
+  stopped at UFS NOP OUT. Each failure stopped the trial
   before the fixture boot. Recovered errors within a verified backup are
   excluded.
 
@@ -17844,6 +17846,31 @@ Offline checks also covered the kernel timeout word, guard rejection,
 incomplete inventory, freeze and re-entry paths, AVB and all five
 hashes. Only the helper and collector changed in the 46-member
 archive. Live capture remains untested.
+
+###### Attended v82 backup rescue stopped at UFS NOP OUT
+
+The rescue passed the full 64 MiB vendor_boot_b readback. The first
+Mac USB discovery pass failed parsing an IORegistry property list.
+A fresh discovery pass during the same rescue found no reader, even
+after reconnection. Direct ramoops and the new SYSTEM_LAST_KMSG
+entry agree on the phone-side failure.
+
+| Rescue time (s) | Event |
+| ---: | --- |
+| 2.132767 | ufshcd_verify_dev_init reported NOP OUT failure -11 |
+| 2.143297 | HC PSM transition to 0x11 timed out with status 0x10 |
+| 2.143326 | ufshcd_async_scan returned -11 |
+| 21.519104 | Inventory incomplete with all nine labels missing |
+| 180.829571 | No-host timer requested restart |
+
+The storage failure prevented reader startup independently of the
+host parsing error. No lane attribute failure was logged. The HC
+PSM message followed the NOP error and cannot establish its cause.
+The rescue has no v82 phase probes. No fresh backup was created
+and v82 was neither staged nor booted. Fastboot showed two B tries
+remaining. Stock A was selected and Android completed boot with
+the original fingerprint and vbmeta digest, verity and SELinux
+enforcing. A retry requires separate approval and a fresh backup.
 
 ###### Attended stock D1 BE trace
 
