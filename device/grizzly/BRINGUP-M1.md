@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v90.** Nine lane writes
+- **UFS startup through v91.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v90.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v91.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v90.** Fifteen rescue attempts
+- **Backup failures through v91.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -19223,6 +19223,45 @@ re-entry and inventory gates passed. The initrd allowance ends at
 routing, NV guard, shutdown collection and the 120-second return
 are unchanged. Live filter support and ring capacity remain open.
 No phone operation was part of this build.
+
+###### Attended v91 CPU 6 IPI delivery and idle exit result
+
+The fresh rescue verified nine read-only, unmounted NV copies on the
+phone and independently on the host. Fastboot recorded one rescue
+attempt and A was selected. Both full vendor_boot_b readbacks matched.
+The v91 NV guard passed five parents and nine targets.
+
+Console and fresh DropBox traces agreed on the trial tag, 175 startup
+rows in 15 batches and 62 shutdown rows in five batches. All 25444
+events parsed with 140 selected, four closed IRQ 365 pairs, no loss
+or malformed rows and zero misses across 24 probes. All four optional
+filters armed. No IPI or waiter edges were invalid or omitted.
+
+Each write returned zero. CPU 6 requested idle state 0 and the waiter
+remained on CPU 6. Offsets below are differences in µs. IPI send is
+the CPU 0 send tracepoint targeting CPU 6. Handler entry is the
+function-call IPI entry within CPU 6 IRQ 2.
+
+| Write | Waking to IPI send | IPI send to idle exit | Idle exit to handler entry | Handler entry to wakeup | Wakeup to switch-in | UIC send to result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First 0x1580 | 1 | 2 | 2 | 1 | 2 | 44 |
+| First 0x1560 | 2 | 1 | 3 | 3 | 4 | 44 |
+| Second 0x1580 | 1 | 2 | 1 | 3 | 3 | 52 |
+| Second 0x1560 | 1 | 2 | 1 | 3 | 3 | 46 |
+
+Every wakeup fell between function-call entry and exit. No idle miss
+was recorded. Waking to idle exit took 3 µs throughout. The v90
+state 1 windows of 128 and 111 µs remain unpartitioned. These edges
+do not establish hardware assertion time or physical idle residency.
+The intermittent startup and shutdown UFS timeouts did not recur.
+
+Shutdown 0xd085 returned zero at +224 µs. The separate
+hsios_gpio_ref_clk timeout recurred with transport zero and firmware
+-13. Restart was logged at 120.029685 s. No Composer payload was
+sent. Neither retained copy shows init service starts or storageproxyd.
+Earlier service history is incomplete. USB continuity was inconclusive.
+Fastboot recorded Volume Down and one B attempt. Stock A booted with
+the same D1 fingerprint and vbmeta digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
