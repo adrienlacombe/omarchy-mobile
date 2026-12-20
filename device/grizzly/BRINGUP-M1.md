@@ -18177,6 +18177,84 @@ recorded Volume Down with two of three B tries remaining. Stock A was
 selected and boot completed with matching fingerprint and vbmeta
 digest, verity and SELinux enforcing.
 
+###### Offline shutdown trace design after v84
+
+**Use two capture windows.** v84 closed startup tracing at inventory
+and passed the guard at 6.500218 s. The shutdown timeout at 120.544805 s
+preceded the CPU 0 warning by 103 µs (68 µs from the attribute error).
+Neither timestamp measures interrupt assertion. Keep the 120 s
+CLOCK_BOOTTIME return independent. Reuse the v69 private mono trace_pipe
+instance near 117 s after successful startup capture, cleanup, complete
+inventory and the five-parent, nine-target guard. Use its dynamic leaf
+from input 26, parent 410, CPU 0 idle and IRQ action filters and 29
+existing probe sites. No additional MMIO, clock votes or IRQ changes.
+
+**Image dependency.** The packed v84 runtime lacks the shutdown ID
+writer. Adding the reader alone would fail its 32-byte .timer-armed
+check. A fresh static arm64 build of stock-composer-runtime.c matched
+the v69 runtime byte for byte. It generates that ID when ufs-shutdown
+is present with the 120 s deadline. Both archives have the current
+timer shell helper. Keep both timer markers and the newer prior-console
+gate with a fresh retention tag. The timer generates its own ID.
+Never substitute one for the other. ID failure invalidates the trace
+without cancelling return.
+
+Use the delivery and shutdown pack options together (irq-timing-v3).
+This deliberately selects the older single-selector startup mapping
+path with a 512 KiB per-CPU buffer. It does not run v84 dual-lane
+summaries or the four-sleep freeze. Preserve the existing capture-only
+exit before Composer. Check the packed branches for startup trace
+failure, missing inventory, failed guard, re-entry and absent leaf.
+None should arm the watcher. Keep the independent deadline on all paths.
+
+**Why change the reader.** The current C summary reduces the idle
+state to a boolean and stops on the first parent entry. Replaying
+the retained v66 sequence with synthetic activity gave identical
+output when the middle idle exit moved from +2 to +89 µs and the
+competing action changed from IRQ 42 to 43. Adding an action after
+parent entry was invisible. Moving just parent entry ahead of expiry
+left a raw uic_expired row but expiry=0 in the summary. The existing
+clock checker validates transport and reset evidence, not this pairing.
+
+**Proposed segment boundaries.** Anchor at the single 0xd085=1 send
+after the matched 0x8118 transaction. In the retained v66 timeout,
+expiry was +530659 µs, the failed result +530698 and the next parent
++531729. The first absent-slot branch followed at +531769. A second
+parent arrived at +537023. Do not select the last parent by default.
+
+- Split at expiry and first candidate parent in trace order, whichever
+  comes first. Keep counting through the later of waiter result and
+  paired parent exit, bounded by wl_end. If no parent arrives by
+  wl_end, record that explicitly. Keep any later IRQ tail separate.
+- Keep the numeric initial idle state, explicit exit sentinel and
+  unknown distinct. Retain per-segment counts, last entry, exit and
+  competing IRQ with its number, and a short ordered tail with omission
+  count. Use send-relative mono offsets and ordinal ties. Never log
+  action names. Exclude the mapped UFS action from competing counts.
+- Require the mapped action, same-CPU UFS entry, enabled bit 10,
+  pointer branch, handler and matching parent exit. Match a present
+  command by selector and reply. A cleared slot permits only a late
+  service observation. Reject overlapping or ambiguous candidates.
+  Preserve the distinct device-off and firmware reply checks.
+
+**Transport budget, offline only.** Replayed the saved v65, v66 and
+v69 event sequences without reconstructing missing CPU activity.
+A private sizing variant padded the entire wl_end body to 740 bytes
+and enlarged its local formatting buffers. The three streams needed
+6, 7 and 6 writes respectively, maximum 908 characters before newline.
+The v66 replay with synthetic clock rows and 30,000 additional IRQs
+also needed seven. A separate segment model counted 30002, 1 and 1
+events and preserved the pre-expiry exit. This tests space and ordering,
+not live reader throughput or a finished encoder.
+
+Keep the checked end in the same write as wl_end, within nine writes,
+870-byte batches and 960-byte messages. Bound the encoded summary
+before writing. Reject missing IDs, losses, malformed or out-of-order
+records, profile misses, truncation within the stream and incomplete
+pairing. Test both boundary orders, tied events, delayed tail and
+restart before EOF. A new attended trial needs separate approval and
+a fresh independently verified nine-partition backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
