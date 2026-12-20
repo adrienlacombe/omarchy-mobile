@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v81.** Nine lane writes
+- **UFS startup through v83.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,12 +66,12 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v81.** The 27 distinct retained `0xd085=1`
+- **UFS shutdown through v83.** The 27 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry and v80. Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through the v82 rescue.** Fifteen rescue attempts
+- **Backup failures through v83.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -80,7 +80,8 @@
   failed earlier at UFS power mode `0x44`. The v79 retry and return-check
   rescues stopped at lane setup and count in both lists. The
   [v82 rescue](#attended-v82-backup-rescue-stopped-at-ufs-nop-out)
-  stopped at UFS NOP OUT. Each failure stopped the trial
+  stopped at UFS NOP OUT. [v83](#attended-v83-d1-nop-out-result)
+  completed NOP OUT on its first attempt. Each failure stopped the trial
   before the fixture boot. Recovered errors within a verified backup are
   excluded.
 
@@ -17986,7 +17987,46 @@ Offline checks covered D1 probe offsets, the packed BusyBox replay
 (test-stock-ufs-nop.sh), retries, clear failures, loss and cleanup.
 Verified all five image hashes and the init_boot signature. Four of
 46 archive entries changed and the other four images match v82.
-No v83 hardware result yet.
+
+###### Attended v83 D1 NOP OUT result
+
+The fresh backup passed both sets of checks for all nine read-only,
+unmounted partitions. Both full vendor_boot_b readbacks matched.
+The direct console and one new SYSTEM_LAST_KMSG entry share the v83
+trial marker and identical NOP rows. All 10,294 entries parsed, with
+20 selected rows, no lost or malformed records and no misses across
+21 probes. Capture cleanup and the five-parent, nine-target guard
+passed.
+
+One legacy attempt on CPU 6 used tag 31 and the stock 50 ms wait.
+Times below are relative to the probe before the doorbell write at
+2.759752 s. The write and unlock had returned by +7 µs.
+
+| µs | Observation |
+| ---: | --- |
+| 568 | CPU 0 exited idle state 1 |
+| 594 | Parent 410 entered on CPU 0 |
+| 606 | Input 26 action, Linux IRQ 365 on this boot |
+| 613 | UFS handler entered |
+| 621–630 | First status 1, enable 0x71ef5, pending 1 before acknowledgement |
+| 637–640 | Doorbell zero, completed mask 0x80000000 |
+| 647 | Completion call for tag 31 |
+| 664–668 | Wait returned with 12 ticks left and the command returned zero |
+| 671 | Verification returned zero and the matching parent exited |
+
+The exporter labels the closing parent exit attempt 0 because it follows
+nop_end in trace order. There was no second submission, software clear
+or retry. The handler reached completion in 34 µs. The 594 µs before
+parent entry includes unknown device and interrupt delivery times.
+This successful control cannot identify the cause of the v82 rescue
+failure.
+
+No lane or 0xd085 timeout was logged. The separate hsios_gpio_ref_clk
+timeout at 120.026235 s preceded restart at 120.033372 s. USB continuity
+was inconclusive without a Composer gadget. Fastboot recorded Volume
+Down and two B tries remaining from three. Stock A was selected and
+boot completed with matching fingerprint and vbmeta digest, verity and
+SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
