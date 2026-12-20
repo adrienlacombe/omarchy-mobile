@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v91.** Nine lane writes
+- **UFS startup through the v91 retry.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v91.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through the v91 retry.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v91.** Fifteen rescue attempts
+- **Backup failures through the v91 retry.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -19262,6 +19262,53 @@ sent. Neither retained copy shows init service starts or storageproxyd.
 Earlier service history is incomplete. USB continuity was inconclusive.
 Fastboot recorded Volume Down and one B attempt. Stock A booted with
 the same D1 fingerprint and vbmeta digest, verity and SELinux enforcing.
+
+###### Attended v91 retry with CPU 6 state 1
+
+The fresh rescue recovered three USB framing interruptions. All nine
+read-only, unmounted copies passed phone and independent host checks.
+Fastboot recorded one rescue attempt and A was selected. Both full
+vendor_boot_b readbacks matched. The unchanged v91 fixture passed
+the NV guard for five parents and nine targets.
+
+Console and fresh DropBox records share the v91 tag and a boot ID
+distinct from the first trial. The two copies agree on 175 startup
+rows in 15 batches and 62 shutdown rows in five batches. All 25999
+startup events parsed with 140 selected, no loss, no malformed rows,
+24 probes with zero misses and four closed IRQ 365 pairs. All four
+filters armed. Each window retained eight waiter and three IPI edges
+without migration, omissions, invalid records or reported idle misses.
+
+All four writes succeeded. Times are µs. Parent means the first
+observed aggregator entry. The IPI send tracepoint ran on CPU 0
+targeting CPU 6. Every wakeup fell within a function-call IPI on IRQ 2.
+
+| Write | CPU 6 request | UIC send to parent | Reply to result | Waking to IPI send | IPI send to idle exit | Exit to IPI entry | UIC send to result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First 0x1580 | 0 | 308 | 26 | 7 | 2 | 2 | 395 |
+| First 0x1560 | 0 | 54 | 18 | 3 | 1 | 2 | 100 |
+| Second 0x1580 | 1 | 2 | 152 | 1 | 122 | 5 | 176 |
+| Second 0x1560 | 0 | 4 | 26 | 2 | 3 | 1 | 47 |
+
+On the second 0x1580 write, waking to idle exit took 123 µs,
+comparable to v90. Only 1 µs preceded the IPI send tracepoint.
+After idle exit, CPU 6 entered the function-call handler at +5 µs,
+recorded wakeup at +7 and switched in at +13. Across both v91 boots
+the seven state 0 sends preceded idle exit by 1 to 3 µs. The single
+state 1 sample cannot separate hardware delivery from idle exit costs.
+
+The first 0x1580 delay preceded the reply. CPU 0 had requested state 1
+72 µs before UIC send, recorded idle exit 284 µs after send and entered
+the parent 24 µs later. No competing IRQ action was recorded in that
+window. Neither interval dates hardware assertion or explains a 500 ms
+timeout. Shutdown 0xd085 returned zero at +239 µs. The separate
+hsios_gpio_ref_clk timeout persisted with transport zero and firmware -13.
+
+No Composer payload was sent. Neither retained copy shows init service
+starts or storageproxyd. Earlier service history is incomplete. Restart
+was logged at 120.032059 s. USB continuity was inconclusive. Fastboot
+recorded Volume Down and one B attempt. Stock A booted with matching
+D1 fingerprint and vbmeta digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
