@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through the post-v80 return check.** Nine lane writes
+- **UFS startup through v81.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -64,8 +64,9 @@
   unknown. Separately, the [PHY-reset boot](#attended-stock-d1-phy-reset-trace)
   timed out reading `0x1587` and the v62 rescue failed at power mode
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
-  writes in 40 and 43 µs.
-- **UFS shutdown through v80.** The 27 distinct retained `0xd085=1`
+  writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
+  captured both selectors twice with all four results successful.
+- **UFS shutdown through v81.** The 27 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry and v80. Count each attribute
   error timestamp once across overlapping console and DropBox copies.
@@ -17704,6 +17705,41 @@ covered either timeout, four separated successes (144 selected rows),
 wrong selectors, missing replies or parent exits, overflow and the
 unchanged shutdown filter. Live filter acceptance and timing remain
 untested.
+
+###### Attended v81 dual lane delivery result
+
+The rescue verified all nine read-only, unmounted NV targets on the
+phone and independently on the Mac. Both 64 MiB vendor_boot_b
+readbacks matched. The capture-only boot confirmed the prior rescue.
+Direct ramoops and the new SYSTEM_LAST_KMSG entry matched the trial
+tag and UIC rows. All 9,787 records parsed, 128 were selected, all
+four parent pairs closed and all 21 probes reported zero misses.
+The NV guard passed with five parents and nine targets at 6.471 s.
+
+CPU 6 sent each DME_SET of 2. CPU 0 handled input 26 via parent 410
+(IRQ 69) and leaf IRQ 365. Times are µs after each uic_sent.
+
+| Selector | IE | Parent | Leaf | Handler | First IS | Reply | Handler exit | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0x1580 | 0x470 | 163 | 166 | 168 | 173 | 190 | 196 | 203 |
+| 0x1560 | 0x470 | 2 | 5 | 7 | 10 | 22 | 26 | 42 |
+| 0x1580 | 0x171ef5 | 11 | 14 | 16 | 21 | 36 | 43 | 51 |
+| 0x1560 | 0x171ef5 | 129 | 133 | 134 | 139 | 156 | 162 | 169 |
+
+All first IS values were 0x400. Each reply matched the selector,
+with zero ARG2, ARG3 and waiter result. Parent entry to result took
+40 µs in all four cases. The variation preceded parent entry in
+this control. The trace cannot timestamp hardware assertion or
+explain the intermittent 500 ms failures.
+
+The timed return was requested at 120.005030 s. The clock timeout
+on hsios_gpio_ref_clk recurred at 120.028191 s without a logged
+0xd085 timeout. Restart readiness followed at 120.038186 s.
+Fastboot appeared on USB 162.5 s after observer start and reported
+Volume Down and two B tries remaining from three. USB continuity
+was inconclusive without a Composer gadget. Stock A booted with
+the original D1 fingerprint and vbmeta digest, verity and SELinux
+enforcing. A new backup is required before another B trial.
 
 ###### Attended stock D1 BE trace
 
