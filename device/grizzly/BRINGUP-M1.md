@@ -17872,6 +17872,78 @@ remaining. Stock A was selected and Android completed boot with
 the original fingerprint and vbmeta digest, verity and SELinux
 enforcing. A retry requires separate approval and a fresh backup.
 
+###### Offline D1 NOP OUT comparison after the v82 rescue
+
+The rescue boot kernel matched the saved D1 kernel and the
+vendor_kernel_boot ramdisk contained the same ufs.ko bytes.
+The direct console and new DropBox record agree. This failure
+occurred after lane setup. The Google workaround success message
+at 1.574101 s follows both lane writes and the automatic power
+request. The v79 fixture, v79 retry rescue and post-v80 return
+rescue stopped before that message.
+
+| Interval from workaround log | Time |
+| --- | ---: |
+| ESI configured, first v64, v65, v69, v80 and v81 controls | 10,493–13,600 µs |
+| SCSI host registration, same controls | 10,625–13,697 µs |
+| Final NOP error, v82 rescue | 558,666 µs |
+
+These are printk milestones across different fixtures. The last
+interval includes setup, retries and cleanup. It is not a measured
+interrupt latency. No ESI or MCQ configuration was logged in this
+rescue. The HC PSM warning followed the NOP error by 10,530 µs.
+The scan returned the original -11 another 29 µs later.
+
+**What -11 means here.** Image offsets below are for this D1 build.
+
+- The initial async scan passes 1 at 0xebc2ac. That flag reaches
+  0xebe75c and skips the re-enable path. Verification at 0xebe774
+  precedes the normal MCQ enable calls at 0xebf39c or 0xebf3a8.
+  The code order and missing configuration logs support the legacy
+  transfer path. The rescue did not sample the live mode flag.
+- The host allocation initializes 50 at 0xeb8f44–0xeb8f48 and
+  returns the HBA at allocation +0x9a8. The verifier loads the
+  same word at HBA +0x9e8. Ten type-zero calls from 0xec0090
+  through 0xec01b0 stop early on success or -110. A final -11
+  therefore reached the tenth attempt. Earlier individual results
+  are unknown. The default 50 ms converts to 13 ticks at 0xf5ef4.
+  This is separate from the 500 ms UIC wait.
+- The legacy send sets the outstanding bit and rings the transfer
+  doorbell (+0x58) at 0x3bbf90–0x3bbfac. A zero completion wait
+  at 0x3bc310–0x3bc314 leads to clear at 0x3bc37c. The clear
+  helper writes +0x5c and polls +0x58. With clear successful
+  and the tag still outstanding in software, 0x3bc430–0x3bc45c
+  drops the waiter, removes the bit and returns -11 (EAGAIN).
+  An already removed tag takes a one-tick recheck. The MCQ
+  cleanup branch can also return -11. A successful clear alone
+  cannot establish whether the device had already responded.
+
+**Shared interrupt path, unproven shared cause.** D1 ufshcd_intr
+reads IS and IE and acknowledges enabled status before dispatch.
+Lane commands use bit 10 (0x400) at 0xebb684. Legacy transfers use
+bit 0 (0x1) at 0xebba28/0xebba40 and call 0xebdf48. That path
+reads the doorbell at 0xebdfb0 and reconciles it with outstanding
+tags. The device command completion uses HBA +0x9a0 at
+0x122aac–0x122adc. Either path could be delayed before the same
+handler. The lane failures showed pending enabled status after
+expiry and a later CPU 0 warning. Here there is no corresponding
+pending dump, IRQ timing, tag history or late warning. Transfer
+noncompletion and delayed servicing both remain possible. Do not
+assign a Linux IRQ number from a different boot.
+
+**Next discriminator.** The current lane exporter opens on DME_SET
+and its status filter (0x470) misses a pure bit 0. An unchanged v82
+run can test the lane windows only. For a separate offline diagnostic,
+check probe availability and retain up to ten NOP attempts by tag
+and occurrence. Confirm queue mode and timeout argument. Correlate
+the existing doorbell write, parent and mapped leaf, first IS,
+pending mask before acknowledgement, existing doorbell read,
+completion, wait return, clear result and outstanding-bit test.
+Include CPU 0 activity on the same mono clock and reject losses or
+ambiguous pairing. A doorbell first seen clear after software clear
+does not date a device response. Keep the rescue and NV gate intact.
+No extra MMIO, retry loop, timeout increase or IRQ change is justified.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
