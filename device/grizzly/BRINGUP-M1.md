@@ -18374,6 +18374,76 @@ inconclusive. Fastboot recorded Volume Down and one B attempt.
 Stock A booted with matching fingerprint and vbmeta digest, verity
 and SELinux enforcing.
 
+###### Offline shutdown capture options after the v85 retry
+
+**Prefer two useful measurements in one guarded boot.** Combine
+the v84 dual-lane startup trace and v85 shutdown watcher in a new
+capture-only mode. This increases the evidence per attended trial.
+There is still just one real shutdown per boot. Neither repeating
+a live power-down write nor using the NV rescue as a second test
+is appropriate. Keep the rescue independent, one fresh verified
+nine-partition backup, the 120 s timer, stock power settings and
+both timeouts. No new register access or Composer handoff.
+
+**Observed yield.** Of 27 saved trial or retry directories from
+v64 through the v85 retry, 21 have a latest DropBox record with
+both the clock warning and restart at kernel second 120. Six show
+the attribute timeout (both v64 runs, v66, v73 retry, v80 and v84).
+The other 15 lack that error in the retained tail. Do not treat
+them as 15 matched replies. This filter excludes v67 retry, the
+first v73 rescue, v78, both v79 attempts and the v82 rescue. For
+v76 only the re-entry console survived. This is a selected sample
+across different fixtures, unsuitable for predicting retry counts.
+The warning alone cannot select failures. Both v85 writes succeeded
+despite it. Keep the full summary even on success.
+
+**Implementation boundary.** Preserve irq-timing-v3. A separate
+marker should opt into both selectors, the 2048 KiB per-CPU
+startup buffer and freeze after four unsuccessful inventory sleeps.
+The three switches are in stock-ufs-uic-trace.sh, stock-ufs-power-trace.sh
+and stock-inventory-init. Leave the final inventory and guard checks
+in place. The standalone NOP exporter does not pass its leaf back to
+the watcher. Keep it separate. The shutdown watcher needs the outer
+root, timer ID and tracefs access. Simply continuing into restricted
+Android after arming has no verified lifetime or policy coverage.
+
+A private BusyBox mock exercised the combined selector filters,
+four lane windows, mapped leaf 99 in the shutdown IRQ filter, 29
+shutdown probes and cleanup. The loop froze at sleep four and
+retained the failed-freeze indication. Require successful export,
+profile, cleanup, inventory and NV guard before using the leaf.
+The exporter can assign it before detecting a failed profile.
+Use a fresh trace instance near 117 s and the existing 512 KiB
+per-CPU shutdown buffer. Live handoff remains untested.
+
+**Keep the last write immediate.** On the printk clock the checked
+end preceded the restart message by 1545 µs on v66 and 1315 and
+605 µs on v85. These are log intervals, not guaranteed runtime.
+Keep the existing send and expiry flushes and immediate checked
+wl_end. Never wait for tail or EOF. Replaying v66 through the v85
+reader separates expiry at +530659 µs from parent at +531729 µs.
+The slot was clear. No replay can restore missing idle events or
+attribute that interrupt. Without a checked end retain partial
+evidence separately and reject a complete timing verdict.
+
+**Log budget.** The last 65536 console bytes matched the saved
+v84 DropBox tail. Starting at the retention marker, v84 used
+55307 bytes including its timeout. Adding just the five v85 record
+lines (3251 bytes) leaves 6978 bytes. Reserving 9000 bytes for
+nine formatted shutdown lines leaves 1229 before other changes.
+The v84 exporter selected 129 of a possible 192 events.
+
+A private sizing replay round-tripped all 157 v84 UIC log bodies
+in order using 870-byte batches with a reserved 90-byte header
+and framing allowance per batch. This replaced 18832 bytes with
+11210 in 13 batches. With 63 synthetic additional 64-byte bodies
+the model used 18 batches and left 4306 bytes after the shutdown
+reserve. This is a sizing example, not a worst-case bound. Batch
+only the startup report, reject separators and oversized bodies,
+check sequence and final counts, and compare the decoded report
+with the original exporter. Retain the direct console first and
+check each window independently if DropBox cuts the startup rows.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
