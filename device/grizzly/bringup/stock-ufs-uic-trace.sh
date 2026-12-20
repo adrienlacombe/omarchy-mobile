@@ -45,7 +45,14 @@ stock_ufs_delivery_enable() {
             stock_ufs_delivery_event irq/irq_handler_exit 'CPU == 6' &&
             stock_ufs_delivery_event irq/irq_handler_entry 'CPU == 0 || CPU == 6 || name == "ufshcd"' &&
             stock_ufs_delivery_event power/cpu_idle 'cpu_id == 0 || cpu_id == 6' || return 1
-        stock_inventory_log 'UFS delivery armed HSIO input=26 CPU0 and CPU6 waiter'
+        # Optional tracepoints. The send filter uses the destination field,
+        # whereas entry/exit use the executing CPU. Preserve UIC on partial support.
+        ipi_mask=0
+        if stock_ufs_delivery_event ipi/ipi_send_cpu 'cpu == 6'; then ipi_mask=1; fi
+        if stock_ufs_delivery_event ipi/ipi_entry 'CPU == 6'; then ipi_mask=$((ipi_mask+2)); fi
+        if stock_ufs_delivery_event ipi/ipi_exit 'CPU == 6'; then ipi_mask=$((ipi_mask+4)); fi
+        if stock_ufs_delivery_event power/cpu_idle_miss 'cpu_id == 6'; then ipi_mask=$((ipi_mask+8)); fi
+        stock_inventory_log "UFS delivery armed HSIO input=26 CPU0 and CPU6 waiter ipi_mask=$ipi_mask"
         return $?
     fi
     stock_ufs_delivery_event irq/irq_handler_entry 'CPU == 0 || name == "ufshcd"' &&
@@ -177,9 +184,10 @@ stock_ufs_uic_timing_dump() {
     if [ "${ufs_delivery:-no}" = yes ]; then delivery=1; fi
     dual=0
     if stock_ufs_dual_lane; then dual=1; fi
+    ipi_mask=${ipi_mask:-0}
     waiter=0
     if [ "${ufs_mode:-}" = irq-timing-v5 ]; then waiter=1; fi
-    timing_output=$("$ufs_trace_bb" awk -v waiter="$waiter" -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
+    timing_output=$("$ufs_trace_bb" awk -v armed="$ipi_mask" -v waiter="$waiter" -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
         BEGIN {
             context=(dual ? 8 : 16)
             limit=(delivery ? 192 : 128)
@@ -300,7 +308,39 @@ stock_ufs_uic_timing_dump() {
             else ring[nw%8]=rec
             nw++
         }
+        # Preserve merge order at microsecond ties with the number of
+        # preceding waiter edges. Keep symbols and task names out of pstore.
+        function ipi_event(    kind,value,a,rec) {
+            if (!active) return
+            if (name=="ipi_send_cpu" && body ~ /^cpu=6 callsite=.+ callback=.+$/) {
+                kind="send"
+                value=cpu+0
+            } else if (cpu+0==6 && name=="cpu_idle_miss" &&
+                       body ~ /^cpu_id=6 state=[0-9]+ type=(above|below)$/) {
+                split(body,a," ")
+                kind=substr(a[3],6)
+                value=substr(a[2],7)
+            } else if (cpu+0==6 && name ~ /^ipi_(entry|exit)$/ && body ~ /^\(.+\)$/) {
+                kind=substr(name,5)
+                value=(body=="(Function call interrupts)" ? 1 : (body=="(Rescheduling interrupts)" ? 2 : 0))
+            } else { invalid_ipi++; return }
+            rec=kind ":" value "@" (now_us-origin) "/" nw
+            if (ni<4) ifirst[ni]=rec
+            else ilast[ni%8]=rec
+            ni++
+        }
+        function ipi_report(    i,skip) {
+            skip=(ni>12 ? ni-12 : 0)
+            printf "ipi lane=%d mask=%d invalid=%d count=%d omitted=%d",lanes,armed,invalid_ipi,ni,skip
+            for (i=0;i<ni && i<4;i++) printf " %s",ifirst[i]
+            for (i=4+skip;i<ni;i++) printf " %s",ilast[i%8]
+            printf "\n"
+        }
         function waiter_event(    a,b,p,q,state) {
+            if (name ~ /^(ipi_send_cpu|ipi_entry|ipi_exit|cpu_idle_miss)$/) {
+                ipi_event()
+                return 1
+            }
             if (name=="irq_handler_exit" || (name=="irq_handler_entry" && cpu+0==6 && body !~ / name=ufshcd$/)) {
                 if (cpu+0!=6 || body !~ /^irq=[0-9]+ (name|ret)=/) bad++
                 else if (active) edge(name=="irq_handler_exit" ? "end" : "irq",substr(body,5,index(body," ")-5))
@@ -469,7 +509,7 @@ stock_ufs_uic_timing_dump() {
             if (lane && name=="uic_dispatch") {
                 if (active || (delivery && late)) bad++
                 if (waiter) {
-                    nw=moved=signal=signalled=resumed=locked=0
+                    ni=invalid_ipi=nw=moved=signal=signalled=resumed=locked=0
                     origin=now_us
                     if (!match(prefix,/-[0-9]+[[:space:]]+$/)) bad++
                     tid=substr(prefix,RSTART+1)+0
@@ -504,6 +544,7 @@ stock_ufs_uic_timing_dump() {
                     if (name=="uic_read_result") {
                         if (!locked || reply!=signalled || signal!=signalled) bad++
                         waiter_report()
+                        ipi_report()
                     }
                 }
                 if (name=="uic_sent") {

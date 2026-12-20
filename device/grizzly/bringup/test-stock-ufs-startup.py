@@ -26,6 +26,26 @@ class Startup(unittest.TestCase):
                 b"waiter lane=1 tid=7 send_cpu=6 result_cpu=6 moved=0 count=2 omitted=0 wake:6@23 in:6@133",
                 event(143, 6, "read_result")]
         check(rows, 1)
+        ipi = b"ipi lane=1 mask=15 invalid=0 count=3 omitted=0 send:0@22/0 entry:1@23/0 exit:1@23/1"
+        def window(edge):
+            return rows[:-1] + [edge, rows[-1]]
+
+        check(window(ipi), 1, True)
+        with self.assertRaises(ValueError):
+            check(rows, 1, True)
+        empty = b"ipi lane=1 mask=0 invalid=0 count=0 omitted=0"
+        check(window(empty), 1)
+        check(window(empty.replace(b"mask=0", b"mask=15")), 1, True)
+        for partial in (empty, ipi.replace(b"invalid=0", b"invalid=1"),
+                        b"ipi lane=1 mask=15 invalid=0 count=13 omitted=1" + 12*b" send:0@22/0"):
+            check(window(partial), 1)
+            with self.assertRaises(ValueError):
+                check(window(partial), 1, True)
+        for key, bad in ((b"lane=1", b"lane=2"), (b"mask=15", b"mask=14"), (b"count=3", b"count=2"),
+                         (b"@22/0", b"@22/1"), (b"@23/1", b"@144/2"), (b"entry:1", b"entry:9"),
+                         (b"@23/1", b"@23/3"), (b"@23/0", b"@21/0")):
+            with self.assertRaises(ValueError):
+                check(window(ipi.replace(key, bad)), 1)
         for i in range(len(rows)):
             with self.assertRaises(ValueError):
                 check(rows[:i] + rows[i+1:], 1)

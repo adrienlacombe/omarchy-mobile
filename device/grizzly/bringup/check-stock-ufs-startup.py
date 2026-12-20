@@ -69,12 +69,50 @@ def check_history(rows, lanes):
         raise ValueError("lane send and initial state disagree")
 
 
-def check_waiters(rows, lanes):
+def check_ipi(row, lane, offsets, total, strict):
+    """Check dispatch-relative time and tie order against retained waiter edges."""
+    match = re.fullmatch(
+        rb"ipi lane=(\d+) mask=(\d+) invalid=(\d+) count=(\d+) omitted=(\d+)"
+        rb"((?: (?:(?:send|above|below):\d+|(?:entry|exit):[012])@\d+/\d+)*)", row)
+    if not match:
+        raise ValueError("unexpected IPI summary")
+    number, mask, invalid, count, omitted = map(int, match.groups()[:5])
+    edges = match[6].split()
+    if (number != lane or mask > 15 or len(edges) != min(count, 12) or
+            omitted != count - len(edges)):
+        raise ValueError("invalid IPI accounting")
+    if strict and (mask != 15 or invalid or omitted or total > 12):
+        raise ValueError("incomplete IPI or waiter coverage")
+    enabled = {b"send": 1, b"entry": 2, b"exit": 4, b"above": 8, b"below": 8}
+    last = prior = 0
+    for edge in edges:
+        kind, _, stamp = edge.partition(b"@")
+        us, before = map(int, stamp.split(b"/"))
+        if (not mask & enabled[kind.split(b":")[0]] or
+                us < last or not prior <= before <= total):
+            raise ValueError("invalid IPI source or sequence")
+        for index, offset in enumerate(offsets):
+            if index >= 4:
+                index += total - len(offsets)
+            if (index < before and offset > us) or (index >= before and offset < us):
+                raise ValueError("IPI and waiter order disagree")
+        last, prior = us, before
+    return last
+
+
+def check_waiters(rows, lanes, require_ipi=False):
     """Match the two CPUs independently. The waiter can resume inside complete()."""
     events = {}
     count = 0
     summary = None
+    expect_ipi = require_ipi or any(row.startswith(b"ipi ") for row in rows)
+    ipi_end = None
     for row in rows:
+        if row.startswith(b"ipi "):
+            if summary is None or ipi_end is not None:
+                raise ValueError("orphan or duplicate IPI summary")
+            ipi_end = check_ipi(row, lane, offsets, total, require_ipi)
+            continue
         if row.startswith(b"waiter "):
             match = re.fullmatch(
                 rb"waiter lane=(\d+) tid=[1-9]\d* send_cpu=(\d+) result_cpu=(\d+) "
@@ -116,6 +154,9 @@ def check_waiters(rows, lanes):
                  len({events[k] for k in signal}) != 1) or
                 (b"reply" not in events and any(k in events for k in signal))):
             raise ValueError("incomplete waiter sequence")
+        if expect_ipi and (ipi_end is None or ipi_end > stamp - origin):
+            raise ValueError("missing or out-of-window IPI summary")
+        ipi_end = None
         sender, result, moved, offset = summary
         if (events[b"sent"] != sender or result != cpu or offset > stamp-origin or
                 (not moved and any(events[k] != cpu for k in required))):
@@ -127,7 +168,7 @@ def check_waiters(rows, lanes):
         raise ValueError("missing waiter window")
 
 
-def decode(data, require_accounting=False, require_history=False, require_waiter=False):
+def decode(data, require_accounting=False, require_history=False, require_waiter=False, require_ipi=False):
     rows = []
     seq = 0
     ended = False
@@ -145,7 +186,7 @@ def decode(data, require_accounting=False, require_history=False, require_waiter
         if int(match[3]) != len(rows):
             raise ValueError("startup row count mismatch")
         ended = match[2] == b"end"
-    waiter = require_waiter or any(row.startswith(b"waiter ") or b" uic_resumed " in row for row in rows)
+    waiter = require_ipi or require_waiter or any(row.startswith((b"waiter ", b"ipi ")) or b" uic_resumed " in row for row in rows)
     profile = b"24" if waiter else b"21"
     if not ended or len(rows) < 4 or rows[-1] != b"timing profile probes=" + profile + b" missed=0":
         raise ValueError("missing final batch or invalid probe profile")
@@ -164,7 +205,7 @@ def decode(data, require_accounting=False, require_history=False, require_waiter
     if history:
         check_history(rows[:-3], int(summary[3]))
     if waiter:
-        check_waiters(rows[:-3], int(summary[3]))
+        check_waiters(rows[:-3], int(summary[3]), require_ipi)
     return rows
 
 
@@ -175,10 +216,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, help="create a private decoded log")
     parser.add_argument("--require-accounting", action="store_true", help="require v87 CPU 0 phase totals")
     parser.add_argument("--require-history", action="store_true", help="require v89 idle ages at every send")
+    parser.add_argument("--require-ipi", action="store_true", help="require v91 filters and untruncated windows")
     parser.add_argument("--require-waiter", action="store_true", help="require v90 sender and completion evidence")
     args = parser.parse_args()
     try:
-        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history, args.require_waiter)
+        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history, args.require_waiter, args.require_ipi)
         if args.other and report != decode(args.other.read_bytes()):
             raise ValueError("startup copies differ")
         if args.output:

@@ -19179,6 +19179,51 @@ work or another path. Preserve the timeout and late-handler tail
 even if optional events are unavailable. Leave power, routing and
 both timeouts unchanged.
 
+###### Offline v91 CPU 6 IPI delivery and idle exit
+
+For each 0x1580 and 0x1560 dispatch through read_result, compare
+the sender's waking edge with the IPI send, CPU 6 idle exit,
+IRQ action, IPI handler and wakeup. Keep the v90 waiter row and
+the CPU 0 delivery trace. The startup instance tries four extra
+filters independently. Each successful enable sets its mask bit.
+
+| Mask value | Tracepoint | Filter | Recorded value |
+| --- | --- | --- | --- |
+| 1 | ipi_send_cpu | cpu == 6 | Sending CPU |
+| 2 | ipi_entry | CPU == 6 | Reason class |
+| 4 | ipi_exit | CPU == 6 | Reason class |
+| 8 | cpu_idle_miss | cpu_id == 6 | State index with above or below |
+
+Reason 1 means function call, 2 rescheduling and 0 other. Omit
+symbols, addresses and raw strings. In the ipi row, send:0@37/3
+means CPU 0 targeted CPU 6 at dispatch +37 µs after three waiter
+edges in merged trace order. Use the suffix to resolve timestamp
+ties without assuming cross-CPU causality. Keep the first four and
+last eight records independently of the waiter budget.
+
+Run check-stock-ufs-startup.py --require-ipi on each matching
+copy. Require mask 15, zero invalid or omitted records and complete
+waiter coverage. An armed empty window supplies no latency sample.
+For partial support use --require-waiter to recover UFS evidence.
+Check sender CPU and migration before attributing a wake. Compare
+the send to idle exit and handler entry separately. The send site
+precedes the architecture call and handler entry follows IRQ
+dispatch. Neither dates hardware assertion. Coalescing, unrelated
+IPIs and window boundaries can prevent pairing. An above miss
+supports an early idle return when a shallower state was available.
+An absent miss cannot establish residency.
+
+BusyBox replay covered ties, both lane pairs, malformed input, a
+204-event burst and an expiry with a late handler and no optional
+filters. Both saved v90 copies passed the legacy waiter check.
+Only the startup helper and freshly tagged collector changed among
+48 archive members. AVB, five image hashes, saved slot checks,
+re-entry and inventory gates passed. The initrd allowance ends at
+0x891c0640 below 0x8a000000. Both timeouts, power settings, IRQ
+routing, NV guard, shutdown collection and the 120-second return
+are unchanged. Live filter support and ring capacity remain open.
+No phone operation was part of this build.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

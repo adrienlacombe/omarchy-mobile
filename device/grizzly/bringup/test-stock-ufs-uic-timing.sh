@@ -145,6 +145,14 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
         touch "$ufs_trace_events/$path/format"
     done
     for name in uic_signal uic_signalled uic_resumed; do mkdir -p "$ufs_trace_events/grizzly_uic/$name"; done
+    ufs_mode=irq-timing-v5
+    stock_ufs_delivery_enable > "$dir/optional"
+    test "$ipi_mask" = 0
+    ufs_mode=
+    for path in ipi/ipi_send_cpu ipi/ipi_entry ipi/ipi_exit power/cpu_idle_miss; do
+        mkdir -p "$ufs_trace_events/$path"
+        touch "$ufs_trace_events/$path/format"
+    done
     for mode in standalone shutdown combined; do
         ufs_shutdown=yes ufs_combined=no
         case $mode in
@@ -163,6 +171,11 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
             fi
         done
         if [ "$mode" = combined ]; then
+            test "$ipi_mask" = 15
+            grep -qx 'cpu == 6' "$ufs_trace_events/ipi/ipi_send_cpu/filter"
+            grep -qx 'CPU == 6' "$ufs_trace_events/ipi/ipi_entry/filter"
+            grep -qx 'CPU == 6' "$ufs_trace_events/ipi/ipi_exit/filter"
+            grep -qx 'cpu_id == 6' "$ufs_trace_events/power/cpu_idle_miss/filter"
             grep -q 'CPU == 6' "$ufs_trace_events/sched/sched_switch/filter"
             grep -q 'target_cpu == 6' "$ufs_trace_events/sched/sched_waking/filter"
             grep -q 'pending & 0x400' "$ufs_trace_events/grizzly_uic/uic_signalled/filter"
@@ -463,6 +476,32 @@ reject
             print "  task-2 [006] d.... 2.650630: sched_switch: private:2 [120] R ==> private:1 [120]"
         }
     ' > "$dir/wait"
+    ipi_mask=15
+    awk '
+        {print}
+        /sched_waking:/ {
+            print "  task-2 [000] d.... 2.650630: ipi_send_cpu: cpu=6 callsite=private callback=private"
+        }
+        /cpu_idle: .*cpu_id=6/ {
+            print "  task-2 [006] d.... 2.650630: cpu_idle_miss: cpu_id=6 state=1 type=above"
+        }
+        /irq_handler_entry: irq=22/ {
+            print "  task-2 [006] d.... 2.650630: ipi_entry: (Function call interrupts)"
+            print "  task-2 [006] d.... 2.650630: ipi_exit: (Function call interrupts)"
+        }
+    ' "$dir/wait" > "$dir/ipi"
+    cp "$dir/ipi" "$dir/rows"
+    replay
+    grep -q 'ipi lane=1 mask=15 invalid=0 count=4 omitted=0 send:0@16/2 above:1@16/4 entry:1@16/5 exit:1@16/5' "$dir/result"
+    if grep -q private "$dir/result"; then exit 1; fi
+    if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.ipi"; fi
+    sed 's/cpu=6 callsite/cpu=5 callsite/; s/Function call/Rescheduling/g' "$dir/ipi" > "$dir/rows"
+    replay
+    grep -q 'invalid=1 count=3 omitted=0 .*entry:2@16/5' "$dir/result"
+    awk '/ipi_entry:/ {for(i=0;i<200;i++) print} {print}' "$dir/ipi" > "$dir/rows"
+    replay
+    grep -q 'invalid=0 count=204 omitted=192 send:0@16/2 .* exit:1@16/5' "$dir/result"
+    grep -q 'count=7 omitted=0 out:0@9' "$dir/result"
     cp "$dir/wait" "$dir/rows"
     replay
     grep -q 'waiter lane=1 tid=1 send_cpu=6 result_cpu=6 moved=0 count=7 omitted=0 out:0@9 waking:6@16 wake:6@16 idle:4294967295@16 irq:22@16 end:22@16 in:6@16' "$dir/result"
@@ -498,6 +537,11 @@ reject
     replay
     grep -q 'waiter lane=1 tid=1 send_cpu=3 result_cpu=3 moved=0 count=0 omitted=0' "$dir/result"
     if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.timeout"; fi
+    ipi_mask=0
+    replay
+    grep -q 'ipi lane=1 mask=0 invalid=0 count=0 omitted=0' "$dir/result"
+    grep -q ' uic_expired ' "$dir/result"
+    grep -q ' uic_irq status=0x400 enable=0x470 cmd=0 arg1=0x0' "$dir/result"
     echo 'waiter replay passed'
 )
 echo 'dual lane replay and budget checks passed'
