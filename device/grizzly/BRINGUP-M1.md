@@ -27,7 +27,10 @@
   evidence and suppressed another startup. It cannot prevent re-entry.
   **If the observer reports one B try left, select stock A immediately
   and verify it before rebooting.** Never spend the last try on another
-  capture. See the [return investigation](#offline-fastboot-return-comparison-through-v80).
+  capture. Hold Volume Down through the black screen until Fastboot
+  appears. The [return check](#attended-fastboot-return-check-after-v80)
+  recorded 19.22 s of DRAM training before Fastboot on the cold boot.
+  See the [return investigation](#offline-fastboot-return-comparison-through-v80).
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
@@ -47,11 +50,13 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v80.** Eight boots timed out setting the first
-  lane attribute `0x1560=2`. Seven were diagnostic fixtures (frame-start
+- **UFS startup through the post-v80 return check.** Nine lane writes
+  timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
   was the [v79 retry rescue](#attended-v79-retry-stopped-in-backup-rescue).
+  The ninth, the [return-check rescue](#attended-fastboot-return-check-after-v80),
+  failed at the earlier write of `0x1580=2`.
   The [first six dumps](#offline-d1-lane-completion-comparison-after-v62)
   and [both v79 dumps](#offline-comparison-of-both-v79-ufs-stops) showed
   completion pending and enabled after timeout. The assertion time is
@@ -64,14 +69,14 @@
   then the v64 retry, v66, the v73 retry and v80. Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v80.** Thirteen Composer rescue attempts
+- **Backup failures through the return check.** Fourteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
   attempts and v43), v52 rejected the `devinfo` scan order, and two v29
   transfers timed out mid-copy. The [first v62 rescue](#attended-v62-backup-rescue-stopped-before-the-binder-trial)
-  failed earlier at UFS power mode `0x44`. The v79 rescue above stopped
-  at lane setup and counts in both lists. Each failure stopped the trial
+  failed earlier at UFS power mode `0x44`. The v79 retry and return-check
+  rescues stopped at lane setup and count in both lists. Each failure stopped the trial
   before the fixture boot. Recovered errors within a verified backup are
   excluded.
 
@@ -17538,6 +17543,73 @@ The passive observer now records the exact `DBL request` reason as
 `dbl request` and still marks that return inconclusive. Other unknown
 strings stay redacted. The one-try warning uses the existing bounded
 snapshot and issues no slot command.
+
+###### Attended Fastboot return check after v80
+
+The 2026-12-20 rescue passed the full 64 MiB vendor_boot_b readback
+with stock A selected. One B boot ran. No verified USB reader appeared,
+so no fresh backup was taken. The host did not stage or start v80.
+
+**Mac observations.** Times in seconds from the rescue boot request.
+Button and screen rows timestamp the host cue or recording of an
+operator reply. They include messaging delay and do not measure key
+edges, display refresh or the bootloader's sampling window.
+
+| Seconds | Event |
+| ---: | --- |
+| 0.420 | First sample without the Fastboot device |
+| 55.164 | Operator reported Google logo then black, still black after one USB reconnect |
+| 132.635 | Volume Down cue |
+| 159.497 | Operator confirmed holding Volume Down on a black screen |
+| 222.316 | Last of 443 consecutive samples without the tracked USB devices |
+| 222.816 | First configured Fastboot USB sample on return |
+| 223.398 | Host Fastboot tool detected the phone |
+| 223.729 | Stock A selected and verified |
+| 239.396 | Operator reported black directly to Fastboot and button released |
+| 254.488 | Stock A boot request |
+| 277.678 | Stock A health check complete |
+
+The pre-selection return snapshot reported `vol down pressed` and
+two B tries left from three. The confirmed hold preceded USB return
+by 63.319 s on the host timeline. There was no reported reconnect at
+return. This provides a single-try rescue control. It does not explain
+the missed first returns or test the 120 s Composer timer.
+
+**Storage.** The direct console and one new SYSTEM_LAST_KMSG agreed.
+The rescue armed its 180 s timer at 0.943235 s of kernel uptime.
+DME_SET `0x1580=2` timed out at 2.176901 s. The first dump showed
+IS/IE 0x400/0x470 and command words 2 / 0x15800000 / 0 / 0. CPU 0
+reported an unhandled 0x400 at 2.529151 s. The following IS was zero.
+These logs cannot date the original assertion. All nine labels were
+missing. Inventory stopped at 21.672021 s. With no host probe, the
+rescue requested restart at 180.945921 s and GCDD reached restart
+at 180.953291 s. Keep host and kernel timebases separate.
+
+D1 ufs.ko calls ufshcd_dme_set_attr at 0xa588 for 0x1580 and
+branches away on error at 0xa58c before the 0x1560 call at 0xa5a4.
+The v80 timing filter only opens a lane window for 0x1560. A future
+tracer needs separate selector matching for both writes. The rescue
+itself carried no v80 timing probes.
+
+**Firmware control.** The private board boot log shows one B Linux
+handoff between selection of B and restoration of A. After the GDMC
+warm reset (0xcafe), ABL logged ramdump disabled and rebooted. DBL
+forced DRAM training on the cold boot following that warm boot.
+Training took 19.22 s. ABL reported Volume Down at 20.643911 s on
+that cold boot's clock. This explains a substantial delay before
+Fastboot on a successful return. Keep holding through the black
+screen. The log does not show the exact key sampling instant.
+
+DBL reported a decrement from two B retries to one early in that
+cold boot. Later, both ABL's Fastboot response and the independent
+host capture showed two remaining before selection of A. Do not infer
+a second Linux entry from a DBL decrement alone. Use the actual
+pre-selection Fastboot count and boot evidence. If Fastboot reports
+one B try left, select and verify A immediately.
+
+Stock A completed boot with the original D1 fingerprint, vbmeta digest
+and verified boot state, with verity and SELinux enforcing. Another
+trial needs separate approval and a fresh verified backup.
 
 ###### Attended stock D1 BE trace
 
