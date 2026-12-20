@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v89.** Nine lane writes
+- **UFS startup through v90.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v89.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v90.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v89.** Fifteen rescue attempts
+- **Backup failures through v90.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -19065,6 +19065,49 @@ ends at 0x891c039a, below 0x8a000000. Both timeouts, power settings,
 IRQ routing, NV guard, shutdown collector and 120-second return are
 unchanged. Live filter acceptance, ring capacity and timings remain
 untested. No device operation was part of this build.
+
+###### Attended v90 UFS completion and CPU 6 waiter result
+
+The rebuilt rescue recovered four USB framing interruptions. All nine
+read-only, unmounted NV copies passed phone and independent host checks.
+Fastboot returned after one rescue attempt and A was selected. Both
+full vendor_boot_b readbacks matched. The v90 guard passed five parents
+and nine targets. No Composer payload was sent.
+
+The console and one fresh DropBox record agree on the trial tag,
+171 startup rows in 15 batches and 62 shutdown rows in five batches.
+All 27742 startup events parsed with 140 selected, no loss or malformed
+rows, 24 probes with zero misses and four closed IRQ 365 pairs. Each
+waiter switched out non-runnable and back in on CPU 6. All eight edges
+per write survived without recorded migration. Times below are µs.
+
+| Write | CPU 6 idle request | Send to parent | Reply to result | Waking to idle exit | Wakeup to switch-in | Send to result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0x1580 first | 0 | 132 | 20 | 6 | 1 | 207 |
+| 0x1560 first | 0 | 36 | 18 | 4 | 1 | 82 |
+| 0x1580 second | 1 | 3 | 154 | 128 | 4 | 180 |
+| 0x1560 second | 1 | 3 | 134 | 111 | 5 | 158 |
+
+All four results were zero. For both second writes, CPU 0 bracketed
+completion in 2 µs and the waking event fell inside that bracket.
+CPU 6 recorded IRQ 2 entry 5 and 4 µs after idle exit respectively.
+Each wakeup fell within the IRQ action at trace resolution. Switch-in
+to wait return took 4 and 3 µs. Wait return to result took 7 and 8 µs.
+
+The largest part of these two reply gaps precedes CPU 6 idle exit.
+This provides a comparison for the v89 second 0x1560 gap. That boot
+lacks the CPU 6 edges needed to assign the same cause. Idle requests
+do not establish physical residency or the wake interrupt assertion
+time. Neither delay reproduces the intermittent lane timeouts.
+
+Shutdown 0xd085 returned zero at +221 µs. The separate
+hsios_gpio_ref_clk warning recurred with transport zero and firmware
+-13. Restart was logged at 120.029650 s. Neither retained copy shows
+init service starts or storageproxyd. Earlier logs are truncated, so
+service history is incomplete. USB continuity was inconclusive.
+Fastboot recorded Volume Down and one B attempt. Stock A completed
+boot with matching D1 fingerprint and vbmeta digest, verity and
+SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
