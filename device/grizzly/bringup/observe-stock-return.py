@@ -35,7 +35,9 @@ def snapshot(serial):
             or values.get("is-userspace") != "no"):
         raise ValueError("unexpected Fastboot identity")
     # Do not copy free-form bootloader text into the timeline.
-    if values.get("enter-reason") not in {"vol down pressed", "reboot bootloader"}:
+    if values.get("enter-reason") == "DBL request":
+        values["enter-reason"] = "dbl request"
+    elif values.get("enter-reason") not in {"vol down pressed", "reboot bootloader"}:
         values["enter-reason"] = "unknown"
     for key, allowed in zip(FIELDS, ("[ab]", "[a-z ]+", "[0-3]", "[0-3]",
                                      "yes|no", "yes|no"), strict=True):
@@ -105,9 +107,13 @@ def observe(serial, stream):
                 except ERRORS:
                     emit("capture_failed")
                     return 1
+                if after["current-slot"] == "b" and after["slot-retry-count:b"] == "1":
+                    print("One B try left. Select and verify stock A immediately.",
+                          file=sys.stderr, flush=True)
                 result = classify(before, after)
                 emit(result, **after)
-                incomplete = suspect or gap or not seen or after["enter-reason"] == "unknown"
+                incomplete = (suspect or gap or not seen
+                              or after["enter-reason"] in {"unknown", "dbl request"})
                 if incomplete:
                     emit("inconclusive")
                 return int(incomplete or result != "one_b_try")

@@ -37,6 +37,7 @@ class Replay(unittest.TestCase):
         self.now = 0
         self.step = -1
         self.reads = 0
+        self.alerts = io.StringIO()
 
         def sleep(_):
             self.now += tick
@@ -74,7 +75,7 @@ class Replay(unittest.TestCase):
                 patch.object(subprocess, "run", run), \
                 patch.object(WATCH["time"], "monotonic", lambda: self.now), \
                 patch.object(WATCH["time"], "sleep", sleep), \
-                contextlib.redirect_stdout(io.StringIO()):
+                contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(self.alerts):
             path = Path(folder) / "events"
             staged = Path(folder) / "staged"
             staged.write_text(dump(3, "a"))
@@ -103,6 +104,20 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.replay("F--U-F", dump(1)), 1)
         self.assertIn("extra_b_try", self.events)
         self.assertEqual(self.replay("F--U-U-F"), 1)
+
+    def test_last_try_warning_without_usb_reappearance(self):
+        for reason in ("DBL request", "vol down pressed", "private_data"):
+            reply = dump(1).replace("vol down pressed", reason)
+            self.assertEqual(self.replay("F--U-F", reply), 1)
+            self.assertEqual(self.reads, 2)
+            self.assertIn("extra_b_try", self.events)
+            self.assertIn("Select and verify stock A immediately", self.alerts.getvalue())
+            self.assertNotIn("private_", self.alerts.getvalue())
+        reply = dump(2).replace("vol down pressed", "DBL request")
+        self.assertEqual(self.replay("F--U-F", reply), 1)
+        self.assertEqual(self.rows[-2]["enter-reason"], "dbl request")
+        self.assertEqual(self.events[-1], "inconclusive")
+        self.assertEqual(self.alerts.getvalue(), "")
 
     def test_incomplete(self):
         for states in ("F--F", "F--M-F", "F--PU-F", "F--UEU-F"):

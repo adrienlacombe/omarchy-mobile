@@ -25,6 +25,9 @@
   [v78](#attended-d1-composer-v78-property-handoff-trial) consumed a
   second B try too. Its recovery gate preserved Composer publication
   evidence and suppressed another startup. It cannot prevent re-entry.
+  **If the observer reports one B try left, select stock A immediately
+  and verify it before rebooting.** Never spend the last try on another
+  capture. See the [return investigation](#offline-fastboot-return-comparison-through-v80).
 - **Boot and recovery.** The Grizzly test phone is back on November D1 stock A.
   Slot B reached [Omarchy systemd and authenticated USB SSH from a read-only
   RAM root](#attended-usb-ssh-handoff-trial). Stock A is the recovery path.
@@ -44,23 +47,31 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through Composer v71.** Seven stock D1 diagnostic boots
-  stopped at link startup. Six timed out setting `0x1560=2` (frame-start
-  IRQ guard, first v17, both v21 attempts, first v51 and the v62 retry).
-  [All six dumps](#offline-d1-lane-completion-comparison-after-v62) showed
-  completion pending and enabled. In the two instrumented failures the
-  IRQ probe ran after the waiter cleared the command. The traces cannot
-  locate the delay relative to hardware assertion and handler entry.
-  The [PHY-reset boot](#attended-stock-d1-phy-reset-trace) timed out
-  reading `0x1587`. Count the v62 rescue below and shutdown `0xd085`
-  separately from lane failures.
-- **Backup failures through Composer v71.** Twelve Composer rescue attempts
+- **UFS startup through v80.** Eight boots timed out setting the first
+  lane attribute `0x1560=2`. Seven were diagnostic fixtures (frame-start
+  IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
+  [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
+  was the [v79 retry rescue](#attended-v79-retry-stopped-in-backup-rescue).
+  The [first six dumps](#offline-d1-lane-completion-comparison-after-v62)
+  and [both v79 dumps](#offline-comparison-of-both-v79-ufs-stops) showed
+  completion pending and enabled after timeout. The assertion time is
+  unknown. Separately, the [PHY-reset boot](#attended-stock-d1-phy-reset-trace)
+  timed out reading `0x1587` and the v62 rescue failed at power mode
+  `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
+  writes in 40 and 43 µs.
+- **UFS shutdown through v80.** The 27 distinct retained `0xd085=1`
+  timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
+  then the v64 retry, v66, the v73 retry and v80. Count each attribute
+  error timestamp once across overlapping console and DropBox copies.
+  These are separate from startup failures.
+- **Backup failures through v80.** Thirteen Composer rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
   attempts and v43), v52 rejected the `devinfo` scan order, and two v29
   transfers timed out mid-copy. The [first v62 rescue](#attended-v62-backup-rescue-stopped-before-the-binder-trial)
-  failed earlier at UFS power mode `0x44`. Each failure stopped the trial
+  failed earlier at UFS power mode `0x44`. The v79 rescue above stopped
+  at lane setup and counts in both lists. Each failure stopped the trial
   before the fixture boot. Recovered errors within a verified backup are
   excluded.
 
@@ -16228,6 +16239,8 @@ even after payload acknowledgement. These are host limits. Cue Volume
 Down on the existing schedule independently. At Fastboot return keep
 the phone in the bootloader until the observer exits after its single
 bounded read (4 s timeout). Then select and verify A immediately.
+If one B try remains, act on the warning even if the observer also
+reports an inconclusive trace. Do not wait for another sample.
 If the phone is visible but USB is missing, use the attended reconnect
 procedure. Never delay recovery for the observer or wait out its entire
 window on a black screen. Record button use and screen observations.
@@ -17484,6 +17497,47 @@ remaining from three. The USB observer marked continuity inconclusive
 because this mode has no Composer gadget. Stock D1 A booted with
 the original fingerprint and vbmeta digest, verity and SELinux
 enforcing. Keep the 500 ms wait unchanged.
+
+###### Offline Fastboot return comparison through v80
+
+Compare the saved Mac timelines with the raw Fastboot captures taken
+before selecting A. Times below are seconds since the host boot request,
+on the Mac monotonic clock. They measure detection, including any cable
+reconnection. They do not measure key sampling or firmware latency.
+
+| Boot | Host evidence | Recovery evidence |
+| --- | --- | --- |
+| First v73 rescue | Backup verified. No Composer boot request or fixture timeline. | A later rescue had no host probe and restarted at 180.907 s on its kernel clock. Android recorded slot fallback. The next preflight showed zero B tries. |
+| v76 | Fixture detached at 35.329 and reappeared at 184.142. Observer expired at 301.300. | Later Fastboot capture showed `DBL request` and one B try left. Only the second console survived. |
+| v78 | Fixture detached at 35.71. No repeat USB fixture before Fastboot at 261.410. | `DBL request`, one B try left. Distinct boot IDs and 37 CRC-checked rows confirm re-entry. The gate suppressed the second startup. |
+| v72, v73 retry, v74, v75, v77, v79 and v80 fixtures | First Fastboot detection at 162.14–165.03. | All seven reported `vol down pressed` and two B tries left from three. |
+
+One host boot request consumed two tries on both v76 and v78. The
+counters and second consoles rule out a mere delay in Mac enumeration
+as the whole explanation. USB reappearance alone misses v78. Its
+second console ends at 10.978 s without a restart marker. The operator
+recovered v76 after seeing the Google logo. The final entry reason
+describes recovery only. No first-reset firmware log or button-state
+record survives for any of the three misses. The v73 retry and v80
+both reached Fastboot on one try despite shutdown UFS timeouts.
+Changing the UIC wait would not address the evidence here.
+
+An earlier D1 guard log shows a warm reset followed by an automatic
+cold reboot before Volume Down entry. A gap in key coverage across
+those stages is plausible but unproven. Before another Composer test,
+prefer a separately approved attended return check without a payload.
+Record the cue, confirmed hold, screen transitions and host sightings
+on one clock. Hold Volume Down continuously until Fastboot is visible,
+including through a logo or black screen. If visible without USB,
+release the key and reconnect once. Never send a second payload.
+Restore A immediately on recovery. Preserve the bootloader reset
+history after stock A starts if available. Compare the first reset
+and key decision with a single-try return before changing boot policy.
+
+The passive observer now records the exact `DBL request` reason as
+`dbl request` and still marks that return inconclusive. Other unknown
+strings stay redacted. The one-try warning uses the existing bounded
+snapshot and issues no slot command.
 
 ###### Attended stock D1 BE trace
 
