@@ -19109,6 +19109,76 @@ Fastboot recorded Volume Down and one B attempt. Stock A completed
 boot with matching D1 fingerprint and vbmeta digest, verity and
 SELinux enforcing.
 
+###### Offline CPU 6 idle and completion latency after v90
+
+**Where the extra time went.** Re-decoded the matching v90 console
+and DropBox batches. Each row below follows the sender TID across
+one switch out, idle request, sched_waking, idle exit, IRQ 2 entry,
+sched_wakeup, IRQ 2 exit and switch back in. No edge was omitted.
+All times are µs. The four middle intervals from reply through
+result sum to the final column.
+
+| Lane write | CPU 6 request | Entry to waking | Reply to waking | Waking to exit | Exit to switch-in | Switch-in to result | Reply to result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0x1580 first | 0 | 186 | 4 | 6 | 4 | 6 | 20 |
+| 0x1560 first | 0 | 64 | 3 | 4 | 4 | 7 | 18 |
+| 0x1580 second | 1 | 21 | 3 | 128 | 12 | 11 | 154 |
+| 0x1560 second | 1 | 18 | 1 | 111 | 11 | 11 | 134 |
+
+The two longer gaps spent about 83% between waking and idle exit.
+On those writes CPU 0 finished signalling 1 and 2 µs after waking.
+CPU 6 took only 4 and 5 µs from wakeup to switch-in. All four
+waits returned 125 ticks left. IRQ 2 overlapped wakeup each time,
+but v90 did not retain an IPI reason or timestamp the send.
+
+**What state 1 means.** The D1 log identifies CPU 6 as 0x600 and
+reports the menu governor and PSCI OSI topology. In the merged
+entry 19 tree, cpu@600 references power-domain-cpu6 and its sole
+cpu-big-c2 state. D1 psci_cpuidle_probe installs WFI at index 0
+and calls dt_init_idle_driver with index 1 at Image 0xe8af5c.
+Without wakeup-latency-us the parser adds the 80 µs entry and
+400 µs exit estimates at 0xe8a624. The 1300 µs minimum residency
+is a selection target. Both wakes began within the nominal entry
+budget. The entire requested intervals were just 149 and 129 µs.
+
+The idle events at 0x12d27ec and 0x12d2860 surround the driver
+callback. The exit precedes normal local IRQ re-enable and the
+rejection check. It cannot prove successful power-down, the
+firmware state or physical wake latency. The second pass also
+changed IE from 0x470 to 0x171ef5. Four writes on one boot cannot
+separate pass order, request age and state. The earlier v86 and
+v89 reply gaps lack these CPU 6 events.
+
+**Why this does not explain the lane timeouts.** D1 complete stores
+the completion count at 0x189294 before try_to_wake_up at 0x1892b4.
+After schedule_timeout the waiter locks and checks that count at
+0x12e0e0c–0x12e0e14. With a completion present it returns at least
+one tick even if the remaining time was zero (0x12e0e40–0x12e0e44).
+A delay solely in resuming this waiter after a recorded completion
+cannot account for the missing replies on the timed failures.
+
+In v79 the first 0x1560 returned -110 at +505658 µs from send.
+The post-IS/IE probe followed 288091 µs later with the command
+cleared. The two earlier timed failures in the retained comparison
+had gaps of 374269 and 415447 µs in that same order, without a
+matching reply. Across the nine lane failures (eight 0x1560 and
+one 0x1580) the dumps showed pending enabled status after expiry.
+Rechecking v79, its rescue retry and the 0x1580 rescue puts the
+dumps 377, 378 and 357 µs after the respective printk messages.
+None dates hardware assertion. The separate v90 shutdown 0xd085
+succeeded in 221 µs without CPU 6 scheduler tracing.
+
+**Next passive measurement.** Keep CPU 0 parent and handler timing.
+For the waiter, D1 contains ipi_send_cpu (target CPU 6), ipi_entry
+and ipi_exit (on CPU 6) and cpu_idle_miss. The queued wake path
+can emit the send event before arch_send_call_function_single_ipi.
+Keep only numeric timing and classified reasons, with no pointers
+or symbol strings. Check for an early return from state 1 with
+a shallower state available. Missing events can reflect coalesced
+work or another path. Preserve the timeout and late-handler tail
+even if optional events are unavailable. Leave power, routing and
+both timeouts unchanged.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
