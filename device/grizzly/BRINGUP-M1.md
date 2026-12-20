@@ -19398,6 +19398,90 @@ it from unrelated devices without adding probes in idle code.
 Preserve the expiry and late-parent tail. These timings do not
 justify changing power policy, IRQ routing or either timeout.
 
+###### Offline runtime PM tracepoint assessment after v91
+
+**Partial separation is possible.** A CPU-domain runtime resume
+marks software progress after the PSCI call. It can expose a long
+resume tail before the CPU idle exit event. It cannot date interrupt
+assertion, determine physical residency or separate time in firmware
+from time waiting for the controller. Neither v91 capture armed
+these events. Re-decoding the matching copies confirms the outer
+intervals only.
+
+**Which device to follow.** Checked the saved D1 Image against the
+disassembly input byte for byte and verified the merged entry 19 tree.
+Both v91 boots logged OSI initialization. The sole power-domain name
+on cpu@0 and cpu@600 is psci. With OSI support the probe calls
+dt_idle_attach_cpu at Image 0xe8b074. Successful attachment installs
+the ordinary domain idle callback at 0xe8b0bc–0xe8b0c0. Attachment
+marks the device IRQ safe at 0xe8ad30. The name lookup returns
+index zero and genpd_dev_pm_attach_by_id calls dev_set_name at
+0xb27188 with genpd:%u:%s. Expect genpd:0:cpu0 and genpd:0:cpu6.
+Verify both names in a live trace before claiming coverage.
+
+**Ordering for an ordinary domain idle request.** Follow the same
+CPU and virtual device throughout. The suspend-to-idle callback
+takes a different path. State 0 WFI needs no matching PM pair.
+
+| D1 Image site | Observation |
+| --- | --- |
+| 0x12d27ec | CPU idle request before the driver |
+| 0x12d5a60 | Synchronous runtime put, suspend only on the zero-count path |
+| 0x12d5a64–0x12d5a70 | Choose domain or per-CPU state and call psci_cpu_suspend_enter |
+| 0x12d5a84 | Synchronous runtime get after that call returns, including an error return |
+| 0x168294–0x1682a4 | Acquire the device lock before entering rpm_resume |
+| 0x12d5a90–0x12d5a9c | Vendor exit hook, CPU PM exit and domain state reset |
+| 0x12d2860 | CPU idle exit before normal local IRQ enable |
+
+The rpm events therefore omit some work around the firmware call.
+A resume entry can follow a failed or skipped transition. Both
+v91 boots logged forced PSCI domain sync at 12.77 s, after lane
+setup at 2.77–2.80 s. The sync callback sets psci_pd_allow_domain_state
+at 0xe8b804. With state data present and this flag clear,
+psci_pd_power_off returns -16 before setting a domain state.
+genpd_runtime_suspend calls genpd_power_off at 0x237af8 and can
+still return zero at 0x237b3c. The idle driver falls back to its
+per-CPU parameter if no domain state was set. A successful runtime
+suspend alone cannot prove domain power-off. Do not equate this
+startup path with shutdown after synchronization.
+
+**Bounded passive option.** The D1 event descriptors for
+rpm/rpm_suspend and rpm/rpm_resume expose a dynamic name, flags,
+usage_count and irq_safe. Both synchronous wrappers pass flags 4.
+Use a private startup instance with exact CPU and name pairs.
+Keep only numeric edge offsets, counts and flags. If available,
+pair rpm/rpm_return_int by CPU, name and operation. Its ip field
+identifies a kernel site, shared return events also cover rpm_idle,
+and nested calls can intervene. Discard addresses and symbol text.
+Reject ambiguous pairs. rpm/rpm_status reports logical transitions
+only. A missing event, unmatched boundary or overrun cannot establish
+a zero duration. Retain the preceding idle request and PM edges
+across dispatch, especially for CPU 0. Keep the existing expiry
+and late-handler evidence independent of optional event availability.
+
+For CPU 0 on the first retry write, the request began 72 µs before
+send, exit followed send by 284 µs and parent entry took another
+24 µs. A resume marker at +10 or +274 would leave 274 or 10 µs
+respectively to idle exit. For CPU 6 on the second write, the
+request preceded IPI send by 22 µs. The same 122 µs interval could
+split as 10+112 or 112+10. These are synthetic splits. If resume
+precedes the send, record that order instead of clipping the delta.
+The sender tracepoint precedes hardware delivery. Even a late
+resume marker cannot assign the earlier time to one source.
+
+**Controller limit.** The ufs/ufshcd_runtime_suspend and resume
+events describe whole UFS PM callbacks, with elapsed time, error
+and device/link states. They have no lane selector or interrupt
+timestamp. Exclude ufs/ufshcd_uic_command from a passive test.
+The completion path at 0xebb70c passes type 1 and the enabled
+helper calls readl at 0x254704, 0x254714, 0x254724 and 0x254734
+for offsets 0x90 through 0x9c. This adds reads after handler entry.
+
+The useful next question is how much of each delay remains after
+runtime resume starts. Neither PM stream can establish the cause
+of the intermittent 500 ms waits. No device operation, new probes,
+power changes, timeout adjustment or IRQ rerouting were needed.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
