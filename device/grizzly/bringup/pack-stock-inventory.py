@@ -526,7 +526,7 @@ def pack(args):
                     if args.ram_composer_uic_delivery:
                         marker = b"irq-timing-v2\n"
                     if args.ram_composer_uic_shutdown:
-                        marker = b"irq-timing-v3\n"
+                        marker = b"irq-timing-v5\n" if args.ram_composer_uic_combined else b"irq-timing-v3\n"
                         write_payload(root / "grizzly-inventory/ufs-shutdown",
                                       read_static_arm64(args.ram_composer_uic_shutdown), 0o500)
                         write_payload(root / "grizzly-inventory/stock-ufs-shutdown.sh",
@@ -822,6 +822,8 @@ def main():
                         help="arm the bounded stock UIC lane trace before Composer's UFS load")
     parser.add_argument("--ram-composer-uic-irq-timing", action="store_true",
                         help="capture D1 lane IRQ timing and stop after the NV guard with the 120-second return")
+    parser.add_argument("--ram-composer-uic-combined", action="store_true",
+                        help="combine dual-lane startup with the guarded shutdown collector")
     parser.add_argument("--ram-composer-uic-shutdown", type=Path, metavar="COLLECTOR",
                         help="stream D1 shutdown UIC timing after a successful delivery trace and NV guard")
     parser.add_argument("--ram-composer-nop", action="store_true",
@@ -846,6 +848,8 @@ def main():
         args.ufs_uic_trace = True
     if args.ram_composer_nop and (not args.ram_composer_uic_delivery or args.ram_composer_uic_shutdown):
         parser.error("--ram-composer-nop requires standalone --ram-composer-uic-delivery")
+    if args.ram_composer_uic_combined and not args.ram_composer_uic_shutdown:
+        parser.error("--ram-composer-uic-combined requires --ram-composer-uic-shutdown")
     if args.ram_composer_uic_shutdown and not args.ram_composer_uic_delivery:
         parser.error("--ram-composer-uic-shutdown requires --ram-composer-uic-delivery")
     if args.ram_composer_uic_delivery and not args.ram_composer_uic_irq_timing:

@@ -18444,6 +18444,45 @@ check sequence and final counts, and compare the decoded report
 with the original exporter. Retain the direct console first and
 check each window independently if DropBox cuts the startup rows.
 
+###### Offline v86 combined startup and shutdown trace
+
+Use the verified v85 layout, a fresh prior-console tag and current
+helpers. Add `--ram-composer-uic-combined` to the delivery and
+shutdown collector options. The new `irq-timing-v5` marker selects
+dual-lane startup with the 2048 KiB per-CPU buffer, four-sleep
+freeze and normal inventory deadline. Keep v3 for the older
+single-selector shutdown mode. NOP tracing remains separate.
+
+After exporting 0x1580 and 0x1560 activity, remove the startup
+probes and instance. Require successful export and cleanup, complete
+inventory, the nine-target NV guard and a positive mapped leaf
+before starting the v85 watcher. Its separate 512 KiB per-CPU ring
+arms near 117 s. No Composer sender or Android handoff. Preserve
+the 50 ms NOP and 500 ms UIC defaults, power settings and independent
+120 s return. A trial requires approval and a fresh verified backup.
+
+Use `check-stock-ufs-startup.py CONSOLE [NEW_ENTRY]` on a private
+console and optionally one fresh DropBox entry. Use `--output FILE`
+for a new private decoded report. UFS86 records carry a sequence,
+data or end, cumulative count and at most 870 bytes of delimited
+rows. Require the final profile, complete summary and paired route.
+Check the trial marker and guard separately. Run the existing
+`check-stock-ufs-shutdown.py BEFORE AFTER` on the full DropBox
+dumps. The unchanged shutdown reader still writes UFS85. Compare
+its fresh ID and rows with the console and match its leaf to startup.
+Do not infer a shutdown result from startup or a clipped stream.
+
+Offline, the packed helper round-tripped 156 v84 startup rows in
+13 batches. Damaged records were rejected. BusyBox replay checked
+both selectors, freeze, cleanup and leaf 99 in shutdown filters.
+Mocked inventory, capture, guard and mapping failures all prevented
+the watcher. Arm64 replay retained the v66 expiry and subsequent
+cleared slot separately. The signed init_boot round-trip, all five
+hashes and the prior-console gate passed. Five of 48 archive entries
+changed. The timer, shutdown reader, guard, payload and other four
+images match v85 byte for byte. Combined live timing and retention
+remain untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

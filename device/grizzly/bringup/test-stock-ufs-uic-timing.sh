@@ -140,12 +140,17 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
     touch "$ufs_trace_mount/kprobe_events"
     echo '[mono]' > "$dir/trace_clock"
     for name in $ufs_uic_probes; do mkdir -p "$ufs_trace_events/grizzly_uic/$name"; done
-    for ufs_shutdown in no yes; do
+    for mode in standalone shutdown combined; do
+        ufs_shutdown=yes ufs_combined=no
+        case $mode in
+            standalone) ufs_shutdown=no ;;
+            combined) ufs_combined=yes ;;
+        esac
         ufs_uic_probes=
         stock_ufs_uic_trace_enable > "$dir/armed"
         for name in dispatch sent read_result reply expired wait_lock clear cleared; do
             filter=$ufs_trace_events/grizzly_uic/uic_$name/filter
-            if [ "$ufs_shutdown" = no ]; then
+            if [ "$mode" != shutdown ]; then
                 grep -Fq 'cmd == 2 && (arg1 == 0x15800000 || arg1 == 0x15600000)' "$filter"
             else
                 grep -Fq 'cmd == 2 && arg1 == 0x15600000' "$filter"
@@ -327,6 +332,30 @@ test "$(grep -c 'UFS UIC edges lane=' "$dir/result")" -eq 8
 grep -q 'edges lane=4 attr=0x1560 occurrence=2 part=pre_parent expired=0 exit=1@8.650624' "$dir/result"
 grep -q 'phase lane=3 attr=0x1580 occurrence=2 part=pre_parent' "$dir/result"
 grep -q 'lane=4 .*attr=0x1560 occurrence=2' "$dir/result"
+# Pass the verified dual-lane mapping into the shutdown filters below.
+cp "$dir/result" "$dir/plain"
+ufs_shutdown=yes ufs_combined=yes
+unset ufs_shutdown_leaf
+replay
+[ "$ufs_shutdown_leaf" = 99 ]
+awk '
+    $1!="UFS86" || $2!=NR || ended || length($0)>920 { exit 1 }
+    {
+        n=$4
+        ended=($3=="end")
+        sub(/^UFS86 [0-9]+ (data|end) [0-9]+ /,"")
+        if (length($0)>870 || !sub(/[|]$/,"")) exit 1
+        count=split($0,a,/[|]/)
+        for (i=1;i<=count;i++) print "UFS UIC " a[i]
+        total+=count
+        if (total!=n) exit 1
+    }
+    END { if (!ended || NR<2) exit 1 }
+' "$dir/result" > "$dir/unpacked"
+cmp "$dir/plain" "$dir/unpacked"
+if stock_ufs_start_row 'a|b' || stock_ufs_start_row "$(printf '%0870d' 0)"; then exit 1; fi
+ufs_combined=no ufs_shutdown=no
+echo 'combined startup roundtrip passed'
 for edit in '/uic_sent/d' '/uic_irq/d' '/uic_reply/s/0x15600000/0x15800000/' \
     '/uic_reply/d' '/uic_read_result/s/0x15800000/0x15600000/' '/gia_irq_handler_exit/d'; do
     sed "$edit" "$dir/good" > "$dir/rows"

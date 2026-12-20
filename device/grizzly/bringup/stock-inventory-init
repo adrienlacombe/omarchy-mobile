@@ -829,6 +829,7 @@ ufs_irq_timing=no
 ufs_delivery=no
 ufs_nop=no
 ufs_shutdown=no
+ufs_combined=no
 ufs_cpm_requested=no
 ufs_pre_on_requested=no
 ufs_psm1_requested=no
@@ -966,18 +967,20 @@ if [ -e "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ]; then
            [ "$("$bb" wc -c < "$ufs_uic_marker")" -ne 14 ]; then
             end_inventory "invalid UIC timing fixture"
         fi
-        case $("$bb" cat "$ufs_uic_marker") in
+        ufs_mode=$("$bb" cat "$ufs_uic_marker") || end_inventory "unreadable UIC marker"
+        case $ufs_mode in
             irq-timing-v1) ;;
             irq-timing-v2) ufs_delivery=yes ;;
             irq-timing-v4) ufs_delivery=yes; ufs_nop=yes ;;
-            irq-timing-v3)
+            irq-timing-v3|irq-timing-v5)
                 for file in /grizzly-inventory/ufs-shutdown /grizzly-inventory/stock-ufs-shutdown.sh; do
                     [ -f "$file" ] && [ ! -L "$file" ] && [ -O "$file" ] ||
                         end_inventory "invalid shutdown trace file"
                 done
                 [ -x /grizzly-inventory/ufs-shutdown ] || end_inventory "missing shutdown reader"
                 ufs_delivery=yes
-                ufs_shutdown=yes ;;
+                ufs_shutdown=yes
+                if [ "$ufs_mode" = irq-timing-v5 ]; then ufs_combined=yes; fi ;;
             *) end_inventory "invalid UIC timing marker" ;;
         esac
         ufs_irq_timing=yes
@@ -1171,7 +1174,7 @@ while [ "$tries" -lt 20 ]; do
     tries=$((tries + 1))
     # Preserve early IRQs on failed discovery. Keep the full inventory
     # budget and normal dump/cleanup path, including the final NV check.
-    if [ "$tries" -eq 4 ] && [ "$ufs_delivery" = yes ] && [ "$ufs_shutdown" = no ]; then
+    if [ "$tries" -eq 4 ] && [ "$ufs_delivery" = yes ] && stock_ufs_dual_lane; then
         if stock_ufs_delivery_freeze; then
             stock_inventory_log "UFS delivery frozen after four inventory sleeps"
         else
@@ -1206,6 +1209,9 @@ if stock_inventory_scan /sys/class/block yes; then
         if [ "$fixture" = composer ]; then
             if [ "$ufs_irq_timing" = yes ]; then
                 if [ "$ufs_shutdown" = yes ] && [ "$ap_trace_ok" = yes ]; then
+                    case ${ufs_shutdown_leaf:-} in
+                        ''|0|*[!0-9]*) end_inventory "missing shutdown IRQ mapping" ;;
+                    esac
                     # shellcheck source=stock-ufs-shutdown.sh
                     . /grizzly-inventory/stock-ufs-shutdown.sh
                     stock_ufs_shutdown_watch &

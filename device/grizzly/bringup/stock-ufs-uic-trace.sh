@@ -72,9 +72,24 @@ stock_ufs_uic_timing_enable() {
     stock_ufs_uic_add uic_cleared "ufshcd_wait_for_uic_cmd+0x54 $timing_lane" "$lane_filter"
 }
 
-# Only the standalone delivery capture has room for both lane windows.
+# Combined capture frees the larger startup ring before shutdown.
 stock_ufs_dual_lane() {
-    [ "${ufs_delivery:-no}" = yes ] && [ "${ufs_shutdown:-no}" = no ]
+    [ "${ufs_delivery:-no}" = yes ] &&
+        { [ "${ufs_shutdown:-no}" = no ] || [ "${ufs_combined:-no}" = yes ]; }
+}
+
+# Keep the startup report small enough to coexist with the shutdown tail.
+# Only the last batch includes the profile. A partial stream has no end.
+stock_ufs_start_row() {
+    case $1 in ''|*'|'*) return 1 ;; esac
+    [ "${#1}" -lt 870 ] || return 1
+    if [ $((${#start_batch} + ${#1} + 1)) -gt 870 ]; then
+        stock_inventory_log "UFS86 $start_seq data $start_count $start_batch" || return 1
+        start_seq=$((start_seq + 1))
+        start_batch=
+    fi
+    start_batch="$start_batch$1|"
+    start_count=$((start_count + 1))
 }
 
 stock_ufs_uic_trace_enable() {
@@ -416,8 +431,14 @@ stock_ufs_uic_timing_dump() {
                 counts[1], counts[2], parsed, selected, bad, lost, lanes, ok
         }
     ' "$ufs_trace_instance/trace") || return 1
+    start_seq=1 start_count=0 start_batch=
+    if [ "${ufs_combined:-no}" = yes ]; then ufs_shutdown_leaf=; fi
     while IFS= read -r timing_line; do
-        stock_inventory_log "UFS UIC $timing_line" || return 1
+        if [ "${ufs_combined:-no}" = yes ]; then
+            stock_ufs_start_row "$timing_line" || return 1
+        else
+            stock_inventory_log "UFS UIC $timing_line" || return 1
+        fi
         case $timing_line in
             "delivery leaf="*)
                 mapped_leaf=${timing_line#delivery leaf=}
@@ -439,7 +460,12 @@ EOF_TIMING
         }
         END { printf "profile probes=%d missed=%d", found, missed }
     ' "$ufs_trace_mount/kprobe_profile") || return 1
-    stock_inventory_log "UFS UIC timing $timing_profile" || return 1
+    if [ "${ufs_combined:-no}" = yes ]; then
+        stock_ufs_start_row "timing $timing_profile" || return 1
+        stock_inventory_log "UFS86 $start_seq end $start_count $start_batch" || return 1
+    else
+        stock_inventory_log "UFS UIC timing $timing_profile" || return 1
+    fi
     [ "$timing_profile" = 'profile probes=21 missed=0' ] || return 1
     case $timing_summary in *' complete=1') return 0 ;; *) return 1 ;; esac
 }

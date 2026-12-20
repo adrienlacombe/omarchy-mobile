@@ -124,7 +124,7 @@ stock_ufs_power_trace_start() {
     # full observed stream even if most records land on a single CPU.
     ufs_trace_buffer_kib=512
     # CPU 0 also records unrelated IRQ and idle events during delivery tracing.
-    if [ "${ufs_delivery:-no}" = yes ] && [ "${ufs_shutdown:-no}" = no ]; then
+    if [ "${ufs_delivery:-no}" = yes ] && stock_ufs_dual_lane; then
         ufs_trace_buffer_kib=2048
     fi
     "$ufs_trace_bb" mkdir -m 0700 "$ufs_trace_mount" || return 1

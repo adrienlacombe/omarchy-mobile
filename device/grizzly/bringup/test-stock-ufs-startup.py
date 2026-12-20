@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check v86 startup framing independently of the shutdown stream."""
+from pathlib import Path
+import runpy
+import unittest
+
+decode = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-startup.py")))["decode"]
+FIRST = b"grizzly-stock-inventory: UFS86 1 data 1 1.000001 cpu=000 uic_enter irq=99|\n"
+LAST = (b"grizzly-stock-inventory: UFS86 2 end 4 delivery leaf=99 paired=1 closed=1|"
+        b"timing entries=20/20 parsed=20 selected=1 malformed=0 lost=0 lanes=1 complete=1|"
+        b"timing profile probes=21 missed=0|\n")
+
+
+class Startup(unittest.TestCase):
+    def test_interleaved(self):
+        rows = decode(FIRST + b"unrelated log\n" + LAST + b"UFS85 1 live ...\n")
+        self.assertEqual(len(rows), 4)
+        self.assertEqual(rows[1], b"delivery leaf=99 paired=1 closed=1")
+
+    def test_invalid(self):
+        for stream in (FIRST, LAST, LAST + FIRST, FIRST * 2 + LAST, FIRST + LAST * 2,
+                       FIRST + LAST.replace(b"leaf=99", b"leaf=0"),
+                       FIRST.replace(b"data 1", b"data 2") + LAST,
+                       FIRST.replace(b"|", b"||") + LAST,
+                       FIRST.replace(b"irq=99", b"x" * 871) + LAST):
+            with self.assertRaises(ValueError):
+                decode(stream)
+        for field in (b"missed=0", b"closed=1", b"parsed=20", b"selected=1",
+                      b"complete=1", b"malformed=0", b"lost=0"):
+            with self.assertRaises(ValueError):
+                decode(FIRST + LAST.replace(field, field + b"9"))
+
+
+if __name__ == "__main__":
+    unittest.main()
