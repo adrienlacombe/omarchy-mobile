@@ -276,8 +276,17 @@ stock_ufs_uic_timing_dump() {
                 if (cpu+0 || body !~ /^state=[0-9]+ cpu_id=0$/) bad++
                 else {
                     if (dual && phase!="") account(now_us)
-                    idle_known=1
                     idle=(body ~ /^state=4294967295 / ? "awake" : substr(body,7,index(body," ")-7))
+                    if (dual) {
+                        if (idle_known && now_us<idle_at) bad++
+                        idle_known=1
+                        idle_at=now_us
+                        if (idle!="awake") {
+                            if (idle+0>255) bad++
+                            entry_known=1
+                            entry_at=now_us
+                        }
+                    }
                     activity("idle",event[1])
                 }
                 return 0
@@ -363,6 +372,15 @@ stock_ufs_uic_timing_dump() {
                 if (!route()) next
             }
             row=event[1] " cpu=" cpu " " name " " body
+            # Snapshot before history buffering. Never add pre-send time
+            # to the phase totals. Equal timestamps follow trace order.
+            if (dual && name=="uic_sent") {
+                if (idle_known && now_us<idle_at) bad++
+                row=row sprintf(" idle_state=%d state_age_us=%d entry_age_us=%d",
+                    !idle_known ? -2 : (idle=="awake" ? -1 : idle+0),
+                    idle_known ? now_us-idle_at : -1,
+                    entry_known ? now_us-entry_at : -1)
+            }
             total++
             selector=""
             if (body ~ /(^| )arg1=0x15600000( |$)/) selector="0x1560"

@@ -18874,6 +18874,48 @@ when unavailable and zero for ties. Keep pre-send time out of the
 wait totals. This needs no new probes. There is no evidence here
 to change either timeout, IRQ routing or idle policy.
 
+###### Offline v89 CPU 0 idle history at UFS send
+
+Both collectors snapshot the existing CPU 0 idle stream at each
+retained uic_sent, before startup history buffering or shutdown
+batching. This covers both lane selectors, other retained startup
+sends and shutdown 0x8118 and 0xd085. Probe selection is unchanged.
+Use the mono send timestamp, which follows the command write.
+
+- idle_state is the current request index, -1 outside a request or
+  -2 without a preceding state event. State 0 is a valid request.
+- Subtract state_age_us from send to locate the latest transition.
+  Subtract entry_age_us to locate the most recent request entry.
+  An age of -1 means unavailable. Zero denotes a preceding event at
+  the same timestamp. Equal timestamps follow trace order.
+- During a request the two ages agree. Outside a request the last
+  entry may be older than the exit or absent from the capture.
+  Keep all pre-send time out of the wait totals. A request does not
+  prove hardware residency or establish the IRQ assertion time.
+
+Use check-stock-ufs-startup.py with --require-history for v89.
+The shutdown checker requires history for UFS89 and checks the
+0xd085 state against the independent segment header. Older reports
+remain readable. Missing or contradictory history fails validation.
+
+Private packed BusyBox replay distinguished state 1 entries 70 and
+10 µs before send while preserving the 94 µs requested and 20 µs
+outside before parent in both cases. Four synthetic lane writes
+passed the host checker in 11 batches. Replays exercised ties,
+unknown history, an earlier exit and reversed timestamps. ARM64
+shutdown replay preserved the v65 and v69 successes and the v66
+expiry with unknown prehistory. The 30000-action burst with two
+later actions used seven writes for 62 rows. These tests establish
+format and accounting behavior only.
+
+AVB, archive and saved Fastboot checks passed offline. Three of
+48 entries changed from v88, the startup exporter, shutdown reader
+and freshly tagged retention collector. The other four images,
+500 ms UIC and 50 ms NOP waits, power settings, IRQ routing, NV
+guard and 120-second return are unchanged. No device trial yet.
+Require separate approval and a fresh independently verified
+nine-partition backup before booting the fixture.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

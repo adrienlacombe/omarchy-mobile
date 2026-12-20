@@ -4,11 +4,15 @@
 import argparse
 from pathlib import Path
 import re
+import runpy
+
+
+idle_history = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-idle.py")))["idle_history"]
 
 
 HEADER = re.compile(rb"^20\d\d-\d\d-\d\d [^\n]* SYSTEM_LAST_KMSG \([^\n]*\)\r?\n", re.M)
 TOKEN = re.compile(rb"\btrial=([0-9a-f]{32})\b")
-BATCH = re.compile(rb"UFS(?:69|85|88) (\d+) (live|data|end|tail) (\d+) trial=[0-9a-f]{32} (.+)")
+BATCH = re.compile(rb"UFS(?:69|85|88|89) (\d+) (live|data|end|tail) (\d+) trial=[0-9a-f]{32} (.+)")
 
 
 def records(data):
@@ -87,7 +91,7 @@ def segment(text, start, end, leaf, state, accounting):
     return detail, state
 
 
-def activity(rows, accounting=False):
+def activity(rows, accounting=False, history=False):
     # Validate routing from the raw rows, independently of the provisional
     # parent used by the reader. A post-wl_end tail is never a substitute.
     parsed = []
@@ -191,6 +195,12 @@ def activity(rows, accounting=False):
         detail, state = segment(token[2:], parsed[i][0]-base, parsed[j][0]-base,
                                 leaf, state, accounting)
         parts.append(f"{label}+{parsed[i][0]-base}:{detail}")
+    if history:
+        for index, label in ((order[1], "8118"), (send, "d085")):
+            state, age, entry = idle_history(parsed[index][3], parsed[index][0])
+            if index == send:
+                require(state == int(summary[0][5:]), "shutdown initial state mismatch")
+            parts.append(f"{label} idle_state={state} state_age_us={age} entry_age_us={entry}")
     return " ".join(parts)
 
 
@@ -259,7 +269,7 @@ def check(before, after):
     candidates = []
     for entry in records(after):
         lines = [line for line in entry.splitlines() if
-                 re.search(rb"UFS(?:69|85|88) ", line) or b"grizzly-reset: trial=" in line or
+                 re.search(rb"UFS(?:69|85|88|89) ", line) or b"grizzly-reset: trial=" in line or
                  (b"timed warm return requested" in line and b"trial=" in line)]
         if not lines:
             continue
@@ -276,14 +286,14 @@ def check(before, after):
     if len(candidates) != 1:
         raise ValueError(f"expected one new trial, found {len(candidates)}")
     entry, lines = candidates[0]
-    versions = {v for line in lines for v in re.findall(rb"UFS(69|85|88) ", line)}
+    versions = {v for line in lines for v in re.findall(rb"UFS(69|85|88|89) ", line)}
     require(len(versions) == 1, "missing or mixed collector versions")
     modern = b"69" not in versions
     seq = count = 0
     rows = []
     ended = False
     for line in lines:
-        if not re.search(rb"UFS(?:69|85|88) ", line):
+        if not re.search(rb"UFS(?:69|85|88|89) ", line):
             continue
         match = BATCH.search(line)
         if not match:
@@ -308,7 +318,7 @@ def check(before, after):
             sum(b"timed warm return requested deadline_s=120 outer_binds_verified=0" in line
                 for line in lines) != 1):
         raise ValueError("warm policy or 120-second request unconfirmed")
-    detail = activity(rows, b"88" in versions) if modern else ""
+    detail = activity(rows, b"85" not in versions, b"89" in versions) if modern else ""
     return (f"fresh batches={seq} rows={count} {clock_timing(rows, modern)} {detail} "
             f"arm_seen={b'armed deadline_s=120 clock=boottime' in entry} "
             f"restart_seen={b'reboot: Restarting system' in entry} "

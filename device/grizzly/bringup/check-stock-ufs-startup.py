@@ -4,6 +4,10 @@
 import argparse
 from pathlib import Path
 import re
+import runpy
+
+
+idle_history = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-idle.py")))["idle_history"]
 
 
 def check_accounting(rows, lanes):
@@ -48,7 +52,24 @@ def check_accounting(rows, lanes):
         raise ValueError("expiry count mismatch")
 
 
-def decode(data, require_accounting=False):
+def check_history(rows, lanes):
+    states = []
+    initial = []
+    for row in rows:
+        if b" uic_sent " in row:
+            stamp = re.match(rb"(\d+)\.(\d{6}) cpu=", row)
+            if not stamp:
+                raise ValueError("invalid send timestamp")
+            state, _, _ = idle_history(row, int(stamp[1])*1000000 + int(stamp[2]))
+            if re.search(rb" arg1=0x15[68]00000 ", row):
+                states.append({-2: b"unknown", -1: b"awake"}.get(state, str(state).encode()))
+        if row.startswith(b"phase ") and b" part=pre_parent " in row:
+            initial.append(dict(item.split(b"=", 1) for item in row.split()[1:]).get(b"idle_start"))
+    if len(states) != lanes or states != initial:
+        raise ValueError("lane send and initial state disagree")
+
+
+def decode(data, require_accounting=False, require_history=False):
     rows = []
     seq = 0
     ended = False
@@ -77,8 +98,11 @@ def decode(data, require_accounting=False):
     events = sum(bool(re.match(rb"\d+\.\d+ cpu=", row)) for row in rows[:-3])
     if events != int(summary[2]):
         raise ValueError("startup event count mismatch")
-    if require_accounting or any(b"requested_us=" in row for row in rows):
+    history = require_history or any(b"entry_age_us=" in row for row in rows)
+    if history or require_accounting or any(b"requested_us=" in row for row in rows):
         check_accounting(rows[:-3], int(summary[3]))
+    if history:
+        check_history(rows[:-3], int(summary[3]))
     return rows
 
 
@@ -88,9 +112,10 @@ if __name__ == "__main__":
     parser.add_argument("other", nargs="?", type=Path, help="compare another copy")
     parser.add_argument("--output", type=Path, help="create a private decoded log")
     parser.add_argument("--require-accounting", action="store_true", help="require v87 CPU 0 phase totals")
+    parser.add_argument("--require-history", action="store_true", help="require v89 idle ages at every send")
     args = parser.parse_args()
     try:
-        report = decode(args.console.read_bytes(), args.require_accounting)
+        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history)
         if args.other and report != decode(args.other.read_bytes()):
             raise ValueError("startup copies differ")
         if args.output:

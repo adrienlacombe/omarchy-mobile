@@ -236,6 +236,7 @@ grep -q 'part=post_parent idle_start=awake .*first_us=21 last_us=25 gap_us=21' "
     '
 } > "$dir/rows"
 replay
+grep -q 'uic_sent .*idle_state=0 state_age_us=150623 entry_age_us=150623' "$dir/result"
 grep -q 'part=pre_parent idle_start=0 duration_us=7' "$dir/result"
 grep -q 'part=pre_parent .*requested_us=1 outside_us=6 unknown_us=0' "$dir/result"
 grep -q 'part=post_parent .*requested_us=0 outside_us=30 unknown_us=0' "$dir/result"
@@ -336,11 +337,30 @@ for edit in '/gia_irq_handler_entry/d' '/gia_irq_handler_exit/d' '/gia_domain_ma
 done
 {
     delivery_rows present
-    delivery_rows present
+    delivery_rows present | sed 's/ 2\./ 3./g'
 } > "$dir/rows"
 replay
 grep -q 'paired=2 closed=2' "$dir/result"
 grep -q 'lane=2 kind=other_irq count=1' "$dir/result"
+grep -q 'uic_sent .*idle_state=-2 state_age_us=-1 entry_age_us=-1' "$dir/result"
+grep -q 'uic_sent .*idle_state=-1 state_age_us=999999 entry_age_us=-1' "$dir/result"
+# An idle event tied with send belongs to the prefix only if ordered first.
+for state in 0 4294967295; do
+    delivery_rows present | awk -v state="$state" '
+        /uic_sent:/ {
+            print "  task-1 [000] d.... 2.650553: cpu_idle: state=1 cpu_id=0"
+            print "  task-1 [000] d.... 2.650623: cpu_idle: state=" state " cpu_id=0"
+        }
+        {print}' > "$dir/rows"
+    replay
+    if [ "$state" = 0 ]; then
+        grep -q 'idle_state=0 state_age_us=0 entry_age_us=0' "$dir/result"
+    else
+        grep -q 'idle_state=-1 state_age_us=0 entry_age_us=70' "$dir/result"
+    fi
+done
+{ delivery_rows present; delivery_rows present; } > "$dir/rows"
+reject
 # Both startup selectors, then a later pair. An early timeout may
 # prevent the second selector from being issued at all.
 block() {

@@ -19,7 +19,7 @@ static size_t used, partial;
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS88 %u %s %u trial=%s %s\n",
+    int n = snprintf(msg, sizeof(msg), "<6>UFS89 %u %s %u trial=%s %s\n",
                      ++sequence, state, rows, trial, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
@@ -109,6 +109,8 @@ struct segment {
 };
 static struct segment parts[3];
 static unsigned sent, previous, part, stop;
+// -1 means no such transition in the captured prefix. Preserve ties.
+static int state_at = -1, entry_at = -1;
 static int parent, closed, result, expired, idle = -2, initial;
 
 // The parser has already decoded the incoming idle state. Charge the
@@ -227,10 +229,13 @@ static int record(char *s)
             !end || body[end]) return -1;
         if (state != ~0u && state > 255) return -1;
         idle = state == ~0u ? -1 : (int)state;
+        if ((int)now < state_at) return -1;
+        state_at = (int)now;
+        if (idle >= 0) entry_at = state_at;
         return observe(now, name, body, 0);
     }
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly88")) return -1;
+        if (live || strcmp(body, "grizzly89")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -268,6 +273,15 @@ static int record(char *s)
             if (!numeric(body) || (!*body && strncmp(name, "wl_", 3))) return -1;
         }
         if (strcmp(name, "irq_handler_entry") && observe(now, name, body, 0)) return -1;
+        if (!strcmp(name, "uic_sent")) {
+            if ((int)now < state_at) return -1;
+            int len = snprintf(clean, sizeof(clean),
+                               "%s idle_state=%d state_age_us=%d entry_age_us=%d",
+                               body, idle, state_at < 0 ? -1 : (int)now - state_at,
+                               entry_at < 0 ? -1 : (int)now - entry_at);
+            if (len < 0 || (size_t)len >= sizeof(clean)) return -1;
+            body = clean;
+        }
         if (!strcmp(name, "wl_end")) {
             if (ended || *body || summary(clean, sizeof(clean))) return -1;
             body = clean;
@@ -313,7 +327,7 @@ static int collect(void)
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
     profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly88", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly89", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;

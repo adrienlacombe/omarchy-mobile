@@ -35,6 +35,26 @@ class Startup(unittest.TestCase):
             with self.assertRaises(ValueError):
                 decode(stream.replace(key, bad))
 
+    def test_history(self):
+        with self.assertRaises(ValueError):
+            decode(FIRST + LAST, require_history=True)
+        send = (b"uic_sent cmd=2 arg1=0x15800000 idle_state=1 "
+                b"state_age_us=70 entry_age_us=70")
+        pre = (b"phase lane=1 part=pre_parent idle_start=1 duration_us=114 "
+               b"requested_us=94 outside_us=20 unknown_us=0|")
+        post = (b"phase lane=1 part=post_parent idle_start=awake duration_us=72 "
+                b"requested_us=0 outside_us=72 unknown_us=0|")
+        stream = (FIRST.replace(b"uic_enter irq=99", send) +
+                  LAST.replace(b"end 4 ", b"end 6 " + pre + post))
+        self.assertEqual(len(decode(stream, require_history=True)), 6)
+        for key, bad in ((b"entry_age_us=70", b"entry_age_us=69"),
+                         (b"state_age_us=70", b"state_age_us=-1"),
+                         (b"idle_start=1", b"idle_start=0"),
+                         (b"idle_state=1", b"idle_state=1 idle_state=1"),
+                         (b"1.000001", b"0.000001")):
+            with self.assertRaises(ValueError):
+                decode(stream.replace(key, bad))
+
     def test_invalid(self):
         for stream in (FIRST, LAST, LAST + FIRST, FIRST * 2 + LAST, FIRST + LAST * 2,
                        FIRST + LAST.replace(b"leaf=99", b"leaf=0"),
