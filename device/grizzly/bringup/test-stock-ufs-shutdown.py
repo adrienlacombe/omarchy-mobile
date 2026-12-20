@@ -34,7 +34,7 @@ def capture(timeout):
         emit("uic_exit", "handled=1", 0)
         emit("gia_irq_handler_exit", parent, 0, False)
 
-    emit("tracing_mark_write", "grizzly69", probe=False)
+    emit("tracing_mark_write", "grizzly85", probe=False)
     emit("wl_begin")
     for attr in ("8118", "d085"):
         late = timeout and attr == "d085"
@@ -96,7 +96,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for seq, record in enumerate(records, 1):
             assert len(record) < 960
             count += record.count("|")
-            assert record.startswith(f"<6>UFS69 {seq} ")
+            assert record.startswith(f"<6>UFS85 {seq} ")
             assert int(record.split()[3]) == count
             assert record.split()[4] == f"trial={trial}"
         if ok:
@@ -146,7 +146,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (old, record.replace(trial, "unavailable")),
         (old, record.replace("mode=warm", "mode=unknown")),
         (old, record.replace(request, "")),
-        (old, record.replace("UFS69 2 ", "UFS69 8 ")),
+        (old, record.replace("UFS85 2 ", "UFS85 8 ")),
         (old, record.replace(" end ", " data ")),
         (old, record + f"grizzly-reset: trial={trial} reboot_returned=-1 errno=5\n"),
     ):
@@ -177,11 +177,47 @@ with tempfile.TemporaryDirectory() as tmp:
     sample = activity(sample, other, "uic_expired", 3)
     sample = activity(sample, leave, "uic_exit", 2)
     result = replay(sample, True, 6)
-    assert "wl_end idle=0 " in result
-    assert "wait=1,1,1,2,8,4 late=1,0,0,3,3,57|" in result
-    assert "wl_end idle=-1 expiry=0 " in replay(capture(False), True)
-    assert "wait=0,0,0,0,0,1 late=0,0,0,0,0,0|" in replay(capture(False), True)
-    assert "wait=0,0,0,0,0,1 " in replay(trace, True)
+    def validate(output):
+        return check(old.encode(), (header + pre + request + output).encode())
+
+    detail = validate(result)
+    assert "idle=-1 stop=190 S+0:1,1,1,4;X1@2:0;E2@4:1;I3@8:42" in detail
+    assert "X+10:1,0,0,57;I1@13:42" in detail and "P+70:0,0,0,120" in detail
+    assert "matched_reply result=0 idle=-2" in validate(replay(capture(False), True))
+    assert "cleared_slot_unattributed result=-110" in validate(output)
+
+    # Move the second parent ahead of expiry. The device handler still
+    # runs after the waiter clears its slot. Exercise equal timestamps.
+    lines = spaced.splitlines(True)
+    pos = next(i for i, line in enumerate(lines) if "uic_expired:" in line)
+    idx = next(i for i in range(pos, len(lines)) if "gia_irq_handler_entry:" in lines[i])
+    lines.insert(pos, re.sub(r"120\.\d+:", lines[pos].split()[3], lines.pop(idx)))
+    moved = activity("".join(lines), other, "uic_expired", 0)
+    detail = validate(replay(moved, True, 1))
+    assert "P+10:0,0,0,0" in detail and "X+10:1,0,0,180;I1@10:42" in detail
+
+    # A long burst must leave the last idle transitions and ordered tail
+    # intact without consuming more output rows or leaking action names.
+    burst = next(line for line in sample.splitlines(True) if other in line)
+    noisy = sample.replace(burst, burst * 30000)
+    packed = replay(noisy, True, 30005)
+    detail = validate(packed)
+    assert "S+0:30000,1,1,4;E2@4:1;X1@2:0;I29999@8:42" in detail
+    assert "I30002@8:42 omitted_from_tail=29998" in detail and "private" not in packed
+    for damaged in (result.replace("I3@8", "I3@18"), result.replace("X1@2", "X2@2"),
+                    result.replace("X1@2:0", "X1@2:1"), result.replace("I3@8:42", "I3@8:365"),
+                    result.replace(" P=", " S="), result.replace("stop=190", "stop=189"),
+                    result.replace("UFS85 2", "UFS69 2"), result.replace("uic_absent", "uic_present"),
+                    result.replace("status=0x400 enable=0x171ef5", "status=0x400 enable=0x40"),
+                    result.replace("gia_irq_handler_exit virq=69", "gia_irq_handler_exit virq=70"),
+                    result.replace("/0 uic_enter", "/2 uic_enter"),
+                    result.replace(" uic_expired ", " uic_unknown ")):
+        try:
+            validate(damaged)
+        except ValueError:
+            continue
+        raise AssertionError("accepted inconsistent CPU activity or UFS route")
+    print("both boundary orders, tied events, 30000 actions and damaged rows checked")
     for invalid in (entry.replace("cpu_id=0", "cpu_id=1"), entry + "x",
                     "irq_handler_entry: irq=365 name=private", "LOST EVENTS"):
         replay(activity(spaced, invalid, send), False)
@@ -189,7 +225,7 @@ with tempfile.TemporaryDirectory() as tmp:
     replay(sample.replace("[000] d....", "[001] d...."), False)
     for damaged in (trace[:-3], trace.split("wl_end")[0], trace.replace("irq=365", "irq=364"),
                     trace.replace("wl_end", "LOST EVENTS"), trace.replace("ret=-110", "ret=private"),
-                    trace.replace("grizzly69", "wrong"), trace.replace("wl_begin", "wl_end"),
+                    trace.replace("grizzly85", "wrong"), trace.replace("wl_begin", "wl_end"),
                     trace + trace, trace + "x" * 2048):
         replay(damaged, False)
     for broken in (good.replace("1 0", "1 1", 1), good[:-1], good.split("\n", 1)[1],
@@ -207,6 +243,7 @@ with tempfile.TemporaryDirectory() as tmp:
     head = "".join(lines[:split] + [lines[-1]])
     tail = "".join(lines[split:-1])
     assert " tail " in replay(head + tail, True)
+    assert "no_parent_before_end" in validate(replay("".join(lines[:split] + lines[-5:]), True))
     assert " end " in replay(head + "LOST EVENTS\n", False)
     with subprocess.Popen([exe, "365"], cwd=tmp, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           bufsize=0) as proc:

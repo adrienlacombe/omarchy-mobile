@@ -8,7 +8,7 @@ import re
 
 HEADER = re.compile(rb"^20\d\d-\d\d-\d\d [^\n]* SYSTEM_LAST_KMSG \([^\n]*\)\r?\n", re.M)
 TOKEN = re.compile(rb"\btrial=([0-9a-f]{32})\b")
-BATCH = re.compile(rb"UFS69 (\d+) (live|data|end|tail) (\d+) trial=[0-9a-f]{32} (.+)")
+BATCH = re.compile(rb"UFS(?:69|85) (\d+) (live|data|end|tail) (\d+) trial=[0-9a-f]{32} (.+)")
 
 
 def records(data):
@@ -18,7 +18,155 @@ def records(data):
     return entries
 
 
-def clock_timing(rows):
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def segment(text, start, end, leaf):
+    header, *edges = text.split(";")
+    require(re.fullmatch(r"\d+,\d+,\d+,\d+", header), "invalid activity counts")
+    irq, enter, leave, gap = map(int, header.split(","))
+    total = irq + enter + leave
+    skip = max(total - 4, 0)
+    require(total <= 999999 and gap <= end - start and len(edges) <= 7,
+            "invalid activity bounds")
+    seen = {}
+    counts = dict(I=irq, E=enter, X=leave)
+    extra = set()
+    for edge in edges:
+        m = re.fullmatch(r"([IEX])(\d+)@(\d+):(\d+)", edge)
+        require(m, "bad activity sample")
+        kind = m[1]
+        i, at, value = map(int, m.groups()[1:])
+        require(0 < i <= total and i not in seen and start <= at <= end,
+                "invalid ordinal or timestamp")
+        require(dict(I=0 < value <= 999999 and value != leaf,
+                     E=value <= 255, X=value == 0)[kind], "bad activity value")
+        if i <= skip:
+            require(kind not in extra, "duplicate last sample")
+            extra.add(kind)
+        seen[i] = (at, kind)
+    tail = list(range(skip+1, total+1))
+    require(list(seen)[-len(tail):] == tail, "incomplete or unordered event tail")
+    for kind, count in counts.items():
+        samples = [i for i, (_, k) in seen.items() if k == kind]
+        require(bool(count) == bool(samples) and len(samples) <= count and
+                (skip or len(samples) == count), "activity count mismatch")
+        if kind in extra:
+            require(len(samples) == 1 and samples[0] >= count, "stale last sample")
+    times = [start] + [seen[i][0] for i in sorted(seen)] + [end]
+    gaps = [b-a for a, b in zip(times, times[1:])]
+    require(min(gaps) >= 0 and (skip or max(gaps) == gap), "activity timing mismatch")
+    return f"{text} omitted_from_tail={skip}"
+
+
+def activity(rows):
+    # Validate routing from the raw rows, independently of the provisional
+    # parent used by the reader. A post-wl_end tail is never a substitute.
+    parsed = []
+    for row in rows:
+        m = re.fullmatch(rb"(\d+)\.(\d{6})/(\d+) (\w+) (.*)", row)
+        require(m, "malformed activity row")
+        parsed.append((int(m[1])*1000000+int(m[2]), int(m[3]), m[4], m[5]))
+
+    def indices(name, selector=b""):
+        return [i for i, (_, _, event, body) in enumerate(parsed)
+                if event == name and selector in body]
+
+
+    def one(name, selector=b""):
+        hits = indices(name, selector)
+        require(len(hits) == 1, f"missing or duplicate {name.decode()}")
+        return hits[0]
+
+    def field(i, key):
+        hits = re.findall(rb"(?:^| )"+key+rb"=(-?\d+|0x[0-9a-fA-F]+)(?= |$)", parsed[i][3])
+        require(len(hits) == 1, "missing or duplicate field")
+        return int(hits[0], 0)
+
+    leaf = field(one(b"tracing_mark_write"), b"irq")
+    attr = b"arg1=0xd0850000"
+    prev = b"arg1=0x81180000"
+    send = one(b"uic_sent", attr)
+    result = one(b"uic_read_result", attr)
+    end = one(b"wl_end")
+    order = [one(b"wl_begin"), one(b"uic_sent", prev), one(b"uic_reply", prev),
+             one(b"uic_read_result", prev), one(b"suspend_call"), one(b"uic_dispatch", attr),
+             send, one(b"uic_wait_lock", attr), one(b"uic_clear", attr),
+             one(b"uic_cleared", attr), result, one(b"suspend_ret"), end]
+    require(order == sorted(order) and field(order[3], b"ret") == 0 and
+            field(send, b"cmd") == 2 and field(send, b"arg3") == 1, "bad command chain")
+    require(leaf > 0 and field(order[4], b"arg1") == 0xd0850000 and
+            field(order[4], b"arg3") == 1 and field(order[5], b"arg3") == 1 and
+            field(order[5], b"cmd") == 2, "wrong suspend command")
+    base = parsed[send][0]
+    ret = field(result, b"ret")
+    expired = indices(b"uic_expired", attr)
+    require(len(expired) <= 1 and (not expired or send < expired[0] < order[7])
+            and ret in (0, -110) and (ret == 0 or expired)
+            and field(order[-2], b"ret") == ret, "bad timeout chain")
+    cuts = [(send, "S")] + [(i, "X") for i in expired]
+    parents = [i for i in indices(b"gia_irq_handler_entry") if send < i < end]
+    stop = end
+    outcome = "no_parent_before_end"
+    if parents:
+        parent = parents[0]
+        cuts.append((parent, "P"))
+        exits = [i for i in indices(b"gia_irq_handler_exit") if parent < i < end]
+        require(exits, "unclosed parent")
+        close = exits[0]
+        stop = max(result, close)
+        require(len(parents) == 1 or parents[1] > stop, "overlapping parents")
+
+        def inside(*names):
+            hits = [i for name in names for i in indices(name) if parent < i < close]
+            require(len(hits) == 1, "missing or ambiguous handler")
+            return hits[0]
+
+        action = inside(b"irq_handler_entry")
+        entry = inside(b"uic_enter")
+        status = inside(b"uic_irq")
+        ack = inside(b"uic_before_ack")
+        branch = inside(b"uic_present", b"uic_absent")
+        leave = inside(b"uic_exit")
+        require(action < entry < inside(b"uic_before_is") < inside(b"uic_first_is")
+                < status < ack < inside(b"uic_after_ack") < inside(b"uic_lock")
+                < inside(b"uic_locked") < branch < leave and
+                all(parsed[i][1] == parsed[parent][1] for i in
+                    (action, entry, status, ack, branch, leave, close)) and
+                field(parent, b"virq") == field(close, b"virq") and
+                field(action, b"irq") == field(entry, b"irq") == leaf, "bad UFS route")
+        require(field(status, b"status") & field(status, b"enable") &
+                field(ack, b"pending") & field(branch, b"pending") & 0x400,
+                "no enabled UIC completion")
+        if parsed[branch][2] == b"uic_present":
+            reply = one(b"uic_reply", attr)
+            require(branch < reply < leave and parsed[reply][1] == parsed[parent][1]
+                    and field(reply, b"cmd") == 2, "wrong command reply")
+            outcome = "matched_reply"
+        else:
+            require(expired and ret == -110 and order[8] < branch and not indices(b"uic_reply", attr),
+                    "ambiguous cleared slot")
+            outcome = "cleared_slot_unattributed"
+    else:
+        require(expired and ret == -110, "missing successful parent")
+    for name in (b"irq_handler_entry", b"uic_enter", b"uic_exit", b"gia_irq_handler_exit"):
+        require(len([i for i in indices(name) if send < i <= stop]) == int(bool(parents)),
+                "unpaired action or IRQ")
+    summary = parsed[end][3].decode("ascii").split()
+    require(len(summary) == len(cuts)+2 and re.fullmatch(r"idle=(-[12]|\d{1,3})", summary[0])
+            and int(summary[0][5:]) <= 255 and summary[1] == f"stop={parsed[stop][0]-base}", "bad shutdown boundary")
+    parts = [outcome, f"result={ret}", summary[0], summary[1]]
+    cuts.sort()
+    for token, (i, label), (j, _) in zip(summary[2:], cuts, cuts[1:]+[(stop, "")], strict=True):
+        require(token.startswith(label+"="), "wrong activity segment")
+        parts.append(f"{label}+{parsed[i][0]-base}:" +
+                     segment(token[2:], parsed[i][0]-base, parsed[j][0]-base, leaf))
+    return " ".join(parts)
+
+
+def clock_timing(rows, allow_silent=False):
     # The transport may fail before the driver consumes a firmware reply.
     # Require exactly one transaction so concurrent callers cannot be joined.
     events = []
@@ -50,7 +198,7 @@ def clock_timing(rows):
             closed = True
         if not closed and (name == b"device_off" or name.startswith(b"clk_")):
             events.append((name, now, body))
-    if sent is None or not irqs or not re.fullmatch(rb"irq=[1-9]\d*", leaf or b""):
+    if sent is None or (not allow_silent and not irqs) or not re.fullmatch(rb"irq=[1-9]\d*", leaf or b""):
         raise ValueError("missing DME send or leaf IRQ")
     names = [name for name, _, _ in events]
     if names[:3] != [b"device_off", b"clk_request", b"clk_transport"] or events[0][1] < sent:
@@ -83,7 +231,7 @@ def check(before, after):
     candidates = []
     for entry in records(after):
         lines = [line for line in entry.splitlines() if
-                 b"UFS69 " in line or b"grizzly-reset: trial=" in line or
+                 b"UFS69 " in line or b"UFS85 " in line or b"grizzly-reset: trial=" in line or
                  (b"timed warm return requested" in line and b"trial=" in line)]
         if not lines:
             continue
@@ -100,12 +248,14 @@ def check(before, after):
     if len(candidates) != 1:
         raise ValueError(f"expected one new trial, found {len(candidates)}")
     entry, lines = candidates[0]
+    modern = any(b"UFS85 " in line for line in lines)
     seq = count = 0
     rows = []
     ended = False
     for line in lines:
-        if b"UFS69 " not in line:
+        if b"UFS69 " not in line and b"UFS85 " not in line:
             continue
+        require(modern == (b"UFS85 " in line), "mixed collector versions")
         match = BATCH.search(line)
         if not match:
             raise ValueError("incomplete or malformed collector stream")
@@ -129,7 +279,8 @@ def check(before, after):
             sum(b"timed warm return requested deadline_s=120 outer_binds_verified=0" in line
                 for line in lines) != 1):
         raise ValueError("warm policy or 120-second request unconfirmed")
-    return (f"fresh batches={seq} rows={count} {clock_timing(rows)} "
+    detail = activity(rows) if modern else ""
+    return (f"fresh batches={seq} rows={count} {clock_timing(rows, modern)} {detail} "
             f"arm_seen={b'armed deadline_s=120 clock=boottime' in entry} "
             f"restart_seen={b'reboot: Restarting system' in entry} "
             f"context_saved={b'gcdd: context saved' in entry} "

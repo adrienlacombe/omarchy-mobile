@@ -18255,6 +18255,69 @@ pairing. Test both boundary orders, tied events, delayed tail and
 restart before EOF. A new attended trial needs separate approval and
 a fresh independently verified nine-partition backup.
 
+###### Offline v85 CPU 0 activity through D1 shutdown
+
+Use the v69 shutdown archive layout and current sources. Keep the
+v84 prior-console gate, fresh private retention tag, payload checks,
+exec and late USB markers, and capture-only exit before Composer.
+Build stock-composer-runtime.c for static arm64 with the shutdown
+ID writer (byte-identical to the checked v69 runtime). Package
+stock-ufs-shutdown.c without REPLAY and stock-ufs-shutdown.sh.
+Use `--ram-composer-uic-delivery` with
+`--ram-composer-uic-shutdown COLLECTOR` for irq-timing-v3.
+This selects the existing single-selector startup mapping path
+instead of the v84 dual-lane trace. Keep the independent 120 s
+deadline, 50 ms NOP and 500 ms UIC defaults, power settings and
+NV guard. A trial requires a fresh independently verified backup
+of all nine partitions. No Composer sender.
+
+After successful startup capture, cleanup and guard, the watcher
+uses the current boot's mapped leaf and arms near 117 s. The same
+29 shutdown probes and existing CPU 0 filters feed the private
+mono pipe. No new MMIO. The timer generates its own ID for the
+UFS85 stream. The reader writes the checked wl_end immediately,
+without waiting for a later tail or affecting the return deadline.
+
+Run `check-stock-ufs-shutdown.py BEFORE AFTER` on private
+SYSTEM_LAST_KMSG captures. Compare the new trial ID and batches
+with the direct console. The checker still accepts older UFS69
+captures without inferring any missing activity.
+
+- S starts at 0xd085 send, X at expiry and P at first candidate
+  parent entry. X and P may occur in either order. Stop at the
+  later of waiter result and parent exit, capped by wl_end.
+  Treat a missing parent before the boundary as inconclusive.
+  An IRQ after wl_end cannot fill an earlier interval.
+- Initial idle is -2 for unknown, -1 for awake or the state index.
+  Segment numbers give other IRQ actions, idle entries, idle exits
+  and maximum quiet gap in µs including both endpoints. Within
+  each segment I, E and X denote IRQ, idle entry and idle exit.
+  The format is kind, one-based ordinal, @ and µs from send, then
+  a colon and IRQ number, state index or zero for exit.
+- Each segment keeps four ordered events at the end plus the
+  latest event of any kind displaced from that tail. Sort by
+  ordinal within each segment. Omitted-from-tail counts include
+  separately retained last events. Unknown wake source and line
+  assertion time remain unknown even with a complete trace.
+- Require the mapped action and matching handler on the parent CPU,
+  enabled status bit 10, command branch, handler and parent exits.
+  A cleared slot is unattributed even if the late handler is intact.
+  Reject losses, profile misses, ambiguous routes and broken batches.
+
+**Offline checks.** Replayed saved v65, v66 and v69 event order on
+arm64 without assuming unrecorded CPU activity. v66 split at expiry
++530659 µs and parent +531729 µs, closing at +532009 µs with a
+cleared slot. Adding synthetic clock rows, idle transitions, a burst
+of 30,000 IRQ actions and two later actions used six writes, longest
+925 characters before newline. This checks encoding and bounds only.
+Separate tests covered parent before expiry, tied events, missing
+parent, immediate confirmation, late tail and damaged records.
+Timer simulation covered entropy, marker write and wait failures.
+Checked the retention gate, inventory and guard branches, init_boot
+signature and all five hashes. Against v84 the archive adds two
+members and changes three. The other four images match byte for
+byte. Live shutdown capture and reader throughput remain untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

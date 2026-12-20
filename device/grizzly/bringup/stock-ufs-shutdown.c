@@ -19,7 +19,7 @@ static size_t used, partial;
 static int flush(const char *state)
 {
     char msg[960];
-    int n = snprintf(msg, sizeof(msg), "<6>UFS69 %u %s %u trial=%s %s\n",
+    int n = snprintf(msg, sizeof(msg), "<6>UFS85 %u %s %u trial=%s %s\n",
                      ++sequence, state, rows, trial, batch);
     if (sequence > 9 || n < 0 || (size_t)n >= sizeof(msg) ||
         write(output, msg, n) != n)
@@ -97,62 +97,109 @@ static int check_profile(void)
     return seen == (1u << probes)-1 ? 0 : -1;
 }
 
-// Count only existing tracepoints. Times are microseconds on the mono clock.
-struct activity {
-    unsigned irq, enter, exit, first, last, gap;
+// The first parent is provisional. The host checks its mapped action,
+// enabled status, command branch and exit against the raw rows.
+enum kind { IRQ, ENTER, EXIT_IDLE };
+struct edge { unsigned index, delta, value; enum kind kind; };
+struct segment {
+    unsigned counts[3], total, last, gap;
+    struct edge recent[4], latest[3];
+    char start;
 };
-static struct activity during, late;
-static unsigned sent, expiry, parent, previous;
-static int idle = -1, initial = -1;
+static struct segment parts[3];
+static unsigned sent, previous, part, stop;
+static int parent, closed, result, expired, idle = -2, initial;
 
-static int observe(unsigned now, const char *name, const char *body)
+static void gap(struct segment *s, unsigned delta)
+{
+    if (delta - s->last > s->gap) s->gap = delta - s->last;
+    s->last = delta;
+}
+
+static int observe(unsigned now, const char *name, const char *body, unsigned irq)
 {
     if (!started || ended) return 0;
     if (now < previous) return -1;
     previous = now;
-    if (!strcmp(name, "uic_sent") && strstr(body, "arg1=0xd0850000")) {
+    int target = strstr(body, "arg1=0xd0850000") != NULL;
+    if (!strcmp(name, "uic_sent") && target) {
         if (sent) return -1;
         sent = now;
         initial = idle;
+        parts[0].start = 'S';
     }
-    if (!sent || parent) return 0;
-    struct activity *a = expiry ? &late : &during;
-    unsigned delta = now - (expiry ? expiry : sent);
-    if (!strcmp(name, "gia_irq_handler_entry")) parent = now;
-    else if (!strcmp(name, "uic_expired") && strstr(body, "arg1=0xd0850000")) {
-        if (expiry) return -1;
-        expiry = now;
-    } else if (strcmp(name, "wl_end")) {
-        if (!strcmp(name, "irq_handler_entry")) a->irq++;
-        else if (!strcmp(name, "cpu_idle")) {
-            if (idle) a->enter++;
-            else a->exit++;
-        } else return 0;
-        if (a->irq + a->enter + a->exit == 1) a->first = delta;
-        if (delta - a->last > a->gap) a->gap = delta - a->last;
-        a->last = delta;
+    if (!sent || stop) return 0;
+    unsigned delta = now - sent;
+    struct segment *s = &parts[part];
+    if (!strcmp(name, "cpu_idle") || !strcmp(name, "irq_handler_entry")) {
+        enum kind k = irq ? IRQ : idle == -1 ? EXIT_IDLE : ENTER;
+        if (s->total >= 999999) return -1;
+        gap(s, delta);
+        struct edge e = {s->total + 1, delta, irq ? irq : (unsigned)(idle + 1), k};
+        s->latest[k] = s->recent[s->total++ % 4] = e;
+        s->counts[k]++;
         return 0;
     }
-    // Include the gap from the last event to the closing edge.
-    if (delta - a->last > a->gap) a->gap = delta - a->last;
+    char boundary = 0;
+    if (!strcmp(name, "gia_irq_handler_entry")) {
+        if (parent) return -1;
+        parent = 1;
+        boundary = 'P';
+    } else if (!strcmp(name, "uic_expired") && target) {
+        if (expired || result) return -1;
+        expired = 1;
+        boundary = 'X';
+    } else if (!strcmp(name, "gia_irq_handler_exit") && parent) {
+        closed = 1;
+    } else if (!strcmp(name, "uic_read_result") && target) {
+        result = 1;
+    }
+    if (boundary) {
+        gap(s, delta);
+        if (++part >= 3) return -1;
+        parts[part].last = delta;
+        parts[part].start = boundary;
+    }
+    if ((result && closed) || !strcmp(name, "wl_end")) {
+        gap(&parts[part], delta);
+        stop = now;
+    }
     return 0;
 }
 
+// Per segment: counts, longest quiet interval, evicted last-of-kind
+// records, then the four most recent events. Offsets are us from send.
+// Only numeric IRQs, idle states and ordinals leave the reader.
 static int summary(char *buf, size_t size)
 {
-    if (!sent) return -1;
-    int n = snprintf(buf, size,
-        "idle=%d expiry=%u parent=%u wait=%u,%u,%u,%u,%u,%u late=%u,%u,%u,%u,%u,%u",
-        initial, expiry, parent, during.irq, during.enter, during.exit, during.first,
-        during.last, during.gap, late.irq, late.enter, late.exit, late.first,
-        late.last, late.gap);
-    return n < 0 || (size_t)n >= size ? -1 : 0;
+    if (!sent || !stop) return -1;
+    size_t pos = 0;
+#define APPEND(...) do { \
+    int n = snprintf(buf + pos, size - pos, __VA_ARGS__); \
+    if (n < 0 || (size_t)n >= size - pos) return -1; \
+    pos += (size_t)n; \
+} while (0)
+    APPEND("idle=%d stop=%u", initial, stop - sent);
+    for (unsigned i = 0; i <= part; i++) {
+        struct segment *s = &parts[i];
+        unsigned skip = s->total > 4 ? s->total - 4 : 0;
+        APPEND(" %c=%u,%u,%u,%u", s->start, s->counts[IRQ], s->counts[ENTER],
+               s->counts[EXIT_IDLE], s->gap);
+        for (unsigned j = 0; j < 3 + s->total - skip; j++) {
+            struct edge e = j < 3 ? s->latest[j] : s->recent[(skip+j-3)%4];
+            if (j < 3 && (!e.index || e.index > skip)) continue;
+            APPEND(";%c%u@%u:%u", "IEX"[e.kind], e.index, e.delta,
+                   e.kind == ENTER ? e.value - 1 : e.value);
+        }
+    }
+#undef APPEND
+    return 0;
 }
 
 static int record(char *s)
 {
     unsigned cpu, sec, us, irq, hw;
-    char name[32], clean[224], row[288];
+    char name[32], clean[741], row[820];
     int offset = 0;
     char *start = strstr(s, " [");
     if (start) start++;
@@ -168,11 +215,12 @@ static int record(char *s)
         int end = 0;
         if (cpu || sscanf(body, "state=%u cpu_id=0%n", &state, &end) != 1 ||
             !end || body[end]) return -1;
-        idle = state != ~0u;
-        return observe(now, name, body);
+        if (state != ~0u && state > 255) return -1;
+        idle = state == ~0u ? -1 : (int)state;
+        return observe(now, name, body, 0);
     }
     if (!strcmp(name, "tracing_mark_write")) {
-        if (live || strcmp(body, "grizzly69")) return -1;
+        if (live || strcmp(body, "grizzly85")) return -1;
         live = 1;
         snprintf(clean, sizeof(clean), "irq=%u", leaf);
         body = clean;
@@ -195,8 +243,8 @@ static int record(char *s)
                 return -1;
             int ufs = !strcmp(body + end, "ufshcd");
             if (irq != leaf) {
-                if (cpu || ufs) return -1;
-                return observe(now, name, body);
+                if (cpu || ufs || !irq || irq > 999999) return -1;
+                return observe(now, name, body, irq);
             }
             if (!ufs) return -1;
             snprintf(clean, sizeof(clean), "irq=%u", irq);
@@ -209,7 +257,7 @@ static int record(char *s)
             while (*body == ' ') body++;
             if (!numeric(body) || (!*body && strncmp(name, "wl_", 3))) return -1;
         }
-        if (strcmp(name, "irq_handler_entry") && observe(now, name, body)) return -1;
+        if (strcmp(name, "irq_handler_entry") && observe(now, name, body, 0)) return -1;
         if (!strcmp(name, "wl_end")) {
             if (ended || *body || summary(clean, sizeof(clean))) return -1;
             body = clean;
@@ -255,7 +303,7 @@ static int collect(void)
     struct pollfd pipe = { .fd = open("trace_pipe", O_RDONLY | O_NONBLOCK), .events = POLLIN };
     profile = open("../../kprobe_profile", O_RDONLY);
     int marker = open("trace_marker", O_WRONLY);
-    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly69", 9) != 9) return -1;
+    if (profile < 0 || pipe.fd < 0 || marker < 0 || write(marker, "grizzly85", 9) != 9) return -1;
     close(marker);
     for (;;) {
         struct timespec now;
