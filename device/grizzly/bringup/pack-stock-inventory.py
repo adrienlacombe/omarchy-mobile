@@ -531,9 +531,13 @@ def pack(args):
                                       read_static_arm64(args.ram_composer_uic_shutdown), 0o500)
                         write_payload(root / "grizzly-inventory/stock-ufs-shutdown.sh",
                                       (HERE / "stock-ufs-shutdown.sh").read_bytes(), 0o644)
+                    helper = (HERE / "stock-ufs-uic-trace.sh").read_bytes()
+                    if args.ram_composer_nop:
+                        marker = b"irq-timing-v4\n"
+                        helper += b"\n" + (HERE / "stock-ufs-nop.sh").read_bytes()
                     write_payload(root / "grizzly-inventory/ufs-uic-trace", marker, 0o644)
                     write_payload(root / "grizzly-inventory/stock-ufs-uic-trace.sh",
-                                  (HERE / "stock-ufs-uic-trace.sh").read_bytes(), 0o644)
+                                  helper, 0o644)
                 if sampler is not None:
                     write_payload(root / "grizzly-inventory/ufs-psm1-trace",
                                   f"{STOCK_UFS_SHA256}  /lib/modules/ufs.ko\n".encode(), 0o400)
@@ -820,6 +824,8 @@ def main():
                         help="capture D1 lane IRQ timing and stop after the NV guard with the 120-second return")
     parser.add_argument("--ram-composer-uic-shutdown", type=Path, metavar="COLLECTOR",
                         help="stream D1 shutdown UIC timing after a successful delivery trace and NV guard")
+    parser.add_argument("--ram-composer-nop", action="store_true",
+                        help="replace lane probes with passive D1 NOP OUT timing")
     parser.add_argument("--ram-composer-uic-delivery", action="store_true",
                         help="include HSIO GIA routing and CPU 0 activity in UIC IRQ timing")
     parser.add_argument("--ram-composer-uic-capture-only", action="store_true",
@@ -838,6 +844,8 @@ def main():
         if not args.ram_composer:
             parser.error("--ram-composer-uic-trace requires --ram-composer")
         args.ufs_uic_trace = True
+    if args.ram_composer_nop and (not args.ram_composer_uic_delivery or args.ram_composer_uic_shutdown):
+        parser.error("--ram-composer-nop requires standalone --ram-composer-uic-delivery")
     if args.ram_composer_uic_shutdown and not args.ram_composer_uic_delivery:
         parser.error("--ram-composer-uic-shutdown requires --ram-composer-uic-delivery")
     if args.ram_composer_uic_delivery and not args.ram_composer_uic_irq_timing:

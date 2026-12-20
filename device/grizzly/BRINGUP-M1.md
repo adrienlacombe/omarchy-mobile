@@ -17944,6 +17944,50 @@ ambiguous pairing. A doorbell first seen clear after software clear
 does not date a device response. Keep the rescue and NV gate intact.
 No extra MMIO, retry loop, timeout increase or IRQ change is justified.
 
+###### Offline v83 D1 NOP OUT timing
+
+Use the verified v82 capture image as the base. Replace init with the
+current inventory init including the retention gate, refresh the private
+collector tag, set the marker to irq-timing-v4 and append stock-ufs-nop.sh
+to stock-ufs-uic-trace.sh with a separating newline. For a fresh pack add
+`--ram-composer-nop` to `--ram-composer-uic-delivery` without shutdown
+tracing. This selects 21 NOP probes in place of the lane probes. Leave
+the backup rescue unchanged. A trial requires a fresh independently
+verified nine-partition NV backup. No Composer sender or service startup.
+
+Keep the stock 50 ms default per NOP attempt, stock retry decisions,
+500 ms UIC timeout, freeze after four inventory sleeps, NV guard and
+independent 120 s return. No additional MMIO, IRQ changes or commands.
+Probe acceptance and timing overhead still need a live check. This
+fixture cannot observe a failure in a separate backup rescue boot.
+
+Read the UFS NOP rows in mono time order. Require complete=1, all 21
+probes with zero misses and successful trace cleanup. Check the mode
+and actual timeout argument. Group by attempt (1 through 10) and tag.
+The submission probe precedes the stock write and nop_sent follows it.
+The CPU 0 summaries split at parent 410 entry and also at wait expiry
+if it precedes entry. Require input 26 mapped to the observed ufshcd
+action and handler on the parent CPU. IRQ and idle gaps alone cannot
+establish masking. The trace dates software entry, not line assertion.
+
+| Legacy observation | Interpretation |
+| --- | --- |
+| Wait expired, then parent and enabled bit 0, tag clear in the doorbell and matching completion before nop_clear | Late servicing observed. Hardware completion time remains unknown. |
+| Tag still set at nop_poll before clear | Transfer still pending at that sample. Check for later completion. |
+| Silent wait, or first clear bit only after nop_clear | Cannot distinguish stalled transfer from delayed service. |
+
+Compare nop_cleared with bit 0 of the shifted software outstanding
+word and any one-tick recheck. Attempt 0 after final failure is
+unattributed context only. A reused tag cannot identify a previous
+response. Do not apply legacy doorbell tests to MCQ. Reject losses,
+ambiguous routing or more than 256 selected rows.
+
+Offline checks covered D1 probe offsets, the packed BusyBox replay
+(test-stock-ufs-nop.sh), retries, clear failures, loss and cleanup.
+Verified all five image hashes and the init_boot signature. Four of
+46 archive entries changed and the other four images match v82.
+No v83 hardware result yet.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

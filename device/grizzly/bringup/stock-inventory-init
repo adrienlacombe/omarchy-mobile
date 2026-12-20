@@ -827,6 +827,7 @@ ufs_trace_requested=no
 ufs_uic_requested=no
 ufs_irq_timing=no
 ufs_delivery=no
+ufs_nop=no
 ufs_shutdown=no
 ufs_cpm_requested=no
 ufs_pre_on_requested=no
@@ -968,6 +969,7 @@ if [ -e "$ufs_uic_marker" ] || [ -L "$ufs_uic_marker" ]; then
         case $("$bb" cat "$ufs_uic_marker") in
             irq-timing-v1) ;;
             irq-timing-v2) ufs_delivery=yes ;;
+            irq-timing-v4) ufs_delivery=yes; ufs_nop=yes ;;
             irq-timing-v3)
                 for file in /grizzly-inventory/ufs-shutdown /grizzly-inventory/stock-ufs-shutdown.sh; do
                     [ -f "$file" ] && [ ! -L "$file" ] && [ -O "$file" ] ||

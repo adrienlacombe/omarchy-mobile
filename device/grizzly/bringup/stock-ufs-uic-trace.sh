@@ -83,6 +83,10 @@ stock_ufs_uic_trace_enable() {
         [ ! -d "$ufs_trace_mount/events/grizzly_uic" ] || return 1
     "$ufs_trace_bb" awk '$1 == "ufs" { found=1 } END { exit found }' /proc/modules || return 1
 
+    if [ "${ufs_nop:-no}" = yes ]; then
+        stock_ufs_nop_enable
+        return $?
+    fi
     read_filter='cmd == 1 && (arg1 == 0x15870000 || arg1 == 0x15860000)'
     power_filter='cmd == 2 && arg1 == 0x15710000'
     # Lane setup is the intermittent pre-inventory timeout. Keep its DME SET
@@ -412,6 +416,10 @@ EOF_TIMING
 
 stock_ufs_uic_trace_dump() {
     printf '0\n' > "$ufs_trace_instance/tracing_on" || return 1
+    if [ "${ufs_nop:-no}" = yes ]; then
+        stock_ufs_nop_dump
+        return $?
+    fi
     if [ "${ufs_irq_timing:-no}" = yes ]; then
         stock_ufs_uic_timing_dump
         return $?
