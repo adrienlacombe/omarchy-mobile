@@ -100,18 +100,104 @@ def check_ipi(row, lane, offsets, total, strict):
     return last
 
 
-def check_waiters(rows, lanes, require_ipi=False):
+def check_rpm(row, lane, cpu, duration, anchors, strict, idle=None):
+    """Keep earlier requests signed. Only split a complete, unambiguous state 1 cycle."""
+    match = re.fullmatch(
+        rb"rpm lane=(\d+) cpu=([06]) mask=([0-7]) invalid=(\d+) pre=(\d+) count=(\d+) omitted=(\d+)"
+        rb"((?: (?:idle:\d+|exit:0|(?:ipi|send):\d+|(?:put|get|putret|getret):-?\d+)@-?\d+)*)", row)
+    if not match:
+        raise ValueError("unexpected runtime PM row")
+    number, core, mask, invalid, pre, total, skipped = map(int, match.groups()[:7])
+    items = match[8].split()
+    if (number != lane or core != cpu or pre > total or len(items) != min(total, 12)
+            or skipped != total - len(items)):
+        raise ValueError("invalid runtime PM accounting")
+    if strict and (mask != 7 or invalid or skipped):
+        raise ValueError("incomplete runtime PM coverage")
+    required = {b"put": 1, b"get": 2, b"putret": 4, b"getret": 4}
+    marker = b"ipi" if cpu else b"send"
+    prior = None
+    observed = []
+    cycle = []
+    anchored = False
+    expected = [b"idle:1", b"put:0", b"putret:0", b"get:1", b"getret:0"]
+    transitions = []
+    for i, item in enumerate(items):
+        key, stamp = item.split(b"@")
+        kind, value = key.split(b":")
+        us = int(stamp)
+        before = (i if i < 4 else i + skipped) < pre
+        if ((prior is not None and us < prior) or us > duration or
+                (before and us > 0) or (not before and us < 0) or
+                (kind in required and not mask & required[kind]) or
+                (kind in (b"send", b"ipi") and kind != marker) or
+                (i == 0 and before and kind != b"idle")):
+            raise ValueError("invalid runtime PM edge")
+        prior = us
+        if kind == marker:
+            if not before:
+                observed.append((int(value), us))
+                anchored = bool(cycle)
+                if strict and not cpu and idle is not None:
+                    state, age, _ = idle
+                    if state >= 0 and (not cycle or transitions[-1] != (state, us - age)):
+                        raise ValueError("CPU 0 idle history differs at UIC send")
+                    if state < 0 and cycle:
+                        raise ValueError("unexpected CPU 0 request at UIC send")
+            continue
+        if not strict:
+            continue
+        if kind == b"idle":
+            if not before or not cpu:
+                transitions.append((int(value), us))
+            if cycle:
+                raise ValueError("overlapping CPU idle requests")
+            cycle = [key]
+        elif kind == b"exit":
+            transitions.append((4294967295, us))
+            if cycle and cycle[0] == b"idle:1":
+                if cycle != expected:
+                    raise ValueError("unmatched or unsuccessful runtime PM pair")
+            elif len(cycle) > 1:
+                raise ValueError("runtime PM outside state 1")
+            cycle = []
+            anchored = False
+        else:
+            if not cycle:
+                raise ValueError("runtime PM without idle request")
+            cycle.append(key)
+    if strict and cpu and idle is not None and transitions != idle:
+        raise ValueError("CPU 6 idle transitions differ from waiter")
+    # CPU 0 may re-enter idle after servicing the IRQ while the sender
+    # finishes. A trailing prefix without a send is not a latency sample.
+    if strict and len(cycle) > 1 and cycle != expected[:len(cycle)]:
+        raise ValueError("ambiguous trailing runtime PM edges")
+    if strict and (anchored or observed != anchors):
+        raise ValueError("open idle request or mismatched runtime PM marker")
+    return mask
+
+
+def check_waiters(rows, lanes, require_ipi=False, require_rpm=False):
     """Match the two CPUs independently. The waiter can resume inside complete()."""
     events = {}
     count = 0
     summary = None
-    expect_ipi = require_ipi or any(row.startswith(b"ipi ") for row in rows)
+    expect_pm = require_rpm or any(row.startswith(b"rpm ") for row in rows)
+    pm = []
+    mask = None
+    expect_ipi = expect_pm or require_ipi or any(row.startswith(b"ipi ") for row in rows)
     ipi_end = None
     for row in rows:
+        if row.startswith(b"rpm "):
+            if ipi_end is None or len(pm) >= 2:
+                raise ValueError("orphan runtime PM row")
+            pm.append(row)
+            continue
         if row.startswith(b"ipi "):
             if summary is None or ipi_end is not None:
                 raise ValueError("orphan or duplicate IPI summary")
-            ipi_end = check_ipi(row, lane, offsets, total, require_ipi)
+            ipi_end = check_ipi(row, lane, offsets, total, require_ipi or require_rpm)
+            sends = [(int(c), int(t)) for c, t in re.findall(rb" send:(\d+)@(\d+)/", row)]
             continue
         if row.startswith(b"waiter "):
             match = re.fullmatch(
@@ -126,6 +212,7 @@ def check_waiters(rows, lanes, require_ipi=False):
                     skipped != total - len(offsets) or offsets != sorted(offsets) or
                     (not moved and (sender != result or b" move:" in row))):
                 raise ValueError("invalid waiter edge accounting")
+            transitions = [(int(v), int(t)) for v, t in re.findall(rb" idle:(\d+)@(\d+)", row)]
             summary = sender, result, moved, max(offsets, default=0)
             continue
         match = re.match(rb"(\d+)\.(\d{6}) cpu=(\d+) uic_(\w+) cmd=2 arg1=(0x15[68]00000) ", row+b" ")
@@ -141,6 +228,9 @@ def check_waiters(rows, lanes, require_ipi=False):
             raise ValueError("orphan waiter event")
         if match[5] != attr or name in events or (events and stamp < last):
             raise ValueError("unordered or mismatched waiter event")
+        if name == b"sent":
+            command = [(cpu, stamp - origin)]
+            history = idle_history(row, stamp) if b" idle_state=" in row else None
         events[name] = cpu
         last = stamp
         if name != b"read_result":
@@ -156,6 +246,16 @@ def check_waiters(rows, lanes, require_ipi=False):
             raise ValueError("incomplete waiter sequence")
         if expect_ipi and (ipi_end is None or ipi_end > stamp - origin):
             raise ValueError("missing or out-of-window IPI summary")
+        if expect_pm:
+            if len(pm) != 2:
+                raise ValueError("missing runtime PM row")
+            for line, core, anchors in ((pm[0], 0, command), (pm[1], 6, sends)):
+                current = check_rpm(line, count + 1, core, stamp - origin, anchors,
+                                    require_rpm, transitions if core else history)
+                if mask is not None and current != mask:
+                    raise ValueError("runtime PM mask changed")
+                mask = current
+            pm.clear()
         ipi_end = None
         sender, result, moved, offset = summary
         if (events[b"sent"] != sender or result != cpu or offset > stamp-origin or
@@ -168,7 +268,7 @@ def check_waiters(rows, lanes, require_ipi=False):
         raise ValueError("missing waiter window")
 
 
-def decode(data, require_accounting=False, require_history=False, require_waiter=False, require_ipi=False):
+def decode(data, require_accounting=False, require_history=False, require_waiter=False, require_ipi=False, require_rpm=False):
     rows = []
     seq = 0
     ended = False
@@ -186,7 +286,8 @@ def decode(data, require_accounting=False, require_history=False, require_waiter
         if int(match[3]) != len(rows):
             raise ValueError("startup row count mismatch")
         ended = match[2] == b"end"
-    waiter = require_ipi or require_waiter or any(row.startswith((b"waiter ", b"ipi ")) or b" uic_resumed " in row for row in rows)
+    waiter = require_rpm or require_ipi or require_waiter or any(
+        row.startswith((b"waiter ", b"ipi ", b"rpm ")) or b" uic_resumed " in row for row in rows)
     profile = b"24" if waiter else b"21"
     if not ended or len(rows) < 4 or rows[-1] != b"timing profile probes=" + profile + b" missed=0":
         raise ValueError("missing final batch or invalid probe profile")
@@ -205,7 +306,7 @@ def decode(data, require_accounting=False, require_history=False, require_waiter
     if history:
         check_history(rows[:-3], int(summary[3]))
     if waiter:
-        check_waiters(rows[:-3], int(summary[3]), require_ipi)
+        check_waiters(rows[:-3], int(summary[3]), require_ipi, require_rpm)
     return rows
 
 
@@ -216,11 +317,13 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, help="create a private decoded log")
     parser.add_argument("--require-accounting", action="store_true", help="require v87 CPU 0 phase totals")
     parser.add_argument("--require-history", action="store_true", help="require v89 idle ages at every send")
+    parser.add_argument("--require-rpm", action="store_true", help="require v92 filters and complete state 1 pairs")
     parser.add_argument("--require-ipi", action="store_true", help="require v91 filters and untruncated windows")
     parser.add_argument("--require-waiter", action="store_true", help="require v90 sender and completion evidence")
     args = parser.parse_args()
     try:
-        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history, args.require_waiter, args.require_ipi)
+        report = decode(args.console.read_bytes(), args.require_accounting, args.require_history, args.require_waiter,
+                        args.require_ipi, args.require_rpm)
         if args.other and report != decode(args.other.read_bytes()):
             raise ValueError("startup copies differ")
         if args.output:

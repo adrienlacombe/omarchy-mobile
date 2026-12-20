@@ -13,6 +13,42 @@ LAST = (b"grizzly-stock-inventory: UFS86 2 end 4 delivery leaf=99 paired=1 close
 
 
 class Startup(unittest.TestCase):
+    def test_runtime_pm(self):
+        check = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-startup.py")))["check_rpm"]
+        row = (b"rpm lane=1 cpu=0 mask=7 invalid=0 pre=3 count=7 omitted=0 "
+               b"idle:1@-13 put:0@-10 putret:0@-10 get:1@8 getret:0@8 send:6@9 exit:0@10")
+        check(row, 1, 0, 10, [(6, 9)], True)
+        trailing = row.replace(b"count=7", b"count=9") + b" idle:1@11 put:0@12"
+        check(trailing, 1, 0, 15, [(6, 9)], True, (1, 22, 22))
+        with self.assertRaises(ValueError):
+            check(trailing, 1, 0, 15, [(6, 9)], True, (1, 20, 20))
+        with self.assertRaises(ValueError):
+            check(row.replace(b"count=7", b"count=6").split(b" exit:")[0], 1, 0, 15, [(6, 9)], True)
+        tied = (b"rpm lane=1 cpu=6 mask=7 invalid=0 pre=0 count=7 omitted=0 "
+                b"idle:1@9 put:0@9 putret:0@9 ipi:0@16 get:1@16 getret:0@16 exit:0@16")
+        check(tied, 1, 6, 18, [(0, 16)], True)
+        with self.assertRaises(ValueError):
+            check(tied, 1, 6, 18, [(0, 16)], True, [(0, 9), (4294967295, 16)])
+        for key, bad in ((b"lane=1", b"lane=2"), (b"cpu=0", b"cpu=6"),
+                         (b"mask=7", b"mask=3"), (b"pre=3", b"pre=2"),
+                         (b"pre=3", b"pre=4"), (b"count=7", b"count=6"),
+                         (b"exit:0@10", b"exit:0@11"), (b"put:0@-10", b"put:0@-14"),
+                         (b"send:6", b"ipi:6"), (b"getret:0", b"private+0x100")):
+            with self.assertRaises(ValueError):
+                check(row.replace(key, bad), 1, 0, 10, [(6, 9)], False)
+        for key, bad in ((b"putret:0", b"putret:-16"), (b"invalid=0", b"invalid=1"),
+                         (b"getret:0", b"get:1"), (b"send:6", b"send:5"),
+                         (b"idle:1", b"idle:0"), (b"exit:0", b"idle:1")):
+            partial = row.replace(key, bad)
+            check(partial, 1, 0, 10, [(6, 9)], False)
+            with self.assertRaises(ValueError):
+                check(partial, 1, 0, 10, [(6, 9)], True)
+        burst = (b"rpm lane=1 cpu=6 mask=7 invalid=0 pre=0 count=212 omitted=200"
+                 + 6*b" idle:0@1 exit:0@1")
+        check(burst, 1, 6, 10, [], False)
+        with self.assertRaises(ValueError):
+            check(burst, 1, 6, 10, [], True)
+
     def test_waiter(self):
         check = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-startup.py")))["check_waiters"]
 
@@ -31,6 +67,14 @@ class Startup(unittest.TestCase):
             return rows[:-1] + [edge, rows[-1]]
 
         check(window(ipi), 1, True)
+        rpm = [b"rpm lane=1 cpu=0 mask=7 invalid=0 pre=0 count=1 omitted=0 send:6@1",
+               b"rpm lane=1 cpu=6 mask=7 invalid=0 pre=0 count=1 omitted=0 ipi:0@22"]
+        def with_pm(lines):
+            return rows[:-1] + [ipi] + lines + rows[-1:]
+        check(with_pm(rpm), 1, require_rpm=True)
+        for broken in ([], rpm[:1], rpm[::-1], rpm + rpm, [rpm[0], rpm[1].replace(b"@22", b"@24")]):
+            with self.assertRaises(ValueError):
+                check(with_pm(broken), 1, require_rpm=True)
         with self.assertRaises(ValueError):
             check(rows, 1, True)
         empty = b"ipi lane=1 mask=0 invalid=0 count=0 omitted=0"

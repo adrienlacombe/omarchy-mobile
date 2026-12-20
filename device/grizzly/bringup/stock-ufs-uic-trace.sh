@@ -52,7 +52,13 @@ stock_ufs_delivery_enable() {
         if stock_ufs_delivery_event ipi/ipi_entry 'CPU == 6'; then ipi_mask=$((ipi_mask+2)); fi
         if stock_ufs_delivery_event ipi/ipi_exit 'CPU == 6'; then ipi_mask=$((ipi_mask+4)); fi
         if stock_ufs_delivery_event power/cpu_idle_miss 'cpu_id == 6'; then ipi_mask=$((ipi_mask+8)); fi
-        stock_inventory_log "UFS delivery armed HSIO input=26 CPU0 and CPU6 waiter ipi_mask=$ipi_mask"
+        # Only idle tasks on their own virtual PSCI device. No UIC register reads.
+        pm_filter='common_pid == 0 && ((CPU == 0 && name == "genpd:0:cpu0") || (CPU == 6 && name == "genpd:0:cpu6"))'
+        pm_mask=0
+        if stock_ufs_delivery_event rpm/rpm_suspend "$pm_filter && flags == 4"; then pm_mask=1; fi
+        if stock_ufs_delivery_event rpm/rpm_resume "$pm_filter && flags == 4"; then pm_mask=$((pm_mask+2)); fi
+        if stock_ufs_delivery_event rpm/rpm_return_int "$pm_filter"; then pm_mask=$((pm_mask+4)); fi
+        stock_inventory_log "UFS delivery armed HSIO input=26 CPU0 and CPU6 waiter ipi_mask=$ipi_mask rpm_mask=$pm_mask"
         return $?
     fi
     stock_ufs_delivery_event irq/irq_handler_entry 'CPU == 0 || name == "ufshcd"' &&
@@ -187,7 +193,7 @@ stock_ufs_uic_timing_dump() {
     ipi_mask=${ipi_mask:-0}
     waiter=0
     if [ "${ufs_mode:-}" = irq-timing-v5 ]; then waiter=1; fi
-    timing_output=$("$ufs_trace_bb" awk -v armed="$ipi_mask" -v waiter="$waiter" -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
+    timing_output=$("$ufs_trace_bb" awk -v pm_mask="${pm_mask:-0}" -v armed="$ipi_mask" -v waiter="$waiter" -v dual="$dual" -v delivery="$delivery" -v names="$ufs_uic_probes" '
         BEGIN {
             context=(dual ? 8 : 16)
             limit=(delivery ? 192 : 128)
@@ -310,11 +316,80 @@ stock_ufs_uic_timing_dump() {
         }
         # Preserve merge order at microsecond ties with the number of
         # preceding waiter edges. Keep symbols and task names out of pstore.
+        # Keep the open idle request across dispatch. Each CPU gets its
+        # own first four and last eight edges, including any prehistory.
+        function pm_keep(c,kind,value,    n,key) {
+            if (!active && !pm_open[c]) return
+            if (pm_open[c]) {
+                n=prior_n[c]++
+                key=c ":" (n<4 ? n : 4+n%8)
+                prior_t[key]=now_us
+                prior_v[key]=kind ":" value
+            }
+            if (active) {
+                n=pm_n[c]++
+                key=c ":" (n<4 ? n : 4+n%8)
+                pm_v[key]=kind ":" value "@" (now_us-origin)
+            }
+        }
+        function pm_begin(c,    i,n,key) {
+            n=pm_open[c] ? prior_n[c] : 0
+            pm_pre[c]=pm_n[c]=n
+            for (i=0;i<n;i++) {
+                if (i==4 && n>12) i=n-8
+                key=c ":" (i<4 ? i : 4+i%8)
+                pm_v[key]=prior_v[key] "@" (prior_t[key]-origin)
+            }
+        }
+        function pm_report(c,    i,n,skip) {
+            n=pm_n[c]
+            skip=n>12 ? n-12 : 0
+            printf "rpm lane=%d cpu=%d mask=%d invalid=%d pre=%d count=%d omitted=%d",lanes,c,pm_mask,pm_bad,pm_pre[c],n,skip
+            for (i=0;i<n;i++) {
+                if (i==4 && skip) i+=skip
+                printf " %s",pm_v[c ":" (i<4 ? i : 4+i%8)]
+            }
+            printf "\n"
+        }
+        function pm_event(c,    state,kind,value) {
+            if (name=="cpu_idle" && (c==0 || c==6)) {
+                if (body !~ ("^state=[0-9]+ cpu_id=" c "$")) return 0
+                state=substr(body,7,index(body," ")-7)
+                if (state=="4294967295") {
+                    pm_keep(c,"exit",0)
+                    pm_open[c]=0
+                } else {
+                    pm_open[c]=1
+                    prior_n[c]=0
+                    pm_keep(c,"idle",state)
+                }
+                return 0
+            }
+            if (name !~ /^rpm_/) return 0
+            if (c!=0 && c!=6) { pm_bad++; return 1 }
+            if (name=="rpm_return_int") {
+                if (body !~ (":genpd:0:cpu" c " ret=-?[0-9]+$")) { pm_bad++; return 1 }
+                if (body ~ /^rpm_idle[+:]/) return 1
+                if (body ~ /^rpm_suspend[+:]/) kind="putret"
+                else if (body ~ /^rpm_resume[+:]/) kind="getret"
+                else { pm_bad++; return 1 }
+                sub(/^.* ret=/,"",body)
+                value=body+0
+            } else if (name ~ /^rpm_(suspend|resume)$/ &&
+                       body ~ ("^genpd:0:cpu" c " flags-4 cnt--?[0-9]+ +dep--?[0-9]+ +auto-[01] +p-[01] +irq-1 +child-[0-9]+$")) {
+                kind=(name=="rpm_suspend" ? "put" : "get")
+                sub(/^.* cnt-/,"",body)
+                value=body+0
+            } else { pm_bad++; return 1 }
+            pm_keep(c,kind,value)
+            return 1
+        }
         function ipi_event(    kind,value,a,rec) {
             if (!active) return
             if (name=="ipi_send_cpu" && body ~ /^cpu=6 callsite=.+ callback=.+$/) {
                 kind="send"
                 value=cpu+0
+                pm_keep(6,"ipi",value)
             } else if (cpu+0==6 && name=="cpu_idle_miss" &&
                        body ~ /^cpu_id=6 state=[0-9]+ type=(above|below)$/) {
                 split(body,a," ")
@@ -487,6 +562,7 @@ stock_ufs_uic_timing_dump() {
                 }
             } else {
                 if (!delivery) { bad++; next }
+                if (waiter && pm_event(cpu+0)) next
                 if (waiter && waiter_event()) next
                 if (!route()) next
             }
@@ -511,6 +587,8 @@ stock_ufs_uic_timing_dump() {
                 if (waiter) {
                     ni=invalid_ipi=nw=moved=signal=signalled=resumed=locked=0
                     origin=now_us
+                    pm_begin(0)
+                    pm_begin(6)
                     if (!match(prefix,/-[0-9]+[[:space:]]+$/)) bad++
                     tid=substr(prefix,RSTART+1)+0
                     sender=cpu+0
@@ -535,7 +613,10 @@ stock_ufs_uic_timing_dump() {
                     if (name ~ /^uic_(sent|resumed|wait_lock|read_result)$/) {
                         if (!match(prefix,/-[0-9]+[[:space:]]+$/) || substr(prefix,RSTART+1)+0!=tid) bad++
                         if (cpu+0!=sender) moved=1
-                        if (name=="uic_sent") sender=cpu+0
+                        if (name=="uic_sent") {
+                            sender=cpu+0
+                            pm_keep(0,"send",sender)
+                        }
                     }
                     if (name=="uic_signal" && (!reply || ++signal!=1 || !paired[cpu])) bad++
                     if (name=="uic_signalled" && (!signal || ++signalled!=1 || !paired[cpu])) bad++
@@ -545,6 +626,8 @@ stock_ufs_uic_timing_dump() {
                         if (!locked || reply!=signalled || signal!=signalled) bad++
                         waiter_report()
                         ipi_report()
+                        pm_report(0)
+                        pm_report(6)
                     }
                 }
                 if (name=="uic_sent") {

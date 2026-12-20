@@ -19482,6 +19482,64 @@ runtime resume starts. Neither PM stream can establish the cause
 of the intermittent 500 ms waits. No device operation, new probes,
 power changes, timeout adjustment or IRQ rerouting were needed.
 
+###### Offline v92 CPU 0 and CPU 6 runtime PM trace
+
+The combined v5 startup instance adds three optional stock rpm
+events. Limit them to the idle task on CPU 0 with genpd:0:cpu0 or
+CPU 6 with genpd:0:cpu6. Suspend and resume require flags 4.
+Mask bits 1, 2 and 4 indicate successful suspend, resume and
+return filter setup respectively. No ufshcd_uic_command event,
+new probes or extra register reads are used.
+
+Each lane has two rpm rows. Keep the start of an open request
+across dispatch. Pre counts the edges from before dispatch, including
+timestamp ties. Each CPU independently keeps the first four and
+last eight edges, with an explicit omission count. Offsets after
+@ are signed µs from dispatch. Preserve row order at ties.
+
+| Edge | Numeric value |
+| --- | --- |
+| idle, exit | Requested index, then zero at the exit marker |
+| put, get | Usage count at runtime suspend or resume entry |
+| putret, getret | Signed operation return code |
+| send | UIC sender CPU on the CPU 0 timeline |
+| ipi | IPI source CPU on the CPU 6 timeline |
+
+The parser classifies return sites locally and excludes rpm_idle.
+Unknown sites or malformed PM events increase the invalid count.
+No symbol text or addresses enter the summary. Run
+check-stock-ufs-startup.py --require-rpm against both fresh copies.
+Strict checks require mask 7, no omissions or invalid PM records,
+matching send markers, CPU 0 history at send and CPU 6 waiter
+transitions. For state 1 require one suspend and resume with counts
+0 and 1 and both returns zero. An unanchored trailing request may
+still be open at result. CPU 0 can re-enter idle while CPU 6 finishes.
+Neither a trailing prefix nor a state 0 window supplies a PM sample.
+
+For a complete state 1 request spanning a send, compare get minus
+send and exit minus get. On CPU 6 use the matching ipi marker.
+Keep negative deltas if resume began before send. Multiple candidate
+IPIs, migration or missing requests prevent attribution. PM events
+cannot date hardware assertion or prove physical residency. If PM
+coverage fails, use --require-ipi for the earlier evidence and check
+the shutdown stream separately.
+
+BusyBox replay passed both selectors twice, negative offsets, resume
+before send, tied IPI and resume, a wrong device, a 207-edge CPU 6
+burst and a timeout with late IRQ and no PM filters. Host tests
+checked missing, nested and failed operations, mismatched anchors
+and the open trailing request. Both v91 boots still decode in IPI
+mode and fail the v92 requirement as expected.
+
+The signed roundtrip, five image hashes, saved slot checks, inventory,
+re-entry and shutdown tests passed. Only the startup helper and
+freshly tagged collector changed among 48 archive entries. The
+initrd allowance ends at 0x891c0a50 below 0x8a000000. Both timeouts,
+power settings, IRQ routing, NV guard, shutdown collector and
+120-second return are unchanged. Live filters, device names, return
+symbol formatting and ring capacity remain unverified. No device
+operation was part of this build.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

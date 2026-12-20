@@ -148,8 +148,9 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
     ufs_mode=irq-timing-v5
     stock_ufs_delivery_enable > "$dir/optional"
     test "$ipi_mask" = 0
+    test "$pm_mask" = 0
     ufs_mode=
-    for path in ipi/ipi_send_cpu ipi/ipi_entry ipi/ipi_exit power/cpu_idle_miss; do
+    for path in rpm/rpm_suspend rpm/rpm_resume rpm/rpm_return_int ipi/ipi_send_cpu ipi/ipi_entry ipi/ipi_exit power/cpu_idle_miss; do
         mkdir -p "$ufs_trace_events/$path"
         touch "$ufs_trace_events/$path/format"
     done
@@ -172,6 +173,12 @@ test "$(find "$ufs_trace_events" -name enable | wc -l)" -eq 6
         done
         if [ "$mode" = combined ]; then
             test "$ipi_mask" = 15
+            test "$pm_mask" = 7
+            for point in rpm_suspend rpm_resume rpm_return_int; do
+                filter=$ufs_trace_events/rpm/$point/filter
+                grep -Fq 'common_pid == 0 && ((CPU == 0 && name == "genpd:0:cpu0") || (CPU == 6 && name == "genpd:0:cpu6"))' "$filter"
+                if [ "$point" != rpm_return_int ]; then grep -q 'flags == 4' "$filter"; fi
+            done
             grep -qx 'cpu == 6' "$ufs_trace_events/ipi/ipi_send_cpu/filter"
             grep -qx 'CPU == 6' "$ufs_trace_events/ipi/ipi_entry/filter"
             grep -qx 'CPU == 6' "$ufs_trace_events/ipi/ipi_exit/filter"
@@ -490,6 +497,38 @@ reject
             print "  task-2 [006] d.... 2.650630: ipi_exit: (Function call interrupts)"
         }
     ' "$dir/wait" > "$dir/ipi"
+    pm_mask=7
+    awk '
+        function pm(c,t,k,count) {
+            printf "  swapper-0 [00%d] d.... 2.%s: rpm_%s: genpd:0:cpu%d flags-4 cnt-%d  dep-0  auto-1 p-0 irq-1 child-0\n",c,t,k,c,count
+            printf "  swapper-0 [00%d] d.... 2.%s: rpm_return_int: rpm_%s+0xabc/0xdef:genpd:0:cpu%d ret=0\n",c,t,k,c
+        }
+        /uic_dispatch:/ {
+            print "  swapper-0 [000] d.... 2.650601: cpu_idle: state=1 cpu_id=0"
+            pm(0,"650604","suspend",0)
+        }
+        /uic_sent:/ {pm(0,"650622","resume",1)}
+        /cpu_idle: .*cpu_id=6/ {pm(6,"650630","resume",1)}
+        {print}
+        /sched_switch: prev_comm/ {
+            print "  swapper-0 [006] d.... 2.650623: cpu_idle: state=1 cpu_id=6"
+            pm(6,"650623","suspend",0)
+        }
+    ' "$dir/ipi" > "$dir/pm"
+    cp "$dir/pm" "$dir/rows"
+    replay
+    grep -q 'rpm lane=1 cpu=0 mask=7 invalid=0 pre=3 count=7 omitted=0 idle:1@-13 put:0@-10 putret:0@-10 get:1@8 getret:0@8 send:6@9 exit:0@10' "$dir/result"
+    grep -q 'rpm lane=1 cpu=6 mask=7 invalid=0 pre=0 count=7 omitted=0 idle:1@9 put:0@9 putret:0@9 ipi:0@16 get:1@16 getret:0@16 exit:0@16' "$dir/result"
+    if grep -Eq 'genpd|0xabc|swapper|private' "$dir/result"; then exit 1; fi
+    if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.pm"; fi
+    awk '/rpm_resume: genpd:0:cpu6/ {for(i=0;i<200;i++) print} {print}' "$dir/pm" > "$dir/rows"
+    replay
+    grep -q 'cpu=6 mask=7 invalid=0 pre=0 count=207 omitted=195 .*exit:0@16' "$dir/result"
+    grep -q 'cpu=0 mask=7 invalid=0 pre=3 count=7 omitted=0' "$dir/result"
+    sed 's/genpd:0:cpu6/genpd:0:cpu5/g' "$dir/pm" > "$dir/rows"
+    replay
+    grep -q 'cpu=6 mask=7 invalid=4' "$dir/result"
+    pm_mask=0
     cp "$dir/ipi" "$dir/rows"
     replay
     grep -q 'ipi lane=1 mask=15 invalid=0 count=4 omitted=0 send:0@16/2 above:1@16/4 entry:1@16/5 exit:1@16/5' "$dir/result"
@@ -522,15 +561,17 @@ reject
     ' "$dir/wait" > "$dir/rows"
     replay
     grep -q 'moved=1 .*move:5@18' "$dir/result"
+    pm_mask=7
     {
-        sed 's/0x15600000/0x15800000/g' "$dir/wait"
-        sed 's/ 2\./ 3./g' "$dir/wait"
-        sed 's/0x15600000/0x15800000/g; s/ 2\./ 4./g' "$dir/wait"
-        sed 's/ 2\./ 5./g' "$dir/wait"
+        sed 's/0x15600000/0x15800000/g' "$dir/pm"
+        sed 's/ 2\./ 3./g' "$dir/pm"
+        sed 's/0x15600000/0x15800000/g; s/ 2\./ 4./g' "$dir/pm"
+        sed 's/ 2\./ 5./g' "$dir/pm"
     } > "$dir/rows"
     replay
     grep -q 'waiter lane=4 ' "$dir/result"
     if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.four"; fi
+    pm_mask=0
     delivery_rows absent | sed '/uic_expired:/i\
   task-1 [003] d.... 3.164026: uic_resumed: (site) cmd=2 arg1=0x15600000 left=0
     ' > "$dir/rows"
