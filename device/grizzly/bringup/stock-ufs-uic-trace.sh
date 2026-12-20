@@ -152,6 +152,20 @@ stock_ufs_uic_timing_dump() {
         }
         # Only standalone delivery uses the phase summaries. A shared
         # parent is provisional until the mapped action and UFS entry.
+        # Keep trace order even for equal timestamps. Each phase has
+        # its own tail so an IRQ burst cannot evict pre-expiry evidence.
+        # Last-of-kind records survive eviction and include their index.
+        function edges(    i,skip) {
+            if (phase!="" && lanes<=4 && !bad) {
+                skip=(edge_count>8 ? edge_count-8 : 0)
+                printf "edges lane=%d attr=%s occurrence=%d part=%s expired=%d",lanes,attr,occurrence,phase,expired
+                printf " exit=%s enter=%s irq=%s omitted=%d",last_exit,last_enter,last_irq,skip
+                for (i=skip; i<edge_count; i++) printf " %s",tail[i%8]
+                printf "\n"
+            }
+            edge_count=0
+            last_exit=last_enter=last_irq="unknown"
+        }
         function boundary(next_phase, now,    delta) {
             if (phase!="") {
                 delta=now-phase_start
@@ -163,22 +177,35 @@ stock_ufs_uic_timing_dump() {
                     printf " first_us=%d last_us=%d gap_us=%d\n",phase_first,(phase_first<0 ? -1 : phase_last),quiet
                 }
             }
+            edges()
             phase=next_phase
             phase_start=now
             initial=(idle_known ? idle : "unknown")
             phase_first=-1
             phase_last=quiet=others=enters=exits=0
         }
-        function activity(kind, ts,    delta) {
+        function activity(kind, ts,    delta,stamp) {
             if (dual && phase!="") {
                 delta=now_us-phase_start
                 if (delta<phase_last) bad++
                 if (delta-phase_last>quiet) quiet=delta-phase_last
                 if (phase_first<0) phase_first=delta
                 phase_last=delta
-                if (kind=="other_irq") others++
-                else if (idle=="awake") exits++
-                else enters++
+                stamp=(edge_count+1) "@" ts
+                if (kind=="other_irq") {
+                    others++
+                    last_irq=stamp ":" substr(body,5,index(body," ")-5)
+                    tail[edge_count%8]="irq:" last_irq
+                } else if (idle=="awake") {
+                    exits++
+                    last_exit=stamp
+                    tail[edge_count%8]="exit:" last_exit
+                } else {
+                    enters++
+                    last_enter=stamp ":" idle
+                    tail[edge_count%8]="enter:" last_enter
+                }
+                edge_count++
             }
             if (!(active || late)) return
             if (!hits[kind]++) first[kind]=ts
@@ -334,6 +361,9 @@ stock_ufs_uic_timing_dump() {
                 if (name=="uic_expired") {
                     if (!sent || expired) bad++
                     if (phase=="pre_parent") boundary("expired_wait",now_us)
+                    # The handler may already be running. Preserve both
+                    # sides without restarting the post-parent counters.
+                    else if (phase=="post_parent") edges()
                 }
                 if (name=="uic_irq" && paired[cpu]) status_seen=1
                 if (name=="uic_reply" && (!status_seen || ++reply!=1)) bad++

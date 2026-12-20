@@ -242,6 +242,25 @@ grep -q 'gia_irq_handler_exit' "$dir/result"
 grep -q 'part=pre_parent .*duration_us=513404 irq=1 enter=0 exit=1' "$dir/result"
 grep -q 'part=expired_wait .*duration_us=415433 irq=1 .*first_us=235973 last_us=235973 gap_us=235973' "$dir/result"
 grep -q 'part=post_parent .*duration_us=0 irq=0' "$dir/result"
+grep -q 'part=pre_parent expired=0 exit=1@2.650624 enter=unknown irq=2@2.650625:44 omitted=0 exit:1@2.650624 irq:2@2.650625:44$' "$dir/result"
+grep -q 'part=expired_wait expired=1 exit=unknown enter=unknown irq=1@3.400000:45' "$dir/result"
+# Equal timestamps retain trace order. A long burst after expiry
+# must neither evict the earlier phase nor lose the last idle edges.
+awk '
+    /irq=45 name=/ {
+        prefix="  private-task-1 [000] d.... 3.400000: "
+        print prefix "cpu_idle: state=1 cpu_id=0"
+        print prefix "cpu_idle: state=4294967295 cpu_id=0"
+        for (i=0;i<30000;i++) print $0
+        next
+    }
+    {print}
+' "$dir/good" > "$dir/rows"
+replay
+grep -q 'part=pre_parent expired=0 exit=1@2.650624 enter=unknown irq=2@2.650625:44' "$dir/result"
+grep -q 'part=expired_wait expired=1 exit=2@3.400000 enter=1@3.400000:1 irq=30002@3.400000:45 omitted=29994 irq:29995@3.400000:45 .* irq:30002@3.400000:45$' "$dir/result"
+test "$(grep -c 'UFS UIC edges ' "$dir/result")" -eq 3
+if grep -q private "$dir/result"; then exit 1; fi
 for edit in '/uic_sent/s/2.650623/2.650629/' '/uic_expired/d'; do
     sed "$edit" "$dir/good" > "$dir/rows"
     reject
@@ -257,12 +276,15 @@ done
     event 2.650633 enter 'irq=99'
     event 2.650634 before_is 'budget=32'
     finish_lane 3.164027 -110
+    echo '  private-task-1 [000] d.... 3.164027: cpu_idle: state=2 cpu_id=0'
     handler 2.650633 3.579474 absent | tail -n +3
     route 3.579475 irq_handler_exit 'hwirq=410, virq=88'
 } > "$dir/rows"
 replay
 grep -q 'part=pre_parent .*duration_us=7 irq=0' "$dir/result"
-grep -q 'part=post_parent .*duration_us=928844 irq=1 .*first_us=1 last_us=1 gap_us=928843' "$dir/result"
+grep -q 'part=post_parent .*duration_us=928844 irq=1 .*first_us=1 last_us=513397 gap_us=513396' "$dir/result"
+grep -q 'part=post_parent expired=0 exit=unknown enter=unknown irq=1@2.650631:45' "$dir/result"
+grep -q 'part=post_parent expired=1 exit=unknown enter=1@3.164027:2 irq=unknown' "$dir/result"
 if grep -q 'part=expired_wait' "$dir/result"; then exit 1; fi
 
 for extra in unmatched overlap; do
@@ -301,6 +323,8 @@ grep -q 'lane=2 .*attr=0x1560 occurrence=1' "$dir/result"
 cp "$dir/good" "$dir/rows"
 replay
 test "$(grep -c 'UFS UIC phase lane=' "$dir/result")" -eq 8
+test "$(grep -c 'UFS UIC edges lane=' "$dir/result")" -eq 8
+grep -q 'edges lane=4 attr=0x1560 occurrence=2 part=pre_parent expired=0 exit=1@8.650624' "$dir/result"
 grep -q 'phase lane=3 attr=0x1580 occurrence=2 part=pre_parent' "$dir/result"
 grep -q 'lane=4 .*attr=0x1560 occurrence=2' "$dir/result"
 for edit in '/uic_sent/d' '/uic_irq/d' '/uic_reply/s/0x15600000/0x15800000/' \

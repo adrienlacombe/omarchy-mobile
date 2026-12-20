@@ -18094,6 +18094,46 @@ and loss-free capture. This separates observed CPU activity during
 the wait from handler time without polling hardware. A fixture
 cannot observe a failure in the preceding backup rescue.
 
+###### Offline v84 CPU 0 events across UFS wait expiry
+
+Repack the checked v82 standalone delivery fixture with current init
+and its retention gate, the updated stock-ufs-uic-trace.sh and a fresh
+private collector tag. Keep irq-timing-v2 for both 0x1580 and 0x1560.
+The v83 NOP mode stays off. No Composer sender. Keep the 21 probe sites,
+existing CPU 0 filters, four-sleep freeze, NV guard and independent
+120 s return. No changes to the stock 50 ms NOP or 500 ms UIC waits,
+power settings, routing or MMIO. Any trial still requires a fresh
+independently verified nine-partition rescue backup.
+
+Read the new edges rows alongside the v82 phase rows. Group by lane,
+attribute, occurrence, part and expired flag. Times are absolute mono
+seconds from the trace. Each record gives the last exit, idle entry
+and other IRQ action in that segment, followed by its last eight events
+in trace order. For example, irq:2@2.650625:44 means event two in the
+segment was IRQ 44 at 2.650625 s. Entry records end with the idle state.
+No task or IRQ names are copied. The ordinal distinguishes events at
+the same timestamp. Unknown means no sample in that segment.
+
+- If expiry comes first, read pre_parent then expired_wait through
+  parent entry. If the parent comes first, post_parent can have two
+  edges rows split by expiry, while its phase totals stay continuous.
+- To find the last exit before the parent, carry the latest known exit
+  across expiry within that send only. Check for later entries and IRQs.
+  A nonzero omitted count means the ordered tail is partial. Never
+  reconstruct missing events or equate an exit with IRQ enable.
+- Require a complete loss-free export, zero probe misses, matched
+  parent and mapped action, closed handler and successful cleanup.
+  A cleared command slot cannot identify a late response.
+
+Packed BusyBox replays covered both event orders, equal timestamps,
+four windows, missing and overlapping handlers and 30,000 unrelated
+IRQ entries after expiry. The burst retained the earlier segment,
+both idle timestamps and the final eight actions with 29,994 events
+omitted from that tail. Verified the 21 offsets, both timeout defaults,
+all five hashes, init_boot signature and guard failure paths. Only
+three of 46 archive entries changed from v82. The four images other
+than init_boot matched byte for byte. Hardware timing remains untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
