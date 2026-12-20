@@ -18808,6 +18808,72 @@ parents and nine targets. USB continuity was inconclusive. Fastboot
 recorded Volume Down and one B attempt. Stock A booted with matching
 fingerprint and vbmeta digest, verity and SELinux enforcing.
 
+###### Offline first 0x1580 comparison after v88
+
+**The 114 µs interval is typical for the first pass in this sample.**
+Rechecked five paired 0x1580=2 captures with all 21 probes reporting
+zero misses. Each pair reached CPU 0 parent 410, mapped IRQ 365,
+first IS 0x400, a matching reply and result zero. Times are µs on
+the mono clock from uic_sent unless a different origin is given.
+Prior gap runs from the preceding parent exit to this send.
+
+| Boot | Prior gap | First idle exit | Final idle exit | Parent | Parent to result | Second pass to parent |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v81 | 76 | 148 | 148 | 163 | 40 | 11 |
+| v84 | 72 | 139 | 146 | 148 | 28 | 2 |
+| v86 | 70 | 89 | 96 | 101 | 39 | 5 |
+| v87 | 71 | 90 | 118 | 126 | 53 | 8 |
+| v88 | 79 | 94 | 94 | 114 | 72 | 4 |
+
+The first pass followed service of 0x15a8 with a 70–79 µs gap
+and used IE 0x470. The second followed 0x1583 with a 2–12 µs gap
+and used IE 0x171ef5. Dispatch to send took 6–7 µs on both passes.
+The prior gap falls outside the measured wait. The passes differ
+in command sequence, spacing and enables, so they cannot isolate
+an idle effect. Compare parent entry separately from the result.
+For instance v86's second parent arrived at +5 but its result was
+another 162 µs later.
+
+v81 recorded just one idle event, an exit, and another IRQ action
+at +151. Its summary lacks state at send. The other four started
+in state 1 with no competing action before parent. v84, v86 and
+v87 re-entered idle and exited 2–8 µs before parent. v88 spent
+94 µs inside the existing request and 20 outside. Against v87,
+18 fewer requested and 6 more outside give 12 fewer to parent.
+Re-entry is unnecessary for a wait over 100 µs. The exit trace
+precedes normal local IRQ re-enable. The 20 µs cannot be assigned
+to hardware wake or to a pending interrupt without an assertion
+timestamp.
+
+**Separate handler cost.** On v88 IRQ 365 appeared at +118, UFS
+entry +122, first IS +133, post-IS/IE +140, acknowledgement
+bracket +143 to +150, lock +152 to +155, reply +168 and result
++186. Parent to result grew by 19 µs versus v87, comprising 14
+more to reply and 5 more from reply to result. The increase more
+than offsets the 12 µs saved before parent. None of these later
+steps accounts for the initial 114 µs.
+
+**Failure comparison.** The return-check rescue's first 0x1580
+timeout has no send, idle or parent timing. Its printk dump showed
+IS/IE 0x400/0x470 at +357 µs from the timeout message. The CPU 0
+unhandled warning followed the dump by 351893 µs, within the eight
+0x1560 failures' 107709–415099 µs range. In the three timed 0x1560
+failures the shared post-IS/IE probe ran 793749–928851 µs after
+send with the command already cleared. Neither comparison proves
+when completion became pending or a shared idle cause. Keep the
+separate 0xd085 shutdown observations out of the startup sample.
+
+**Measurement option.** In a private BusyBox replay, moving state-1
+entry from 70 to 10 µs before send while keeping exit at +94 and
+parent at +114 gave byte-identical v88 reports. A scratch exporter
+saved the last CPU 0 transition time at send and distinguished
+both cases. The full request spans were 164 and 104 µs in these
+synthetic inputs. Neither is a measurement of v88. A future capture
+could retain this age with the existing state, explicit unknown
+when unavailable and zero for ties. Keep pre-send time out of the
+wait totals. This needs no new probes. There is no evidence here
+to change either timeout, IRQ routing or idle policy.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
