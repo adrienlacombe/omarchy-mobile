@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v84.** Nine lane writes
+- **UFS startup through v85.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,13 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v84.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v85.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v84.** Fifteen rescue attempts
+- **Backup failures through v85.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -18316,7 +18316,36 @@ Timer simulation covered entropy, marker write and wait failures.
 Checked the retention gate, inventory and guard branches, init_boot
 signature and all five hashes. Against v84 the archive adds two
 members and changes three. The other four images match byte for
-byte. Live shutdown capture and reader throughput remain untested.
+byte. The attended run below checks the live success path.
+
+###### Attended v85 shutdown and CPU 0 activity result
+
+The shutdown write of `0xd085=1` succeeded in 224 µs. The timeout
+count stays at 28. The direct console and the one new DropBox entry
+had matching retention markers, shutdown ID and all five batches
+(62 rows), including wl_end. DropBox truncated earlier log text.
+
+Times in µs from uic_sent on CPU 6. CPU 0 started in idle state 1,
+exited at +175, re-entered state 1 at +176 and exited again at +182.
+The parent handler entered at +185 and IRQ 365 at +189. The matching
+reply arrived at +210. CPU 0 returned to state 1 at +222 and CPU 6
+read result zero at +224. Neither segment recorded a competing IRQ
+action or omitted an event. No expiry occurred. The trace cannot
+identify the wake source or explain the delayed cases.
+
+Device off at +8763 preceded the clock request at +8768. Transport
+returned zero at +9091 and firmware returned -13 at +9092. The
+hsios_gpio_ref_clk warning recurred despite successful UIC completion.
+Restart was logged at 120.032738 s on the printk clock.
+
+All nine fresh NV copies passed phone and independent host checks.
+Both full 64 MiB vendor_boot_b readbacks matched. Startup parsed all
+10,627 entries with no loss, malformed rows or probe misses. Both
+delivery pairs closed and the five-parent, nine-target guard passed.
+USB continuity remained inconclusive without a Composer gadget.
+Fastboot recorded Volume Down and two of three B tries remaining.
+Stock A was selected and booted with matching fingerprint and vbmeta
+digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
