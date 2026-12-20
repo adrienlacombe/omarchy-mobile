@@ -165,7 +165,7 @@ stock_ufs_uic_timing_dump() {
             n=split(names, list, " ")
             for (i=1; i<=n; i++) allowed[list[i]]=1
         }
-        # Only standalone delivery uses the phase summaries. A shared
+        # Dual-lane delivery uses the phase summaries. A shared
         # parent is provisional until the mapped action and UFS entry.
         # Keep trace order even for equal timestamps. Each phase has
         # its own tail so an IRQ burst cannot evict pre-expiry evidence.
@@ -181,20 +181,36 @@ stock_ufs_uic_timing_dump() {
             edge_count=0
             last_exit=last_enter=last_irq="unknown"
         }
+        # Charge the previous trace state before changing it. An idle
+        # request is not proof of hardware residency. IRQ rows alone
+        # cannot establish state, even at the same timestamp as an exit.
+        function account(now,    span) {
+            span=now-accounted_to
+            if (span<0) bad++
+            else if (!idle_known) unknown_us+=span
+            else if (idle=="awake") outside_us+=span
+            else requested_us+=span
+            accounted_to=now
+            if (requested_us+outside_us+unknown_us!=now-phase_start) bad++
+        }
         function boundary(next_phase, now,    delta) {
             if (phase!="") {
+                account(now)
                 delta=now-phase_start
                 if (delta<phase_last) bad++
                 if (delta-phase_last>quiet) quiet=delta-phase_last
                 if (lanes<=4 && !bad) {
                     printf "phase lane=%d attr=%s occurrence=%d part=%s idle_start=%s", lanes,attr,occurrence,phase,initial
                     printf " duration_us=%d irq=%d enter=%d exit=%d",delta,others,enters,exits
-                    printf " first_us=%d last_us=%d gap_us=%d\n",phase_first,(phase_first<0 ? -1 : phase_last),quiet
+                    printf " first_us=%d last_us=%d gap_us=%d",phase_first,(phase_first<0 ? -1 : phase_last),quiet
+                    printf " requested_us=%d outside_us=%d unknown_us=%d%s\n",requested_us,outside_us,unknown_us,split_at
                 }
             }
             edges()
             phase=next_phase
-            phase_start=now
+            phase_start=accounted_to=now
+            requested_us=outside_us=unknown_us=0
+            split_at=""
             initial=(idle_known ? idle : "unknown")
             phase_first=-1
             phase_last=quiet=others=enters=exits=0
@@ -259,6 +275,7 @@ stock_ufs_uic_timing_dump() {
             if (name=="cpu_idle") {
                 if (cpu+0 || body !~ /^state=[0-9]+ cpu_id=0$/) bad++
                 else {
+                    if (dual && phase!="") account(now_us)
                     idle_known=1
                     idle=(body ~ /^state=4294967295 / ? "awake" : substr(body,7,index(body," ")-7))
                     activity("idle",event[1])
@@ -378,7 +395,11 @@ stock_ufs_uic_timing_dump() {
                     if (phase=="pre_parent") boundary("expired_wait",now_us)
                     # The handler may already be running. Preserve both
                     # sides without restarting the post-parent counters.
-                    else if (phase=="post_parent") edges()
+                    else if (phase=="post_parent") {
+                        account(now_us)
+                        split_at=sprintf(" expiry_us=%d before_us=%d,%d,%d",now_us-phase_start,requested_us,outside_us,unknown_us)
+                        edges()
+                    }
                 }
                 if (name=="uic_irq" && paired[cpu]) status_seen=1
                 if (name=="uic_reply" && (!status_seen || ++reply!=1)) bad++

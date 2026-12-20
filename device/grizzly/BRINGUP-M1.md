@@ -18594,6 +18594,47 @@ the 500 ms UIC and 50 ms NOP waits, IRQ routing, power policy and
 stock retry decisions unchanged. A retry while a prior completion
 is outstanding risks associating it with the wrong command.
 
+###### Offline v87 CPU 0 idle accounting for lane setup
+
+Use the v86 combined capture options and a fresh retention tag.
+The startup exporter charges elapsed mono time to the previous
+CPU 0 state at each idle transition and phase boundary. A competing
+IRQ alone cannot establish that state. Tied events retain trace
+order and contribute zero time between them. The full phase counts
+include transitions displaced from the eight-edge tail.
+
+Read `requested_us`, `outside_us` and `unknown_us` in that order.
+Their sum must equal duration_us. Requested time spans an idle
+request through its exit tracepoint, clipped to the phase. Outside
+time starts at a known exit. Unknown covers time before the first
+observed state. These are software intervals. They cannot establish
+hardware residency, wake source or interrupt assertion time.
+
+Expiry before the parent starts expired_wait. If the parent arrives
+first, post_parent retains its full totals and records expiry_us
+relative to parent entry plus before_us in the same three-field
+order. Subtract each component from its total to obtain the portion
+after expiry. Use `check-stock-ufs-startup.py --require-accounting
+CONSOLE NEW_ENTRY` on private copies. The UFS86 framing is unchanged.
+Older reports remain readable without that flag. Check shutdown
+independently with the v86 procedure and unchanged UFS85 reader.
+
+The packed BusyBox exporter distinguished the two synthetic 1168 µs
+histories above (1156/12/0 and 516/652/0). Replays covered both
+expiry orders, ties, unknown initial state, four writes, displaced
+edges, 30,000 competing actions, missing records and failed profiles.
+The checker rejected inconsistent totals and splits. The v86 console
+and DropBox startup reports still decoded identically.
+
+Verified all five hashes, signed init_boot readback and all 48
+archive members. Only the startup helper and tagged collector changed.
+The shutdown reader, timer, NV guard, init and four other images
+match v86 byte for byte. Keep the 50 ms NOP and 500 ms UIC defaults,
+IRQ routing, power settings and independent 120 s return. No new
+probes, MMIO or Composer startup. Live accounting remains untested.
+An attended trial requires approval and a fresh independently
+verified nine-partition backup.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all

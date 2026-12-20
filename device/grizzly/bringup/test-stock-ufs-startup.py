@@ -18,6 +18,23 @@ class Startup(unittest.TestCase):
         self.assertEqual(len(rows), 4)
         self.assertEqual(rows[1], b"delivery leaf=99 paired=1 closed=1")
 
+    def test_accounting(self):
+        with self.assertRaises(ValueError):
+            decode(FIRST + LAST, require_accounting=True)
+        pre = (b"phase lane=1 part=pre_parent duration_us=7 requested_us=1 "
+               b"outside_us=2 unknown_us=4|")
+        post = (b"phase lane=1 part=post_parent duration_us=9 requested_us=6 "
+                b"outside_us=3 unknown_us=0 expiry_us=4 before_us=2,2,0|")
+        stream = (FIRST.replace(b"uic_enter", b"uic_expired") +
+                  LAST.replace(b"end 4 ", b"end 6 " + pre + post))
+        self.assertEqual(len(decode(stream, require_accounting=True)), 6)
+        for key, bad in ((b"duration_us=7", b"duration_us=8"), (b"uic_expired", b"uic_enter"),
+                         (b"before_us=2,2,0", b"before_us=0,4,0"), (b"expiry_us=4", b"expiry_us=3"),
+                         (b"unknown_us=4", b"unknown_us=-4"), (b"lane=1", b"lane=2"),
+                         (b"pre_parent", b"post_parent")):
+            with self.assertRaises(ValueError):
+                decode(stream.replace(key, bad))
+
     def test_invalid(self):
         for stream in (FIRST, LAST, LAST + FIRST, FIRST * 2 + LAST, FIRST + LAST * 2,
                        FIRST + LAST.replace(b"leaf=99", b"leaf=0"),

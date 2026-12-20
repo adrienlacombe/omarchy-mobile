@@ -237,7 +237,31 @@ grep -q 'part=post_parent idle_start=awake .*first_us=21 last_us=25 gap_us=21' "
 } > "$dir/rows"
 replay
 grep -q 'part=pre_parent idle_start=0 duration_us=7' "$dir/result"
+grep -q 'part=pre_parent .*requested_us=1 outside_us=6 unknown_us=0' "$dir/result"
+grep -q 'part=post_parent .*requested_us=0 outside_us=30 unknown_us=0' "$dir/result"
 grep -q 'part=post_parent .*first_us=-1 last_us=-1 gap_us=30' "$dir/result"
+
+# Different intervals hidden by the same eight-edge tail. Keep the
+# count, first/last timestamps, maximum gap and visible edges fixed.
+for variant in 1 2; do
+    delivery_rows present | awk -v variant="$variant" '
+        /uic_dispatch:/ { print "  task-1 [000] d.... 2.650610: cpu_idle: state=1 cpu_id=0" }
+        /cpu_idle:/ {
+            for (i=1; i<=12; i++) {
+                t=623+int((i+1)/2)
+                if (i==2 && variant==2) t++
+                printf "  task-1 [000] d.... 2.650%03d: cpu_idle: state=%s cpu_id=0\n", t, (i%2 ? "4294967295" : "1")
+            }
+            next
+        }
+        /irq=44 name=/ { next }
+        {print}
+    ' > "$dir/rows"
+    replay
+    grep 'edges .*part=pre_parent' "$dir/result" > "$dir/edges$variant"
+    grep -q "part=pre_parent .*requested_us=$((8-variant)) outside_us=$((variant-1)) unknown_us=0" "$dir/result"
+done
+cmp "$dir/edges1" "$dir/edges2"
 
 delivery_rows absent > "$dir/good"
 cp "$dir/good" "$dir/rows"
@@ -247,6 +271,9 @@ grep -q 'gia_irq_handler_exit' "$dir/result"
 grep -q 'part=pre_parent .*duration_us=513404 irq=1 enter=0 exit=1' "$dir/result"
 grep -q 'part=expired_wait .*duration_us=415433 irq=1 .*first_us=235973 last_us=235973 gap_us=235973' "$dir/result"
 grep -q 'part=post_parent .*duration_us=0 irq=0' "$dir/result"
+grep -q 'part=pre_parent .*requested_us=0 outside_us=513403 unknown_us=1' "$dir/result"
+grep -q 'part=expired_wait .*requested_us=0 outside_us=415433 unknown_us=0' "$dir/result"
+grep -q 'part=post_parent .*requested_us=0 outside_us=0 unknown_us=0' "$dir/result"
 grep -q 'part=pre_parent expired=0 exit=1@2.650624 enter=unknown irq=2@2.650625:44 omitted=0 exit:1@2.650624 irq:2@2.650625:44$' "$dir/result"
 grep -q 'part=expired_wait expired=1 exit=unknown enter=unknown irq=1@3.400000:45' "$dir/result"
 # Equal timestamps retain trace order. A long burst after expiry
@@ -288,6 +315,7 @@ done
 replay
 grep -q 'part=pre_parent .*duration_us=7 irq=0' "$dir/result"
 grep -q 'part=post_parent .*duration_us=928844 irq=1 .*first_us=1 last_us=513397 gap_us=513396' "$dir/result"
+grep -q 'part=post_parent .*requested_us=415447 outside_us=0 unknown_us=513397 expiry_us=513397 before_us=0,0,513397' "$dir/result"
 grep -q 'part=post_parent expired=0 exit=unknown enter=unknown irq=1@2.650631:45' "$dir/result"
 grep -q 'part=post_parent expired=1 exit=unknown enter=1@3.164027:2 irq=unknown' "$dir/result"
 if grep -q 'part=expired_wait' "$dir/result"; then exit 1; fi
