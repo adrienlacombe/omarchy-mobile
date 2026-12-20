@@ -318,9 +318,29 @@ stock_ufs_uic_timing_dump() {
         # preceding waiter edges. Keep symbols and task names out of pstore.
         # Keep the open idle request across dispatch. Each CPU gets its
         # own first four and last eight edges, including any prehistory.
+        # Pin the open request at the first in-window send, independently
+        # of the rolling context. Never carry a marker into another lane.
+        function pm_first(c,kind,value,    i,n,key) {
+            if (kind=="send" || kind=="ipi") {
+                if (++markers[c]>1) return
+                n=pm_open[c] ? prior_n[c] : 0
+                first_at[c]=pm_n[c]-n
+                for (i=0;i<n && n<8;i++) {
+                    key=c ":" (i<4 ? i : 4+i%8)
+                    saved[c ":" i]=prior_v[key] "@" (prior_t[key]-origin)
+                }
+                saved_n[c]=n
+                saving[c]=1
+            }
+            if (!saving[c]) return
+            n=saved_n[c]++
+            if (n<8) saved[c ":" n]=kind ":" value "@" (now_us-origin)
+            if (kind=="exit" || !pm_open[c]) saving[c]=0
+        }
         function pm_keep(c,kind,value,    n,key) {
             if (!active && !pm_open[c]) return
-            if (pm_open[c]) {
+            if (active) pm_first(c,kind,value)
+            if (pm_open[c] && kind!="send" && kind!="ipi") {
                 n=prior_n[c]++
                 key=c ":" (n<4 ? n : 4+n%8)
                 prior_t[key]=now_us
@@ -334,6 +354,7 @@ stock_ufs_uic_timing_dump() {
         }
         function pm_begin(c,    i,n,key) {
             n=pm_open[c] ? prior_n[c] : 0
+            markers[c]=saving[c]=saved_n[c]=first_at[c]=0
             pm_pre[c]=pm_n[c]=n
             for (i=0;i<n;i++) {
                 if (i==4 && n>12) i=n-8
@@ -349,6 +370,12 @@ stock_ufs_uic_timing_dump() {
                 if (i==4 && skip) i+=skip
                 printf " %s",pm_v[c ":" (i<4 ? i : 4+i%8)]
             }
+            printf "\n"
+        }
+        function pm_first_report(c,    i,n) {
+            n=saved_n[c]
+            printf "first lane=%d cpu=%d markers=%d start=%d count=%d open=%d",lanes,c,markers[c],first_at[c],n,saving[c]
+            for (i=0;i<n && n<=8;i++) printf " %s",saved[c ":" i]
             printf "\n"
         }
         function pm_event(c,    state,kind,value) {
@@ -628,6 +655,8 @@ stock_ufs_uic_timing_dump() {
                         ipi_report()
                         pm_report(0)
                         pm_report(6)
+                        pm_first_report(0)
+                        pm_first_report(6)
                     }
                 }
                 if (name=="uic_sent") {

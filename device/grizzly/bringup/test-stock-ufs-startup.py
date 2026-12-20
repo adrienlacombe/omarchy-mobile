@@ -49,6 +49,29 @@ class Startup(unittest.TestCase):
         with self.assertRaises(ValueError):
             check(burst, 1, 6, 10, [], True)
 
+    def test_first_request(self):
+        check = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-startup.py")))["check_first"]
+        context = (b"rpm lane=1 cpu=0 mask=7 invalid=0 pre=3 count=15 omitted=3 "
+                   b"idle:1@-13 put:0@-10 putret:0@-10 send:6@9" + 4*b" idle:0@12 exit:0@12")
+        row = (b"first lane=1 cpu=0 markers=1 start=0 count=7 open=0 "
+               b"idle:1@-13 put:0@-10 putret:0@-10 send:6@9 get:1@9 getret:0@10 exit:0@11")
+        args = (context, [(6, 9)], 15, True, (1, 22, 22), [], 0, 11)
+        check(row, *args)
+        for key, bad in ((b"open=0", b"open=1"), (b"markers=1", b"markers=2"),
+                         (b"start=0", b"start=1"), (b"getret:0", b"getret:-1"),
+                         (b"get:1@9", b"get:1@8"), (b"exit:0@11", b"exit:0@12"),
+                         (b"put:0@-10", b"put:0@-11"), (b"getret:0", b"get:1")):
+            with self.assertRaises(ValueError):
+                check(row.replace(key, bad), *args)
+        with self.assertRaises(ValueError):
+            check(b"first lane=1 cpu=0 markers=1 start=0 count=9 open=0", *args)
+        context = b"rpm lane=1 cpu=6 mask=7 invalid=0 pre=0 count=3 omitted=0 idle:0@1 ipi:0@3 exit:0@3"
+        row = b"first lane=1 cpu=6 markers=1 start=0 count=3 open=0 idle:0@1 ipi:0@3 exit:0@3"
+        waiter = [b"idle:0@1", b"idle:4294967295@3"]
+        check(row, context, [(0, 3)], 4, True, None, waiter, 1, None)
+        with self.assertRaises(ValueError):
+            check(row, context, [(0, 3)], 4, True, None, waiter, 2, None)
+
     def test_waiter(self):
         check = runpy.run_path(str(Path(__file__).with_name("check-stock-ufs-startup.py")))["check_waiters"]
 
@@ -72,6 +95,8 @@ class Startup(unittest.TestCase):
         def with_pm(lines):
             return rows[:-1] + [ipi] + lines + rows[-1:]
         check(with_pm(rpm), 1, require_rpm=True)
+        with self.assertRaises(ValueError):
+            check(with_pm(rpm), 1, require_first=True)
         for broken in ([], rpm[:1], rpm[::-1], rpm + rpm, [rpm[0], rpm[1].replace(b"@22", b"@24")]):
             with self.assertRaises(ValueError):
                 check(with_pm(broken), 1, require_rpm=True)

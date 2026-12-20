@@ -521,8 +521,27 @@ reject
     grep -q 'rpm lane=1 cpu=6 mask=7 invalid=0 pre=0 count=7 omitted=0 idle:1@9 put:0@9 putret:0@9 ipi:0@16 get:1@16 getret:0@16 exit:0@16' "$dir/result"
     if grep -Eq 'genpd|0xabc|swapper|private' "$dir/result"; then exit 1; fi
     if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.pm"; fi
+    # Synthetic re-entry after the first exit. Reproduce the 14/15 edge
+    # shapes and wrap the tail many times without moving the first pair.
+    for extra in 7 8 200; do
+        awk -v extra="$extra" '
+            /rpm_.*cpu0/ && /650622/ { resume[++n]=$0; next }
+            { print }
+            /uic_sent:/ { for(i=1;i<=n;i++) { sub(/650622/,"650623",resume[i]); print resume[i] } }
+            /cpu_idle: state=4294967295 cpu_id=0/ {
+                for(i=0;i<extra;i++)
+                    print "  swapper-0 [000] d.... 2.650624: cpu_idle: state=" (i%2 ? "4294967295" : "0") " cpu_id=0"
+            }
+        ' "$dir/pm" > "$dir/rows"
+        replay
+        grep -q "rpm lane=1 cpu=0 .*count=$((7+extra)) omitted=$((extra-5)) " "$dir/result"
+        grep -q 'first lane=1 cpu=0 markers=1 start=0 count=7 open=0 idle:1@-13 put:0@-10 putret:0@-10 send:6@9 get:1@9 getret:0@9 exit:0@10' "$dir/result"
+        grep -q 'first lane=1 cpu=6 markers=1 start=0 count=7 open=0 .*ipi:0@16 get:1@16 getret:0@16 exit:0@16' "$dir/result"
+        if [ -n "${WAITER_OUTPUT:-}" ]; then cp "$dir/result" "$WAITER_OUTPUT.pm$extra"; fi
+    done
     awk '/rpm_resume: genpd:0:cpu6/ {for(i=0;i<200;i++) print} {print}' "$dir/pm" > "$dir/rows"
     replay
+    grep -q 'first lane=1 cpu=6 markers=1 start=0 count=207 open=0' "$dir/result"
     grep -q 'cpu=6 mask=7 invalid=0 pre=0 count=207 omitted=195 .*exit:0@16' "$dir/result"
     grep -q 'cpu=0 mask=7 invalid=0 pre=3 count=7 omitted=0' "$dir/result"
     sed 's/genpd:0:cpu6/genpd:0:cpu5/g' "$dir/pm" > "$dir/rows"

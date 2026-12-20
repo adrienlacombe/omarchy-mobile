@@ -19589,6 +19589,43 @@ init service starts or storageproxyd. Earlier service history is
 incomplete. USB continuity was inconclusive. Fastboot recorded Volume
 Down and one B attempt. Stock A booted with matching D1 fingerprint
 and vbmeta digest, verity and SELinux enforcing.
+###### Offline v93 first resume and idle exit
+
+The v92 context ring dropped the first resume pair on both initial
+lane writes. Keep that ring and add a separate first row per CPU
+and lane. At UIC send on the CPU 0 timeline or the first IPI to
+CPU 6, copy the idle request already in progress, including any
+resume before the send. Stop at its first idle exit. Later requests
+cannot replace those edges. Carry idle history across dispatch but
+never carry a send marker from a previous lane.
+
+Start is the zero-based index in the full rpm sequence. Count includes
+the marker. The snapshot holds eight edges per CPU. An overflow
+retains the count alone. Open means the request was still pending at
+result. An awake send records just its marker. No IPI gives an empty
+CPU 6 row. Neither case nor state 0 yields a state 1 resume sample.
+
+Use check-stock-ufs-startup.py --require-first on both fresh copies.
+It checks the snapshot against overlapping context, send history,
+available first CPU 0 exit and CPU 6 waiter order at the IPI, including
+timestamp ties. Multiple sends on a timeline, overflow, open requests,
+missing filters and failed or incomplete state 1 pairs disqualify the
+sample. Use --require-rpm separately for complete rolling context.
+A later gap can fail that check while the first request remains intact.
+
+Synthetic BusyBox replays retained the same first resume and exit
+with 14, 15 and 207 CPU 0 edges. Both selectors twice passed the new
+check. A 207-edge CPU 6 request overflowed explicitly. Timeout and
+late IRQ replay still decoded. Both saved v92 copies match in IPI
+mode and lack the new rows. No missing v92 times were reconstructed.
+
+The signed archive roundtrip, five image hashes, saved slot checks,
+inventory, re-entry and shutdown tests passed. Only the startup helper
+and freshly tagged collector changed among 48 entries. The initrd
+allowance ends at 0x891c0bce below 0x8a000000. Both timeouts, power
+settings, IRQ routing, NV guard and 120-second return are unchanged.
+No new probes or register reads. Live coverage remains untested.
+
 ###### Attended stock D1 BE trace
 
 On 2026-11-28 the rescue saved and independently verified all
