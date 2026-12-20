@@ -50,7 +50,7 @@
   captured the Composer configuration call and a matching present
   fence. Take a fresh verified nine-partition backup after the stock
   session before the next Linux trial.
-- **UFS startup through v83.** Nine lane writes
+- **UFS startup through v84.** Nine lane writes
   timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -66,12 +66,13 @@
   `0x44`. [v80](#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v83.** The 27 distinct retained `0xd085=1`
+- **UFS shutdown through v84.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](#offline-d1-shutdown-and-lane-timeout-comparison),
-  then the v64 retry, v66, the v73 retry and v80. Count each attribute
+  then the v64 retry, v66, the v73 retry, v80 and
+  [v84](#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v83.** Fifteen rescue attempts
+- **Backup failures through v84.** Fifteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
@@ -18132,7 +18133,49 @@ both idle timestamps and the final eight actions with 29,994 events
 omitted from that tail. Verified the 21 offsets, both timeout defaults,
 all five hashes, init_boot signature and guard failure paths. Only
 three of 46 archive entries changed from v82. The four images other
-than init_boot matched byte for byte. Hardware timing remains untested.
+than init_boot matched byte for byte.
+
+###### Attended v84 CPU 0 idle and IRQ result
+
+All nine fresh NV copies passed phone and independent host checks.
+Both full 64 MiB vendor_boot_b readbacks matched. The v84 marker and
+UIC records agree between the direct console and one new DropBox
+entry. All 10,495 entries parsed, 129 rows were selected and no
+events were lost or malformed. All 21 probes reported zero misses.
+Four parent 410 pairs closed around the mapped IRQ 365 on CPU 0.
+All eight event segments matched their phase totals without omissions.
+
+Times in µs from each uic_sent on the trace clock. Idle numbers are
+state indices. Each result was zero with ARG2 and ARG3 both zero.
+
+| Write | CPU 0 before parent | Parent | UFS entry | Result |
+| --- | --- | ---: | ---: | ---: |
+| 0x1580 first | State 1, exit +139, enter 1 +141, exit +146 | 148 | 152 | 176 |
+| 0x1560 first | Last awake, no transition | 6 | 10 | 35 |
+| 0x1580 second | Last awake, no transition | 2 | 7 | 42 |
+| 0x1560 second | State 0, exit at send timestamp | 3 | 9 | 45 |
+
+The first exit on the first write preceded the parent by 9 µs.
+Re-entry put the last exit just 2 µs before the parent. The second
+0x1560 exit shares the printed send timestamp, so finer timing is
+unknown. No other CPU 0 IRQ action was recorded from send through
+result on any write. No lane expired. These samples validate ordering
+on successful writes only. They cannot establish the wake source or
+explain the intermittent startup failures.
+
+Capture cleanup and the five-parent, nine-target guard passed.
+The independent timer requested return at 120.006052 s. On the printk
+clock, shutdown logged a completion timeout at 120.544805 s, a failed
+0xd085=1 at 120.544840 s and an unhandled CPU 0 bit 10 interrupt
+68 µs later. The hsios_gpio_ref_clk timeout followed at 120.552082 s
+and restart at 120.557856 s. The startup trace was already closed.
+The warning cannot establish when that interrupt arrived or which
+command caused it.
+
+USB continuity was inconclusive without a Composer gadget. Fastboot
+recorded Volume Down with two of three B tries remaining. Stock A was
+selected and boot completed with matching fingerprint and vbmeta
+digest, verity and SELinux enforcing.
 
 ###### Attended stock D1 BE trace
 
