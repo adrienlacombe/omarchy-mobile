@@ -50,10 +50,10 @@ def exercise(binary, collector):
         "frame client pid=101 tid=110 start=51.000001 end=51.000002 path=1",
         "frame mode tid=115 mode=51.000003 submit=51.000004 flags=1024 returned=51.000007 blobs=1 fences=1",
         "frame fence timeline=CRTC:32-Out_ctrl0 context=91 seqno=12 init=51.000006",
-        "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011",
+        "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011 ov=unknown",
         "frame ops0 prior=0 cut=0 Qi%08x000001" % 51000009,
         "frame ops1", "frame ops2",
-        "frame end events=12 calls=1 reads=1 first=51.000009 bits=1 joined=1")]
+        "frame end events=12 calls=1 reads=1 first=51.000009 bits=1 joined=1 vb=0,0,0/0,0,0 last=-00000000")]
     # Exercise the actual frame formatter against the relay allowlist.
     # Preserve the expected wire format above as an independent check.
     cases = runpy.run_path(str(Path(__file__).with_name("test-stock-composer-frame.py")))
@@ -106,11 +106,21 @@ def exercise(binary, collector):
             (irq[:2] + irq[-1:] + mode + done + irq, "joined=1"),
             (mode + done + mismatch, "joined=0")):
         summary = collect(client + events)
-        assert len(summary) == 8 and summary[-1].endswith(expected)
+        assert len(summary) == 8 and expected in summary[-1].split()
         relayed = run(first.replace(console(frame), console(summary)), 2)
         assert all(line.encode() in relayed for line in summary)
         again = [line.removeprefix("<6>") for line in relayed.decode().splitlines()]
         assert run(console([BOOT + "c"*32] + again), 2) == relayed
+    both = collect(client + cases["vblank"](491, "W") + mode + cases["vblank"](115, "F")
+                   + cases["vblank"](491, "W") + cases["overflow_irq"](0x80000001) + done)
+    assert "ov=80000001@" in both[3] and "vb=0,1,0/1,1,0 last=W" in both[-1]
+    packet = first.replace(console(frame), console(both))
+    relay = run(packet, 2)
+    assert all(row.encode() in relay for row in both)
+    copied = [line.removeprefix("<6>") for line in relay.decode().splitlines()]
+    assert run(console([BOOT + "c"*32] + copied), 2) == relay
+    run(packet.replace(b"ov=80000001@", b"ov=8000000@"), 1)
+    run(packet.replace(b"last=W", b"last=Z"), 1)
     packed = first.replace(console(frame), console(full))
     relay = run(packed, 2)
     assert all(row.encode() in relay for row in full)

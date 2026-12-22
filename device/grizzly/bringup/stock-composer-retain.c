@@ -26,7 +26,7 @@
 #define ID "[0-9a-f]{32}"
 #define NUM "[0-9]{1,20}"
 #define TIME "[0-9]{1,3}[.][0-9]{6}"
-#define OPS "( [ECHLDBSPAMNORTXQ][six][0-9a-f]{13}[01]){0,10}$"
+#define OPS "( [ECHLDBSPAMNORTXQFWV][six][0-9a-f]{13}[01]){0,10}$"
 #define META "dev=" NUM " ino=" NUM " mode=0?[0-7]{4} uid=" NUM " gid=" NUM
 #define NAME "(directory|property_info|properties_serial|servicemanager_prop)"
 #define SERVICE "(pixel[.]graphics[.]allocator-aidl|vendor[.]hwcomposer-3)"
@@ -52,11 +52,12 @@ static const char *const rules[] = {
     "^" EXEC "frame fence timeline=(none|CRTC:[0-9]{1,10}-Out_ctrl0) context=" NUM
         " seqno=" NUM " init=" TIME "$",
     "^" EXEC "frame irq number=" NUM " cpu=" NUM " enter=" TIME " pending=" TIME
-        " bits=" NUM " signal=" TIME " exit=" TIME "$",
+        " bits=" NUM " signal=" TIME " exit=" TIME " ov=(unknown|[0-9a-f]{8}@[0-9a-f]{8})$",
     "^" EXEC "frame ops0 prior=" NUM " cut=[01]" OPS,
     "^" EXEC "frame ops1" OPS,
     "^" EXEC "frame ops2" OPS,
-    "^" EXEC "frame end events=" NUM " calls=" NUM " reads=" NUM " first=" TIME " bits=" NUM " joined=[01]$",
+    "^" EXEC "frame end events=" NUM " calls=" NUM " reads=" NUM " first=" TIME " bits=" NUM " joined=[01]"
+        " vb=[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}/[0-9]{1,4},[0-9]{1,4},[0-9]{1,4} last=[FWV-][0-9a-f]{8}$",
     "^" EXEC "frame unavailable$",
 };
 enum { SERVICE_ROW, PATH_ROW, CLIENT_ROW, PROFILE_ROW, COUNT_ROW, FRAME_ROW };

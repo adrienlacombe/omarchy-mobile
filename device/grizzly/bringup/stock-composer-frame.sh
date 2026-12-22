@@ -19,12 +19,20 @@ stock_frame_sites='
         R:online_trigger+0x268
         T:dc_hw_start_trigger+0x388
         X:dc_hw_start_trigger+0xac
+        F:vs_crtc_enable_vblank+0x68
+        W:vs_drm_vblank_enable_work_thread+0x54
+        G:vs_dc_enable_vblank+0x28
+        V:dc_hw_enable_vblank_irqs+0x208
+        I:dc_be_isr+0x54
+        Z:dc_hw_get_be_interrupt+0x150
 '
 
 stock_frame_probes() {
     for spec in $stock_frame_sites; do
         code=${spec%%:*}
         case $code in
+            F|W|G|I) args='' ;;
+            Z) args='word=%x0:x32 status=%x22:x32 offset=%x25:x32 one=%x26:x32 two=%x28:x32' ;;
             E|C) args='arg=%x1:x8' ;;
             H) args='arg=%x1:x8 val=%x2:x8' ;;
             *) args='arg=%x1:x32 val=%x2:x32' ;;

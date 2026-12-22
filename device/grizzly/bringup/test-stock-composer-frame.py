@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 PROFILE = "overrun: 0\ncommit overrun: 0\ndropped events: 0\ngrc_pending 2 0\ngrc_mode 3 0\n--\n"
-SITES = "ECHLDBSPAMNORTX"
+SITES = "ECHLDBSPAMNORTXFWGVIZ"
 PROFILE = PROFILE.replace("--", "".join(f"grc_{code} 40 0\n" for code in SITES) + "--")
 FENCE = "driver=vs-drm timeline=CRTC:32-Out_ctrl0 context=91 seqno=12"
 START = [(101, "hal_init: (hal)"), (110, "client_create: (hal)"), (110, "client_ok: (hal)")]
@@ -17,6 +17,19 @@ RETURN = [(115, "returned: (hal) rc=0")]
 IRQ = [(0, "irq_handler_entry: irq=439 name=f600000.dc9x00:dpu_be@80000"),
        (0, "grc_pending: (vs_drm) value=0x1"), (0, "dma_fence_signaled: " + FENCE),
        (0, "irq_handler_exit: irq=439 ret=handled")]
+
+
+def vblank(tid, path):
+    return [(tid, f"grc_{path}: (vs_drm)"),
+            (tid, "grc_V: (vs_drm) arg=0xb6000 val=0x1"),
+            (tid, "grc_G: (vs_drm)")]
+
+
+def overflow_irq(word=0):
+    return [IRQ[0], (0, "grc_I: (vs_drm)"), IRQ[1],
+            (0, "grc_A: (vs_drm) arg=0x80008 val=0x1"),
+            (0, f"grc_Z: (vs_drm) word={word:#x} status=0x1 offset=0x80014 one=0x0 two=0x0"),
+            *IRQ[2:]]
 
 
 def trace(rows):
@@ -128,6 +141,40 @@ def exercise(binary):
                 stream.replace("grc_A 40 0\n", ""),
                 stream.replace("arg=0x80008", "arg=(fault)"),
                 stream.replace("arg=0x58000", "arg=0x12345678")):
+        run(bad, 1)
+    # Callback identity follows the calling thread, not Composer or the CPU.
+    direct, worker = vblank(115, "F"), vblank(491, "W")
+    combined = direct[:1] + worker[:1] + direct[1:] + worker[1:] + direct[1:2]
+    base = START + worker + MODE + combined
+    valid = trace(base + overflow_irq() + RETURN)
+    report = run(valid.replace("worker-491 ( 101)", "worker-491 ( 491)"))
+    assert "vb=0,1,0/1,1,1 last=W" in report and " Fs" in report
+    assert " Wx" in report and " Vs" in report and "ov=00000000@" in report
+    assert "joined=1" in report and "ov=unknown" in result
+    assert "vb=0,0,0/0,0,0" in run(trace(START + MODE + direct[:1] + direct[2:] + IRQ + RETURN))
+    for word in (1, 2, 0x80000001, 0xffffffff):
+        assert f"ov={word:08x}@" in run(trace(START + MODE + overflow_irq(word) + RETURN))
+    mixed = valid.replace("value=0x1", "value=0x6000001").replace("80008 val=0x1", "80008 val=0x6000001")
+    assert "ov=unknown" in run(mixed)
+    assert "ov=00000000@" in run(mixed.replace("status=0x1", "status=0x6000001"))
+    for bad in ("offset=0x83014", "one=0x1", "two=0x1", "status=0x2"):
+        field = bad.split("=")[0]
+        old = next(x for x in valid.split() if x.startswith(field + "="))
+        assert "ov=unknown" in run(valid.replace(old, bad))
+    bracket = overflow_irq()
+    for i in (1, 3, 4):
+        for replacement in ([], [bracket[i]] * 2, [(99, bracket[i][1])]):
+            changed = bracket[:i] + replacement + bracket[i+1:]
+            assert "ov=unknown" in run(trace(START + MODE + changed + RETURN))
+    foreign = bracket[:5] + bracket[-1:] + bracket[:4] + bracket[5:]
+    assert "ov=unknown" in run(trace(START + MODE + foreign + RETURN))
+    moved = "".join(line.replace("[002]", "[003]") if "grc_Z:" in line else line
+                    for line in valid.splitlines(keepends=True))
+    assert "ov=unknown" in run(moved)
+    for bad in (valid.replace("word=0x0", "word=(fault)"),
+                valid.replace("arg=0xb6000", "arg=0xb6004"),
+                valid.replace("grc_Z 40 0", "grc_Z 40 1"),
+                valid.replace("grc_I 40 0\n", "")):
         run(bad, 1)
     return result
 

@@ -20,15 +20,13 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Check every output-0 start source before enabling frame-start.**
-   The [DC9400 source audit](TRIALS-M1.md#offline-dc9400-transfer-contract)
-   found a vblank-enable START outside the two v95 trigger callers.
-   The [D1 callback audit](TRIALS-M1.md#offline-d1-vblank-start-and-overflow)
-   found direct and queued paths. A future passive trace should count
-   vblank START across threads and retain the existing overflow result
-   from the same IRQ. No v95 overflow result survives.
-   The per-block switches allow copying at frame start. We still need
-   a hardware update ID or an exclusive, atomic transfer guarantee.
+1. **[v96 is built offline](TRIALS-M1.md#offline-v96-vblank-start-and-overflow).**
+   After separate approval and a fresh verified NV backup, compare
+   direct and worker vblank START writes with commit and software READY.
+   Require a matched overflow sample alongside the output-0 fence.
+   The [callback audit](TRIALS-M1.md#offline-d1-vblank-start-and-overflow)
+   found a writer outside the v95 probes. Even zero overflow cannot
+   establish which update latched.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed with unknown latch ID zero while that evidence is missing.
    Qualify the BE interrupt bank separately before access.

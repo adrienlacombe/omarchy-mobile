@@ -14,7 +14,7 @@ describes offline checks. Only attended entries report phone results.
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
-- [DC9400 transfer contract](#offline-dc9400-transfer-contract) and [vblank START and overflow](#offline-d1-vblank-start-and-overflow)
+- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow) and [v96 build](#offline-v96-vblank-start-and-overflow)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10991,3 +10991,61 @@ The v95 replay, sanitizer flip harness and frame and retention suites
 passed. Probe acceptance, timing impact and relay size still need
 validation before use. No fixture or hardware changes. Keep mainline
 frame-start masked and DSI0 host and PHY TX reads disabled.
+
+###### Offline v96 vblank START and overflow
+
+**Built offline.** The private signed D1 fixture changes only the
+[frame setup](bringup/stock-composer-frame.sh) and collector in the
+v95 archive. It has a fresh trial tag. Init, services, policy, the
+131,027,802-byte payload, NV guard, recovery gate and 120-second
+return are unchanged. No new MMIO access. Keep mainline frame-start
+masked and DSI0 host and PHY TX reads disabled.
+
+**START attribution.** The [collector](bringup/stock-composer-frame.c)
+tracks the [two callback paths](#offline-d1-vblank-start-and-overflow)
+by thread across CPUs from ring arm. Markers at 0x34e0 and 0x1d1c
+open direct and worker scopes. 0x412e0 closes either scope. A disable
+can reach the close site alone. Only an observed 0x31894 call with
+offset 0xb6000 and value 1 counts as START. Within the [v95 operation
+format](#offline-v95-trigger-and-shadow-trace) it appears as F (direct),
+W (worker) or V (unattributed). A callback without the write adds
+nothing. These events remain distinct from R and T.
+
+The end row adds `vb=F,W,V/F,W,V` counts before submission and from
+submission until the matched signal, respectively. `last` gives the
+last prior path and eight hex digits of boot microseconds, or
+`-00000000` if absent. The old `prior` still counts only E/C.
+Treat clipped windows, unattributed paths and missing boundaries
+as incomplete. Do not extrapolate to activity before ring arm.
+
+**Overflow.** Marker I at 0x4349c and Z at 0x3280c use the stock
+ISR call and already returned word. No pointer fetches. Require
+entry, I, Q, matching full A operand at 0x80008, Z, matching fence
+signal and handled exit in order in the same IRQ invocation, CPU
+and interrupted thread. At Z require w22 equal to Q, w25 equal to
+0x80014 and w26 and w28 zero. The IRQ row adds `ov=word@time`
+with two eight-digit hex fields for w0 and boot microseconds.
+`ov=unknown` cannot be interpreted as zero. The fence join is
+independent. Bit 0 set disqualifies a single-edge inference. Even
+zero describes a separate observation after the primary clear.
+
+**Checks.** All 21 named sites matched the pinned D1 disassembly
+and setup emitted by the packed BusyBox in a mock trace directory.
+The five hashes, signed init_boot, archive round trip, saved layout
+checks and recovery gate passed. The initrd allowance ends at
+0x891b6bcb below 0x8a000000. No live probe acceptance is claimed.
+Run `python3 test-stock-composer-frame.py` and
+`python3 test-stock-composer-retain.py` from bringup. Native and
+arm64 runs covered both paths, unknown callers, mixed pending bits,
+missing, duplicate and foreign samples, route aliases and repeated
+recovery. Frame sanitizer, NV transport and return tests passed.
+A saved v95 console with synthetic v96 fields and 30 operations
+used 7,603 of 7,680 budgeted bytes for 45 rows. CRC and second
+relay matched. Longer records can still exhaust the budget.
+
+**Attended acceptance requires separate approval.** Follow the
+[backup and return gates](BRINGUP-M1.md#before-every-trial).
+Require intact profiles, `cut=0`, `joined=1`, no unattributed START
+and a valid overflow word. Check all START times against P/R/T and
+the first pending read. Report overflow and fence separately. Never
+resend on B re-entry. Verify stock A and compare both log copies.

@@ -15,7 +15,7 @@
 
 /* Each write probe sits on the caller's BL. Never retain a kernel pointer.
  * Keep enough history to select by submission order after the commit returns. */
-#define SITES "ECHLDBSPAMNORTX"
+#define SITES "ECHLDBSPAMNORTXFWGVIZ"
 struct sample {
     int order, tid, irq_order;
     unsigned us, arg, bit;
@@ -36,6 +36,7 @@ struct attempt {
     double mode, submit, created, returned, enter, pending, signal, exit;
     struct fence fence;
     int cpu;
+    unsigned overflow, overflow_us;
     unsigned bits;
 };
 
@@ -46,10 +47,12 @@ struct window {
     int pid, client, result, irq, events, calls, pending_reads;
     double start, finish, first_pending;
     unsigned first_bits;
+    struct { int tid; char path; } callbacks[MAX_THREADS];
     struct attempt threads[MAX_THREADS], first;
     struct {
         int tid, order;
-        unsigned bits;
+        unsigned bits, overflow, overflow_us;
+        enum { ST_ENTER, ST_ISR, ST_PENDING, ST_ACK, ST_OVERFLOW, ST_SIGNAL, ST_INVALID } stage;
         double enter, pending;
     } cpu[MAX_CPUS];
 };
@@ -79,6 +82,7 @@ static bool interrupt(struct window *w, struct record *r)
             if (r->tid != cpu->tid || cpu->pending || !value ||
                 sscanf(value, " value=%x", &cpu->bits) != 1)
                 return false;
+            cpu->stage = cpu->stage == ST_ISR ? ST_PENDING : ST_INVALID;
             cpu->pending = r->time;
             if (!w->first_pending && (cpu->bits & FRAME_START)) {
                 w->first_pending = r->time;
@@ -103,6 +107,7 @@ static bool interrupt(struct window *w, struct record *r)
                 a->cpu = r->cpu;
                 a->bits = cpu->bits;
                 a->pending = cpu->pending;
+                cpu->stage = cpu->stage == ST_OVERFLOW ? ST_SIGNAL : ST_INVALID;
                 a->signal = r->time;
                 a->signal_order = w->events + 1;
             }
@@ -117,11 +122,70 @@ static bool interrupt(struct window *w, struct record *r)
         for (size_t i = 0; i <= COUNT(w->threads); i++) {
             struct attempt *a = i ? &w->threads[i-1] : &w->first;
             if (a->signal && !a->exit && a->cpu == r->cpu && a->irq_order == cpu->order &&
-                !strcmp(field, "handled"))
+                !strcmp(field, "handled")) {
                 a->exit = r->time;
+                if (cpu->stage == ST_SIGNAL) {
+                    a->overflow = cpu->overflow;
+                    a->overflow_us = cpu->overflow_us;
+                }
+            }
         }
         memset(cpu, 0, sizeof(*cpu));
     }
+    return true;
+}
+
+/* The same helper also runs outside the frame IRQ. Never borrow its result.
+ * w25 alone aliases other destinations. Check both route flags and saved Q. */
+static bool irq_probe(struct window *w, struct record *r, char code)
+{
+    typeof(w->cpu[0]) *cpu = &w->cpu[r->cpu];
+    if (code == 'I') {
+        if (cpu->enter)
+            cpu->stage = cpu->stage == ST_ENTER && cpu->tid == r->tid ? ST_ISR : ST_INVALID;
+        return true;
+    }
+    const char *p = strstr(r->data, " word=");
+    unsigned word, status, offset, one, two;
+    int end = 0;
+    if (!p || sscanf(p, " word=%10x status=%10x offset=%10x one=%10x two=%10x%n",
+                     &word, &status, &offset, &one, &two, &end) != 5 || strcmp(p + end, "\n"))
+        return false;
+    if (cpu->enter) {
+        cpu->stage = cpu->stage == ST_ACK && cpu->tid == r->tid && status == cpu->bits &&
+                     offset == 0x80014 && !one && !two ? ST_OVERFLOW : ST_INVALID;
+        cpu->overflow = word;
+        cpu->overflow_us = (unsigned)(r->time * 1000000 + 0.5);
+    }
+    return true;
+}
+
+/* Follow either enable callback by TID across migration. A disable also
+ * reaches G. V without a known caller remains visible as unattributed. */
+static bool vblank(struct window *w, struct record *r, char *code)
+{
+    if (!r->tid)
+        return false;
+    int free_slot = -1;
+    for (size_t i = 0; i < COUNT(w->callbacks); i++) {
+        if (!w->callbacks[i].tid)
+            free_slot = (int)i;
+        if (w->callbacks[i].tid != r->tid)
+            continue;
+        if (*code == 'G')
+            w->callbacks[i].tid = 0;
+        else if (*code == 'V')
+            *code = w->callbacks[i].path;
+        else
+            return false;
+        return true;
+    }
+    if (*code == 'G' || *code == 'V')
+        return true;
+    if (free_slot < 0)
+        return false;
+    w->callbacks[free_slot].tid = r->tid;
+    w->callbacks[free_slot].path = *code;
     return true;
 }
 
@@ -136,6 +200,10 @@ static bool sample(struct window *w, struct record *r, char code)
 {
     unsigned arg = 0, val = 0;
     int end = 0;
+    if (code == 'I' || code == 'Z')
+        return irq_probe(w, r, code);
+    if (strchr("FWG", code))
+        return vblank(w, r, &code);
     if (code != 'Q') {
         const char *p = strstr(r->data, " arg=");
         if (!p)
@@ -152,6 +220,14 @@ static bool sample(struct window *w, struct record *r, char code)
     } else {
         val = w->cpu[r->cpu].bits;
     }
+    if (code == 'V' && (arg != 0xb6000 || val != 1 || !vblank(w, r, &code)))
+        return false;
+    if (code == 'A') {
+        typeof(w->cpu[0]) *cpu = &w->cpu[r->cpu];
+        if (cpu->enter)
+            cpu->stage = cpu->stage == ST_PENDING && cpu->tid == r->tid &&
+                         arg == 0x80008 && val == cpu->bits ? ST_ACK : ST_INVALID;
+    }
     if (w->used == COUNT(w->samples)) {
         if (!w->lost)
             w->lost = w->events + 1;
@@ -166,7 +242,8 @@ static bool sample(struct window *w, struct record *r, char code)
 
 /* First 20 and last 10 before the matched signal. A clipped window is
  * diagnostic only. A complete window still cannot prove hardware latch. */
-static void report_ops(const struct window *w, const struct attempt *a, void (*emit)(const char *))
+static void report_ops(const struct window *w, const struct attempt *a,
+                       void (*emit)(const char *), char summary[64])
 {
     unsigned first = 0, prior = 0;
     int limit = a->signal_order ? a->signal_order : w->events + 1;
@@ -179,6 +256,22 @@ static void report_ops(const struct window *w, const struct attempt *a, void (*e
     while (stop < w->used && w->samples[stop].order < limit)
         stop++;
     unsigned n = stop - first;
+    unsigned before[3] = {0}, during[3] = {0}, last = 0;
+    char path = '-';
+    const char *paths = "FWV";
+    for (unsigned i = 0; i < stop; i++) {
+        const struct sample *s = &w->samples[i];
+        const char *at = strchr(paths, s->code);
+        if (!at)
+            continue;
+        if (i < first) {
+            before[at - paths]++;
+            last = s->us;
+            path = s->code;
+        } else {
+            during[at - paths]++;
+        }
+    }
     bool clipped = !a->signal_order || n > 30 || (w->lost && w->lost < limit);
     for (unsigned row = 0; row < 3; row++) {
         char line[208];
@@ -194,6 +287,8 @@ static void report_ops(const struct window *w, const struct attempt *a, void (*e
         }
         emit(line);
     }
+    snprintf(summary, 64, " vb=%u,%u,%u/%u,%u,%u last=%c%08x",
+             before[0], before[1], before[2], during[0], during[1], during[2], path, last);
 }
 
 static bool consume(struct window *w, struct record *r)
@@ -349,12 +444,15 @@ static bool report(FILE *trace, FILE *profile, int irq, void (*emit)(const char 
     snprintf(line, sizeof(line), "frame fence timeline=%s context=%llu seqno=%llu init=%.6f",
              a->fences == 1 ? a->fence.timeline : "none", a->fence.context, a->fence.sequence, a->created);
     emit(line);
-    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f",
-             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit);
+    char ov[18] = "unknown", summary[64];
+    if (joined && a->overflow_us)
+        snprintf(ov, sizeof(ov), "%08x@%08x", a->overflow, a->overflow_us);
+    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f ov=%s",
+             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit, ov);
     emit(line);
-    report_ops(&w, a, emit);
-    snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d",
-             w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined);
+    report_ops(&w, a, emit, summary);
+    snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d%s",
+             w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined, summary);
     emit(line);
     return true;
 }
