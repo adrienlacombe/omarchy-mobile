@@ -52,7 +52,7 @@ The [v39 diagnostic branch](https://github.com/adrienlacombe/linux-omarchy-mobil
 contains the v30–v39 source history. Commit
 `8ba5fdb292d5229c01d6b4948b21306721e5360f` records the
 initial-vote patch used to build v39 on top of the v38 source.
-The [v39 trial](../BRINGUP-M1.md#v39-slot-b-result) records the
+The [v39 trial](../TRIALS-M1-HARDWARE.md#v39-slot-b-result) records the
 original build provenance and hardware results.
 The same branch carries the
 [read-only bRefClkFreq guard](https://github.com/adrienlacombe/linux-omarchy-mobile/commit/af719fb07680986d5e2ad0a3f798f0c55f7306fe)
@@ -61,22 +61,22 @@ for future full-device initialization.
 The [v40 diagnostic branch](https://github.com/adrienlacombe/linux-omarchy-mobile/tree/grizzly-ufs-bringup-v40)
 adds the provider-only idle prep experiment at
 `341a5e41a7836e346ba6bdabfed818ac1dd938de`. See the
-[v40 runbook](../BRINGUP-M1.md#mainline-v40-idle-prep-diagnostic)
+[v40 runbook](../TRIALS-M1-HARDWARE.md#mainline-v40-idle-prep-diagnostic)
 for its vote ownership and PSM1 gates.
 
 The [v41 diagnostic branch](https://github.com/adrienlacombe/linux-omarchy-mobile/tree/grizzly-ufs-bringup-v41)
 adds genpd idle-release logging at `e040f855e9ca3eb513734e5bad5c176497446ec6`.
-See the [v41 runbook](../BRINGUP-M1.md#mainline-v41-genpd-idle-release-trace)
+See the [v41 runbook](../TRIALS-M1-HARDWARE.md#mainline-v41-genpd-idle-release-trace)
 for the stock D1 comparison and expected gate records.
 
 The [v42 diagnostic branch](https://github.com/adrienlacombe/linux-omarchy-mobile/tree/grizzly-ufs-bringup-v42)
 adds the prep-only latch opt-out at `0d5e4078f0a7d2f6be666948820ea04b96e7cd96`.
-See the [v42 runbook](../BRINGUP-M1.md#mainline-v42-guarded-prep-idle-release)
+See the [v42 runbook](../TRIALS-M1-HARDWARE.md#mainline-v42-guarded-prep-idle-release)
 for the guarded OFF and resume sequence.
 
 The [v43 diagnostic branch](https://github.com/adrienlacombe/linux-omarchy-mobile/tree/grizzly-ufs-bringup-v43)
 adds the guarded UIC link test at `ffdbb1117dfaacbeca2b9646edff4ef513833121`.
-See the [v43 runbook](../BRINGUP-M1.md#mainline-v43-guarded-ufs-link-diagnostic)
+See the [v43 runbook](../TRIALS-M1-HARDWARE.md#mainline-v43-guarded-ufs-link-diagnostic)
 for the host handoff and link-only boundaries.
 
 The earlier first-light sources are published on the

@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Pixel 11 Pro (grizzly) bring-up notes
 
-Tracking [#26](https://github.com/derekross/omamobile/issues/26).
+Tracking [#26](https://github.com/omamobile/omamobile/issues/26).
 On November D1, the unlocked test phone boots stock Android from A
 with verity enforcing. Attended slot B trials reached systemd and USB
-SSH with a read-only RAM root and zero SCSI disks. The later UFS
-diagnostics stop before PHY readiness. See the [bring-up plan](BRINGUP-M1.md)
+SSH with a read-only RAM root and zero SCSI disks. Later mainline trials verified guarded
+read-only access through `boot_b`. See the [bring-up plan](BRINGUP-M1.md)
 and [trial sources and fixtures](bringup/README.md).
 
 The first snapshot on 2026-11-22 used USB ADB on locked stock Android.
@@ -560,47 +560,47 @@ A handoff-only repack was requested at 05:43:57 UTC on 2026-11-24,
 after that review. It
 confirmed HSIO-S and HC at `0x10` and PHY at `0x11` before
 the CPM startup frame, with the UFS driver blacklisted.
-The [bring-up plan](BRINGUP-M1.md#v29-handoff-only-result)
+The [bring-up plan](TRIALS-M1-HARDWARE.md#v29-handoff-only-result)
 records the live sample and retained logs.
-The [maintainer later approved the v29 rail and backup ordering](BRINGUP-M1.md#maintainer-decision-on-the-first-nv-backup)
+The [maintainer later approved the v29 rail and backup ordering](TRIALS-M1-HARDWARE.md#maintainer-decision-on-the-first-nv-backup)
 for a read-only rescue boot using stock voltage settings.
 
 The v30 link diagnostic decoded LPCM8 PSM1 to the HC status
 word at `0x3c00c210`. Before and after both issued votes, PSM1
 was 0, HC was `0x10` and PHY was `0x11`. Both votes returned 0.
 The PHY poll timed out and stock A completed boot after the warm
-return. [v30 trial](BRINGUP-M1.md#v30-slot-b-result)
+return. [v30 trial](TRIALS-M1-HARDWARE.md#v30-slot-b-result)
 
 The v31 trial decoded PSM3 descriptor `0x00021325` to
 `0x3c00e108` in all four samples. The address fell outside that
 fixture's allowlist, leaving PSM3 state unknown. PSM1 remained 0,
 HC `0x10` and PHY `0x11` across both votes. Stock A completed boot.
-[v31 trial](BRINGUP-M1.md#v31-slot-b-result)
+[v31 trial](TRIALS-M1-HARDWARE.md#v31-slot-b-result)
 
 The v32 trial read PSM3 state `1` at `0x3c00e108` before and after
 both votes. PSM1 remained `0`, HC `0x10` and PHY `0x11`. The PHY
 poll timed out and stock A completed boot after the warm return.
-[v32 trial](BRINGUP-M1.md#v32-slot-b-result)
+[v32 trial](TRIALS-M1-HARDWARE.md#v32-slot-b-result)
 
 v33 found BUCK11S and BUCK13S enabled at the stock selectors before
 core-on and after the PHY timeout. Both retained consoles agree.
-Stock A completed boot. [v33 trial](BRINGUP-M1.md#v33-slot-b-result)
+Stock A completed boot. [v33 trial](TRIALS-M1-HARDWARE.md#v33-slot-b-result)
 
 v34 read PHY reset acknowledgment `0x1001` at `0x3c01b05c`.
 Bit 12 showed reset released while PHY readiness timed out at
-`0x11`. Stock A completed boot. [v34 trial](BRINGUP-M1.md#v34-slot-b-result)
+`0x11`. Stock A completed boot. [v34 trial](TRIALS-M1-HARDWARE.md#v34-slot-b-result)
 
 v39 inherited the HSIO-S ON vote and issued the UFS prep and core
 ON votes successfully. HC was `0x10` and PHY was `0x11` before
 the CPM startup handshake, around each vote and through the
 21.48-second sample. Stock A completed boot. A prepared
-[stock consumer trace](BRINGUP-M1.md#stock-d1-ufs-consumer-trace)
+[stock consumer trace](TRIALS-M1-HARDWARE.md#stock-d1-ufs-consumer-trace)
 captures existing UFS driver reads and MBFS events to compare
 stock's later probe with v39. The stock trace recorded PHY
 `0x11` then `0x10` 390 µs later, followed by the core ON notifier
 reading TOP bit 4 set. Stock reached HS gear 5, and the inventory
 and NV guard passed. Ring overwrite left the preceding votes
-unresolved. [Stock trace result](BRINGUP-M1.md#stock-d1-slot-b-trace-result)
+unresolved. [Stock trace result](TRIALS-M1-HARDWARE.md#stock-d1-slot-b-trace-result)
 
 The corrected stock trace captured successful MBFS prep and core
 ON requests. Later stock trials measured PSM1 `0x3` before prep ON
@@ -609,7 +609,7 @@ reached `0x10` 4 µs after the core reply, followed by TOP bit 4 and
 HS gear 5. Genpd showed one completed idle transition each for
 prep and core before UFS loaded. The NV guard passed and stock A
 booted with enforcing verity.
-[Prep PSM1 and genpd trial](BRINGUP-M1.md#d1-prep-psm1-and-genpd-hardware-result)
+[Prep PSM1 and genpd trial](TRIALS-M1-HARDWARE.md#d1-prep-psm1-and-genpd-hardware-result)
 
-Coordinate device findings with [#26](https://github.com/derekross/omamobile/issues/26).
+Coordinate device findings with [#26](https://github.com/omamobile/omamobile/issues/26).
 That report covers a second MP1.0 Grizzly on the October build.
