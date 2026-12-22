@@ -13,7 +13,7 @@ describes offline checks. Only attended entries report phone results.
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
-- [v95 trigger trace](#offline-v95-trigger-and-shadow-trace)
+- [v95 trigger trace](#offline-v95-trigger-and-shadow-trace) and [attended result](#attended-v95-trigger-and-fence-result)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10720,3 +10720,54 @@ or prior triggers separately. Do not assign a hardware latch ID from
 software ordering. On a missing probe or ambiguous capture stop at
 the timed return. Never resend on B re-entry. Select and verify stock
 A and compare the console with the new DropBox entry.
+
+###### Attended v95 trigger and fence result
+
+**Recovery and scope.** The rescue recovered serial framing and
+verified all nine unmounted read-only NV partitions on the phone
+and independently on the Mac. Fastboot returned to A selection
+without booting Android. Five B images passed staging checks including
+the full 64 MiB vendor boot readback. The fixture verified 131,027,802
+payload bytes. Six NV guard passes each covered five parents and
+nine targets. The direct console carried the v95 marker. The shorter
+new DropBox entry omitted the marker but matched all eight frame
+records, publication, the timer and the shutdown error.
+
+The console's `init: starting service` records name logd,
+servicemanager, vndservicemanager, pixel.graphics.allocator-aidl,
+vendor.hwcomposer-3, surfaceflinger and bootanim. Neither retained
+log mentions storageproxyd. The init Composer PID matched the
+publication thread and client record. Binder and BinderRetry reported
+all 157 and 58 hits. Publication returned zero at 50.140855 s and
+client creation took path 1 at 55.536896–55.550050 s.
+
+**Output 0.** The [probe map](#offline-v95-trigger-and-shadow-trace)
+decodes 16 operations with `prior=0`, `cut=0` and `joined=1`.
+All pre-IRQ operations below came from the submitting thread. Write
+values below refer only to bit 0. Times are seconds since boot.
+
+| Time | Observation |
+| --- | --- |
+| 55.596683–55.596768 | Mode selection, blocking submission at 55.596693 with flags 0x400, one blob and one fence on CRTC:32-Out_ctrl0, context 1, sequence 1. |
+| 55.601881–55.601904 | H selector 0 disabled shadow, D at 0x8c000 and S at 0xb606c both passed zero. |
+| 55.632505–55.736823 | Panel mode 1080×2410 at 120 Hz, then CRTC 0 vblank timeout. |
+| 55.854383–55.854406 | H/D/S repeated zero, then all three passed one. |
+| 55.854413–55.854436 | Commit C on selector 0, P clear at 0x80008 at 55.854417, N mux 0xd4004 low, R control 0xb6000 high and T software start 0xb6004 high. |
+| 55.858798–55.858843 | CPU 0 IRQ 387 sampled 0x06000001 at 55.858807 (Q), acknowledged bit 0 at 0x80008 at 55.858810 (A) and signaled that fence at 55.858841. |
+| 55.858893 | Blocking commit returned after IRQ exit. |
+
+Only C fired in the submission-to-signal window. No enable trigger E
+or alternate X appeared. The first captured bit 0 came 4,371 µs after
+T and 34 µs before signal (55 events, one call, nine reads). This
+narrows the stock path. Pre-call operands cannot prove write acceptance,
+which shadow update latched, or visible pixels. Keep mainline
+frame-start masked and DSI0 host and PHY TX reads disabled.
+
+**Return.** The timer requested restart at 120.005553 s. A UIC
+completion timeout at 120.544818 preceded the failed `0x8118=0`
+at 120.544835. Both logs describe the same shutdown failure. No
+`0xd085` error was retained. Restart followed at 120.549003.
+Both Fastboot returns recorded Volume Down with two B tries left
+before selecting A. No B re-entry was observed. Android completed
+boot on A with matching D1 fingerprint, vbmeta digest, verified boot
+state, enforcing verity and enforcing SELinux.

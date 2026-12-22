@@ -5,13 +5,14 @@
 
 ## Where it stands
 
-**Stock D1 reached first scanout in [v94](TRIALS-M1.md#attended-v94-composer-first-scanout).**
-After successful client creation, the first captured frame-start read
-and the matching output-0 CRTC fence signal occurred in the same IRQ.
-Panel enable also logged a [vblank timeout](TRIALS-M1.md#offline-v94-frame-start-and-mainline-scanout)
-122 ms before the fence. Panel contents and mainline
-scanout remain unverified. Stock A recovered after one B attempt.
-Dedicated UFS sessions remain closed despite another shutdown timeout.
+**[v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) reproduced [v94 first scanout](TRIALS-M1.md#attended-v94-composer-first-scanout).**
+Only the commit caller triggered in the captured window. Shadow
+re-enable, trigger-side clear and software start preceded the first
+bit-0 sample. IRQ 387 acknowledged it and signaled the matching
+output-0 fence. The vblank warning recurred 122 ms before the signal.
+Hardware latch identity, panel contents and mainline scanout remain
+unverified. Stock A recovered after one B attempt.
+Dedicated UFS sessions remain closed.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -19,10 +20,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Check the [v95 trigger trace](TRIALS-M1.md#offline-v95-trigger-and-shadow-trace) on an attended boot
-   only after separate approval and a fresh verified NV backup.** Compare
-   the enable and commit callers with the first output-0 pending sample,
-   ISR clear and fence. The [D1 trigger analysis](TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
+1. **Check the output-0 latch contract offline.** Use the
+   [observed sequence](TRIALS-M1.md#attended-v95-trigger-and-fence-result)
+   to test delayed clears, TE and shadow transfer ordering.
+   The [D1 trigger analysis](TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
    found no hardware update ID. Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed until a hardware witness or exclusive latch contract exists.
    Qualify the BE interrupt bank separately before access.
@@ -102,7 +103,7 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Failure counts
 
-- **UFS startup through v94.** Ten lane writes
+- **UFS startup through v95.** Ten lane writes
   timed out across ten boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -119,14 +120,16 @@ immediately.** See [return risks](#return-risks) before staging.
   `0x44`. [v80](TRIALS-M1.md#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](TRIALS-M1.md#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v94.** The 29 distinct retained `0xd085=1`
+- **UFS shutdown through v95.** The 29 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80,
   [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result) and
   [v94](TRIALS-M1.md#attended-v94-composer-first-scanout). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
-  These are separate from startup failures.
-- **Backup failures through v94.** Sixteen rescue attempts
+  [v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) timed out
+  on `0x8118=0` during shutdown. Exclude it from both the `0xd085`
+  and startup counts.
+- **Backup failures through v95.** Sixteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
