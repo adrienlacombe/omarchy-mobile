@@ -10,6 +10,7 @@ describes offline checks. Only attended entries report phone results.
 - [Frame retention](#offline-d1-composer-v79-frame-retention) and [Fastboot return check](#attended-fastboot-return-check-after-v80)
 - [Both lane writes](#offline-d1-v81-dual-lane-delivery), [NOP OUT](#offline-v83-d1-nop-out-timing) and [shutdown](#attended-v84-cpu-0-idle-and-irq-result)
 - [v92 result](#attended-v92-runtime-pm-result), [v93 build](#offline-v93-first-resume-and-idle-exit) and [rescue tracing](#offline-rescue-tracing-after-v92)
+- [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10351,3 +10352,46 @@ later fence separately. Equal rounded times alone cannot disambiguate
 multiple samples in one microsecond. A successful relay proves neither
 delivery to SurfaceFlinger nor visible pixels. Live client creation,
 first scanout and matching CRTC fence remain open.
+
+###### Offline v94 Composer frame retention
+
+Use the verified [v79 Composer archive](#offline-d1-composer-v79-frame-retention)
+and its collector build command with a fresh private tag and the
+[corrected ordering logic](#offline-composer-retention-recheck-after-v93).
+Replace only `grizzly-composer/trace-collector` in init_boot. The
+46-entry archive comparison confirmed the other 45 entries, including
+init, the prior-console gate, trace definitions, runtime and NV guard,
+were unchanged. The payload digest and size matched. The signed
+ramdisk round trip, AVB verification, five image hashes, saved slot
+checks and handoff bounds passed. The initrd allowance ends at
+0x891b6072 below 0x8a000000. No device operation was performed.
+
+**Replay.** Run `python3 test-stock-composer-frame.py` and
+`python3 test-stock-composer-retain.py` from bringup. The latter
+now feeds the frame formatter into the retention parser. Native and
+arm64 replay covered a successful client path and output-0 signal
+on either side of the commit return. The matching timeline, context,
+sequence number and bit-0 sample survived two simulated B re-entries.
+A different sequence number stayed unmatched. The ordering cases
+rejected a different IRQ exit at the same timestamp and a later
+submission that returned first.
+
+In a separate replay, combining 37 saved v78 rows with five synthetic
+frame rows used 6,687 of 7,680 bytes. Both relays preserved the
+original source and all 42 rows with an independently checked CRC.
+The earlier IRQ, failed client and mode-before-client cases also
+survived as distinct records. The packed BusyBox gate with simulated
+collector statuses suppressed startup on recovery and on failure.
+Probe setup on mock tracefs and offline NV transport and return tests
+passed. This does not establish live probe availability or scanout.
+
+**Attended use requires separate approval.** Verify a fresh guard-backed
+nine-partition backup first. Use the Composer sender with the verified
+payload, retain the independent 120 s return and follow the
+[return precautions](BRINGUP-M1.md#return-risks). Never deliberately
+re-enter B to test retention. On an unexpected re-entry, return to A
+without sending another payload. Verify source identity and CRC before
+reading the recovered rows. Check successful publication, client path
+and timing separately from the fence match. If an earlier bit-0 event
+exists, report it separately. If rounded timestamps leave the order
+ambiguous, leave first scanout unconfirmed.

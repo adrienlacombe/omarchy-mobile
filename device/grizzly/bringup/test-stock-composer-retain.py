@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Replay a rescue, first B, repeated B and damaged consoles without a device."""
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
@@ -18,7 +19,7 @@ def console(lines):
     return "".join(PREFIX + row + "\n" for row in lines).encode()
 
 
-def exercise(binary):
+def exercise(binary, collector):
     def run(data, expected):
         p = subprocess.run([binary], input=data, capture_output=True, timeout=10)
         assert p.returncode == expected, (expected, p.returncode, p.stderr[:100])
@@ -51,6 +52,17 @@ def exercise(binary):
         "frame fence timeline=CRTC:32-Out_ctrl0 context=91 seqno=12 init=51.000006",
         "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011",
         "frame end events=12 calls=1 reads=1 first=51.000009 bits=1 joined=1")]
+    # Exercise the actual frame formatter against the relay allowlist.
+    # Preserve the expected wire format above as an independent check.
+    cases = runpy.run_path(str(Path(__file__).with_name("test-stock-composer-frame.py")))
+    client, mode, done, irq = (cases[k] for k in ("START", "MODE", "RETURN", "IRQ"))
+
+    def collect(events):
+        text = subprocess.check_output([collector], input=cases["trace"](events),
+                                       text=True, timeout=15)
+        return [EXEC + line for line in text.splitlines()]
+
+    assert collect(client + mode + done + irq) == frame
     rows += frame
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
@@ -80,6 +92,19 @@ def exercise(binary):
     assert lines[-1] == f"grizzly-retain: end {len(lines)-2} {crc:08x}"
     repeat = console([BOOT + "c"*32] + lines)
     assert len(repeat) <= 8192 and run(repeat, 2) == result
+    # Preserve an early signal, an earlier unrelated frame-start, and
+    # a mismatched fence as distinct outcomes through two B re-entries.
+    mismatch = [(tid, line.replace("seqno=12", "seqno=13")) for tid, line in irq]
+    for events, expected in (
+            (mode + irq + done, "joined=1"),
+            (irq[:2] + irq[-1:] + mode + done + irq, "joined=1"),
+            (mode + done + mismatch, "joined=0")):
+        summary = collect(client + events)
+        assert len(summary) == 5 and summary[-1].endswith(expected)
+        relayed = run(first.replace(console(frame), console(summary)), 2)
+        assert all(line.encode() in relayed for line in summary)
+        again = [line.removeprefix("<6>") for line in relayed.decode().splitlines()]
+        assert run(console([BOOT + "c"*32] + again), 2) == relayed
     for bad in (first.replace(TAG.encode(), b"d"*32), console(rows[:-1]),
                 console(rows + [rows[-1]]), console(rows + [rows[0]]),
                 first.replace(b"prop_dir ", b"prop_dir bad "),
@@ -99,4 +124,10 @@ if __name__ == "__main__":
             subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-DRETAIN_REPLAY", "-DFRAME_CAPTURE",
                             f'-DRETAIN_TRIAL="{TAG}"', Path(__file__).with_name("stock-composer-retain.c"),
                             "-o", binary], check=True)
-        exercise(binary)
+        collector = os.getenv("FRAME_TEST_BINARY")
+        if not collector:
+            collector = Path(tmp) / "frame"
+            subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-DFRAME_REPLAY",
+                            Path(__file__).with_name("stock-composer-frame.c"),
+                            "-o", collector], check=True)
+        exercise(binary, collector)

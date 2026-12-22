@@ -21,13 +21,12 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Prepare the next Composer image.** The [offline retention recheck](TRIALS-M1.md#offline-composer-retention-recheck-after-v93)
-   found two ordering errors. Repack from the verified v79 Composer
-   base with the corrected collector and a fresh tag. Verify the signed
-   archive and suppression gate before a separately approved run. Then
-   correlate client creation, the existing ISR pending read and the
-   matching CRTC fence for the same scanout. Keep mainline frame-start
-   masked and leave DSI0 host and PHY TX reads disabled.
+1. **Verify first scanout on the phone.** [v94](TRIALS-M1.md#offline-v94-composer-frame-retention)
+   passed offline replay with the [corrected collector](TRIALS-M1.md#offline-composer-retention-recheck-after-v93).
+   On a separately approved attended run, correlate client creation,
+   the existing ISR pending read and the matching CRTC fence. Distinguish
+   an earlier frame-start from the first matched signal. Keep mainline
+   frame-start masked and leave DSI0 host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**
    The return-check and v93 rescues stopped at lane setup and the v82
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
