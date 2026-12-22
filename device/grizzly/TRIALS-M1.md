@@ -10272,3 +10272,40 @@ that no failure opens USB before the guard, and that bounded export
 fits the discovery window. Test retention across a subsequent B boot
 offline. The branch replay did not measure device overhead or prove
 that a traced rescue can complete a backup. No rescue image was changed.
+
+###### Attended v93 rescue stopped at lane setup
+
+On 2026-12-22 the unchanged rescue passed image checks and the full
+64 MiB vendor_boot_b readback. The USB reader never appeared during
+the 100 s discovery window, including after reconnection. There was
+no fresh backup. The host neither staged nor booted the v93 fixture.
+
+Direct ramoops and the single new SYSTEM_LAST_KMSG agree on the UFS
+failure and return request. Times are seconds on the rescue kernel clock.
+
+| Time | Observation |
+| ---: | --- |
+| 2.084751 | UIC command 2 completion timed out |
+| 2.084781 | Setting lane attribute 0x1580 to 2 failed with -110 |
+| 2.085113 | IS/IE 0x400/0x470, followed by command words 2 / 0x15800000 / 0 / 0 |
+| 2.085938 | Asynchronous scan failed with -110 |
+| 2.496526 | CPU 0 logged an unhandled 0x400 interrupt |
+| 2.496628 | IS/IE 0/0x470 |
+| 21.599737 | Inventory incomplete |
+| 180.877614 | No-host timer requested restart |
+
+Like the [return-check rescue](#attended-fastboot-return-check-after-v80),
+completion was pending and enabled in the first dump. The CPU 0 log
+followed the timeout message by 411.775 ms. Neither message dates
+hardware assertion. The rescue lacks the v93 CPU 0 and CPU 6 probes,
+so no first resume or idle exit can be inferred from this interval.
+
+Fastboot reported Volume Down and two B tries remaining from three.
+Stock A was selected and verified before reboot. Android completed
+boot with the preflight D1 fingerprint, vbmeta digest and verified
+boot state, with verity and SELinux enforcing.
+
+This used the last dedicated UFS session. No retry. Across 13 fixture
+boots from v81 through v92 no trace caught a timeout. The v84 shutdown
+error occurred after tracing closed. Resume offline display work with
+the v79 retention checks.

@@ -10,8 +10,10 @@ fixture [published Composer in v78](TRIALS-M1.md#attended-d1-composer-v78-proper
 Client creation, the first frame-start interrupt and its matching CRTC
 fence remain unverified. [v92](TRIALS-M1.md#attended-v92-runtime-pm-result) completed
 both UFS lane writes twice. Later activity displaced the first resume
-events in the trace. [v93](TRIALS-M1.md#offline-v93-first-resume-and-idle-exit) is
-built offline and has not run on the phone.
+events in the trace. The [v93 rescue](TRIALS-M1.md#attended-v93-rescue-stopped-at-lane-setup)
+timed out setting the first lane attribute before backup. Stock A
+recovered. The v93 fixture never booted, so its first resume and idle
+exit measurements remain unavailable. Dedicated UFS sessions are closed.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -19,20 +21,14 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Stop dedicated UFS testing after v93.** Plan at most one
-   separately approved attended session. Even if the rescue fails or
-   the timeout never recurs, move on without a dedicated retry. Check the first resume
-   and idle exit on CPUs 0 and 6. Record the outcome and return to A.
-   Across 13 fixture boots from v81 through v92 no trace caught a
-   timeout. The v84 shutdown error came after tracing stopped.
-2. **Resume display work.** Recheck the [v79 retention path](TRIALS-M1.md#offline-d1-composer-v79-frame-retention)
+1. **Resume display work.** Recheck the [v79 retention path](TRIALS-M1.md#offline-d1-composer-v79-frame-retention)
    offline, including B re-entry. On a separately approved Composer run,
    correlate client creation, the existing ISR pending read and the
    matching CRTC fence for the same scanout. Keep mainline frame-start
    masked and leave DSI0 host and PHY TX reads disabled.
-3. **Observe startup failures during necessary backups if feasible.**
-   The return-check rescue stopped at lane setup and the v82 rescue
-   at NOP OUT. Neither reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
+2. **Observe startup failures during necessary backups if feasible.**
+   The return-check and v93 rescues stopped at lane setup and the v82
+   rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
 
@@ -105,13 +101,14 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Failure counts
 
-- **UFS startup through v92.** Nine lane writes
-  timed out across nine boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
+- **UFS startup through the v93 rescue.** Ten lane writes
+  timed out across ten boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
   was the [v79 retry rescue](TRIALS-M1.md#attended-v79-retry-stopped-in-backup-rescue).
-  The ninth, the [return-check rescue](TRIALS-M1.md#attended-fastboot-return-check-after-v80),
-  failed at the earlier write of `0x1580=2`. See the [two-selector
+  The [return-check rescue](TRIALS-M1.md#attended-fastboot-return-check-after-v80)
+  and [v93 rescue](TRIALS-M1.md#attended-v93-rescue-stopped-at-lane-setup)
+  both failed at the earlier write of `0x1580=2`. See the [two-selector
   comparison](TRIALS-M1.md#offline-comparison-of-both-d1-lane-attributes-after-v80).
   The [first six dumps](TRIALS-M1.md#offline-d1-lane-completion-comparison-after-v62)
   and [both v79 dumps](TRIALS-M1.md#offline-comparison-of-both-v79-ufs-stops) showed
@@ -121,19 +118,19 @@ immediately.** See [return risks](#return-risks) before staging.
   `0x44`. [v80](TRIALS-M1.md#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](TRIALS-M1.md#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v92.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through the v93 rescue.** The 28 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80 and
   [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through v92.** Fifteen rescue attempts
+- **Backup failures through the v93 rescue.** Sixteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
   attempts and v43), v52 rejected the `devinfo` scan order, and two v29
   transfers timed out mid-copy. The [first v62 rescue](TRIALS-M1.md#attended-v62-backup-rescue-stopped-before-the-binder-trial)
-  failed earlier at UFS power mode `0x44`. The v79 retry and return-check
+  failed earlier at UFS power mode `0x44`. The v79 retry, return-check and v93
   rescues stopped at lane setup and count in both lists. The
   [v82 rescue](TRIALS-M1.md#attended-v82-backup-rescue-stopped-at-ufs-nop-out)
   stopped at UFS NOP OUT. [v83](TRIALS-M1.md#attended-v83-d1-nop-out-result)
