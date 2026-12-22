@@ -13,7 +13,7 @@ describes offline checks. Only attended entries report phone results.
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
-- [v95 trigger trace](#offline-v95-trigger-and-shadow-trace) and [attended result](#attended-v95-trigger-and-fence-result)
+- [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10771,3 +10771,67 @@ Both Fastboot returns recorded Volume Down with two B tries left
 before selecting A. No B re-entry was observed. Android completed
 boot on A with matching D1 fingerprint, vbmeta digest, verified boot
 state, enforcing verity and enforcing SELinux.
+
+###### Offline v95 latch evidence
+
+**Which update?** The [v95 observation](#attended-v95-trigger-and-fence-result)
+identifies the software request and the event it completed. It leaves
+the active update at the edge unknown. Both retained copies match
+the [replay](bringup/test-dc9x00-v95.py) on all 16 operation times,
+sites and retained low bits, the full Q word and fence time and sequence.
+The 19 µs from P to T and 4,371 µs from T to Q are probe intervals.
+Neither measures when the clear took effect or when the edge occurred.
+
+**D1 cross-check.** Follow the text offsets and relocations in the
+[same module](#offline-d1-trigger-and-shadow-transfer).
+
+- D and S replace bit 0 of existing values at 0x33930–0x33944 and
+  0x33a34–0x33a60. They carry no observed generation. The normal
+  `dc_write` path at 0x30ddc calls `writel`. At 0x36e54–0x36e74 a
+  store barrier and store precede `log_post_write_mmio`. No transfer
+  acknowledgment comes back there. Logging after that store would
+  narrow CPU timing only.
+- Q at 0x32754 saves the return from `dc_read` in w22. A copies it
+  into w2 at 0x32764 before calling `dc_write` at 0x32768. Thus D1
+  passes the mixed word, including both TE bits. The A token itself
+  retains only bit 0. Never copy this mixed acknowledgment into the
+  mainline single-bit handler. The snapshot gives no TE/edge order.
+- The optional `disp_frame_start` trace at 0x42428–0x42440 passes
+  an output index, a byte and a CRTC pointer. The byte at 0x4231c
+  comes from object +0x27e80 with stride 0x27e40. Enable writes that
+  field at 0x3fcc8 from the paths at 0x3fc98 or 0x3fcb8. It can
+  therefore repeat across commits. The tracing mark field at CRTC
+  +0x1258 also has a software source in atomic flush at 0x4024–0x4034.
+  Neither supplies a per-edge hardware generation. The vblank getter
+  at 0x31bbc loads a count from memory without linking it to a commit.
+  `dc_hw_display_flip_done` at 0x36594 calls secure-bit and histogram
+  helpers. It returns no matched generation to the frame-start handler.
+
+**Counterexample.** Run `python3 device/grizzly/bringup/test-dc9x00-v95.py`.
+Grant an effective clear, one request and an edge 100 µs after T.
+Let all selected state become active either 1 µs before that edge
+or 1 µs after it. Both cases already have the new state by Q, and
+both produce the same pending sample, acknowledgment and fence.
+Even an active-state sample at Q would be too late. The replay also
+allows partial transfers, another edge after P, coalescing and a
+delayed clear erasing the requested edge. An isolated edge cleared
+before Q fails the replay. These are hypothetical orderings, not
+claims that D1 exhibits each one. The two logical groups test the
+assumption of atomic transfer without presuming independent banks.
+
+**Acceptance gate.** Seek an output-0 tag programmed with the update
+and captured at the edge for all participating blocks. Require a
+unique outstanding generation across wrap and reset, and reject
+overflow, ambiguous coalescing and stale snapshots. Alternatively
+require a documented one-shot sequence that drains earlier work,
+proves the clear effective, excludes automatic or TE-driven starts
+and retries, orders all programming before T and guarantees atomic
+transfer by its first edge. The absence of E in this window only
+excludes that observed caller. More copies of the same trace cannot
+supply either guarantee.
+
+Until then keep `latched_id=0`. The offline flip model acknowledges
+only owned status and waits for quiesced timeout recovery on unknown
+identity. The sanitizer flip suite and frame and retention tests passed.
+No device access, new MMIO or IRQ changes. Mainline frame-start stays
+masked and DSI0 host and PHY TX reads stay disabled.

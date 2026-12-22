@@ -20,12 +20,13 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Check the output-0 latch contract offline.** Use the
-   [observed sequence](TRIALS-M1.md#attended-v95-trigger-and-fence-result)
-   to test delayed clears, TE and shadow transfer ordering.
-   The [D1 trigger analysis](TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
-   found no hardware update ID. Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
-   fail-closed until a hardware witness or exclusive latch contract exists.
+1. **Establish the output-0 transfer contract before enabling frame-start.**
+   The [v95 replay](TRIALS-M1.md#offline-v95-latch-evidence) admits
+   both old and new state at the edge even with a sole trigger.
+   Check DC9x00 documentation or matching RTL for an edge-associated
+   update tag or guaranteed atomic transfer with exclusive triggering.
+   Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
+   fail-closed with unknown latch ID zero while that evidence is missing.
    Qualify the BE interrupt bank separately before access.
    Keep mainline frame-start masked and DSI0 host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**
