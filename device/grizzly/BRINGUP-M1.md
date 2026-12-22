@@ -26,8 +26,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Compare both stops with successful Composer boots offline.**
-   Check early boot differences before another [v96 capture](TRIALS-M1.md#offline-v96-vblank-start-and-overflow).
+1. **Keep the [v96 capture](TRIALS-M1.md#offline-v96-vblank-start-and-overflow) unchanged.**
+   The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
+   places both failures before the display probes arm. A missing USB
+   endpoint alone cannot identify the cause. Check inventory first.
    After separate approval and a fresh verified NV backup, compare
    direct and worker vblank START writes with commit and software READY.
    Require a matched overflow sample alongside the output-0 fence.

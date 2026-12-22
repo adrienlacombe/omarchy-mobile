@@ -14,7 +14,7 @@ describes offline checks. Only attended entries report phone results.
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
-- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow) and [v96 build](#offline-v96-vblank-start-and-overflow), [v96 result](#attended-v96-ufs-lane-timeout) and [retry](#attended-v96-retry)
+- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow), [v96 build](#offline-v96-vblank-start-and-overflow), [v96 result](#attended-v96-ufs-lane-timeout), [retry](#attended-v96-retry) and [lane comparison](#offline-v94-through-v96-lane-comparison)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -11064,8 +11064,8 @@ dump showed status `0x400` and enable `0x470`. The IRQ probe saw
 `0x400` at 3.561292 s with no active command. Neither observation
 dates the original assertion. Count this once as a startup failure.
 
-All nine labels were missing at inventory. The NV guard stopped
-progress before verified outer binds. No verified USB endpoint
+All nine labels were missing at inventory. Inventory stopped the fixture
+before it could call the NV guard or verify outer binds. No verified USB endpoint
 appeared in 60 seconds and the host sent no payload. Neither retained
 excerpt contains `init: starting service` or `storageproxyd`. The
 excerpts are incomplete, so absence alone cannot establish service
@@ -11111,3 +11111,66 @@ The warm return request logged at 120.006 s with
 USB observation alone was inconclusive without fixture enumeration.
 Two B tries remained before reselection, consistent with one attempt.
 Stock A was selected and verified. Android postflight matched preflight.
+
+###### Offline v94 through v96 lane comparison
+
+**The first transmit-lane write separates these boots.** Compare
+the first `DME_SET 0x1560=2` at interrupt enable `0x470`. All times
+below are µs relative to the same command's `uic_sent` probe on the
+trace clock. IRQ means the status probe inside `ufshcd_intr`. It
+does not timestamp the hardware signal or handler entry.
+
+| Boot | Dispatch | IRQ | Reply | Wait result | Return |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| v94 | −8 | 16 | 25 | 34 | 0 |
+| v95 | −8 | 11 | 17 | 136 | 0 |
+| v96 | −9 | 782948 | absent | 513680 | −110 |
+| v96 retry | −9 | 780027 | absent | 523863 | −110 |
+
+All four consoles report seven probes, zero misses and no lost,
+malformed or omitted rows. The successes retained 25 rows each.
+Their DropBox tails omit the early rows. Both failed consoles retained
+four rows each, duplicated in their respective DropBox copies.
+The filter excludes `0x1580`, so these captures cannot time that write.
+
+On v95 the waiter took another 119 µs after reply. Neither failure
+reached the reply probe. Keep the second write separate. It used
+enable `0x171ef5` and completed on v94 and v95 in 8340 and 145 µs
+respectively. Even the slower v94 second write reached the IRQ probe
+at 8322 µs and returned success 18 µs later. Neither v96 run got that far.
+
+**Pending after expiry.** On the separate printk clock the first
+register dumps showed IS/IE `0x400/0x470` 359 and 374 µs after the
+timeout message. CPU 0 reported an unhandled completion 268929 and
+255813 µs after those samples. Both later dumps showed IS clear,
+IE unchanged and command words `2 / 0x15600000 / 0 / 0` unchanged.
+The trace showed command fields zero at the late IRQ probe, consistent
+with [D1 waiter cleanup](#offline-d1-lane-completion-comparison-after-v62).
+The long interval after pending was sampled warrants attention to
+interrupt delivery and servicing. No sample establishes completion
+before expiry, continuous assertion, or which component delayed
+service. The [v79 failure](#offline-comparison-of-both-v79-ufs-stops)
+also predates these display probes.
+
+**Image and control flow checks.** All four saved vendor boot readbacks
+match their images. The four images other than init_boot are identical
+across builds. Comparing decompressed inventory members in init_boot
+found only two changed bodies, the Composer trace script and collector.
+The early script load defines functions and, on v95 and v96, assigns
+the probe site list. It does not arm those probes. Boot timing can
+still vary with archive size and layout.
+
+In `stock-inventory-init`, the final inventory scan must succeed before
+the NV guard can run. Both successful boots logged guard completion.
+Both v96 runs lacked all nine labels and stopped at inventory, before
+the guard, USB payload handling or display instrumentation. Each prior
+backup rescue independently verified all nine partitions.
+
+**What to change.** Classify this stop from the saved inventory and
+UIC records. Keep USB discovery failure alone inconclusive. A longer
+host wait cannot reach a skipped USB setup. Do not synthesize success
+from pending status, retry a live command or extend the 500 ms wait.
+A driver fix needs evidence of the active command and interrupt path
+before expiry. If another Composer capture is approved, keep its NV
+gate, return timer, power settings, routing and masked mainline
+frame-start unchanged. Keep dedicated UFS trials closed.
