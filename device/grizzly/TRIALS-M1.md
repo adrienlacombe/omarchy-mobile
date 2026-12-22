@@ -11,7 +11,7 @@ describes offline checks. Only attended entries report phone results.
 - [Both lane writes](#offline-d1-v81-dual-lane-delivery), [NOP OUT](#offline-v83-d1-nop-out-timing) and [shutdown](#attended-v84-cpu-0-idle-and-irq-result)
 - [v92 result](#attended-v92-runtime-pm-result), [v93 build](#offline-v93-first-resume-and-idle-exit) and [rescue tracing](#offline-rescue-tracing-after-v92)
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
-- [v94 first scanout](#attended-v94-composer-first-scanout)
+- [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10440,3 +10440,80 @@ Volume Down and two B tries remaining after one attempt. No B re-entry
 occurred, so relay coverage remains offline. Stock A boot completed
 with matching D1 fingerprint, vbmeta digest, verified boot state,
 enforcing verity and enforcing SELinux.
+
+###### Offline v94 frame-start and mainline scanout
+
+**Panel enable timed out waiting for vblank before the successful flip.**
+Both v94 copies show the submitting thread selecting CGYDA FHD at
+55.672469 s, warning on CRTC 0 at 55.776935 and returning from the
+commit at 55.899200. The matching fence signaled 122.163 ms after
+the warning and 102 µs before return. The warning belongs to
+`pkcgda_enable` → `gs_panel_wait_for_vsync_done` →
+`drm_crtc_wait_one_vblank` during bridge enable. Rechecking the packed
+D1 modules confirms the calls at panel enable +0x10c and panel wait
++0x68. The latter drops the vblank reference without testing the
+wait result. These logs do not establish why the wait expired or
+when either TE edge arrived. Avoid making panel enable depend on
+an IRQ that can only start after enable completes.
+
+**What matched.** The packed 4 KiB module matches the [D1 disassembly](TRIALS-M1-HARDWARE.md#exact-d1-crtc-fence-signal-path).
+The [enable word](TRIALS-M1-HARDWARE.md#offline-stock-d1-frame-start-source-enable-on-modeset)
+at `0x0f680004` is separate from pending at `0x0f680008`.
+The probe at +0x98 captured the result of the read at 0x32750,
+before the conditional snapshot write at 0x32768. The write and
+dispatch order follow from disassembly, not independent timestamps.
+The handler decodes the saved value after clearing status.
+`0x06000001` includes frame-start (0) and both TE bits (25, 26).
+Frame-done (1) is clear. One snapshot cannot order those sources.
+The frame-start call at 0x423c0 leads to `drm_send_event_locked`
+at 0x1ea8. The 66 µs interval measures sample to software signal,
+not hardware interrupt latency. Replay accepts this mixed value
+before commit return and rejects TE alone or TE plus frame-done.
+
+**Implementation order for mainline.** This compares the recorded
+[masked scaffold](TRIALS-M1-HARDWARE.md#offline-dc9x00-frame-start-irq-scaffold)
+and [vote lifetime fix](TRIALS-M1-HARDWARE.md#offline-mainline-be-vote-lifetime-fix)
+with the local Omamobile DRM core at `228a3870510e`.
+
+1. **Qualify the interrupt bank with the leaf masked.** The successful
+   mux read at `0x0f6d4004` leaves [isolation and reset](TRIALS-M1-HARDWARE.md#offline-qualification-of-be-frame-start-pending-status)
+   unresolved. Establish the supplier, clock and power sequence first.
+   Resolve inner SGIA input 4 by name. IRQ 387 was local to v94.
+   Retain `IRQF_NO_AUTOEN` and the disabled default nodes.
+   Once qualified, disable the source, clear and verify owned stale
+   status and separate overflow, then enable with ordered readback.
+   Stock owns sibling sources. Never replay its entire W1C value
+   from a bit-0-only handler. Keep sibling sources masked or provide
+   owners to service them before unmasking a level interrupt.
+2. **Produce one controlled frame.** Implement an atomic primary plane,
+   CRTC and encoder/bridge chain. Pin a known pattern in a supported
+   format and validate stride, FE0 fetch, display SMMU mapping and
+   supplier lifetime. Program BE timing and matching DSC, four-lane
+   DSI0, PHY and panel reset, rails and commands. The v94 mode string
+   is 1080×2410 at 120 Hz with 1390 Mbit/s per lane. The D1 single-scan
+   candidate at panel .rodata+0x768 uses 358680 kHz and totals 1220×2450.
+   Its relocation at +0x7e8 selects .data+0x200, two 540×241 slices
+   at 8 compressed bpp. The doubled-clock vscan=2 row also gives 120 Hz.
+   Verify the selected timing and PPS independently before programming.
+   The [1280×2856 PPS](TRIALS-M1-HARDWARE.md#stock-cgyda-compression-and-mainline-dsi2-reuse)
+   has different slice geometry.
+3. **Own the flip before triggering.** In `drm_atomic_uapi.c`,
+   `prepare_signaling` attaches the requested fence to the event.
+   Atomic helpers also use that event for `flip_done`. Serialize one
+   outstanding flip, move the event out of atomic state before trigger
+   and exclude stale or already running handlers. Require a proven
+   association with the new latch. In the handled frame-start IRQ,
+   acknowledge the owned bit, take and clear the pending event under
+   the DRM event lock and deliver it exactly once. Preserve flip
+   metadata and signal time. TE-based vblank accounting can otherwise
+   supply an older timestamp. Avoid a second fence or fake completion.
+4. **Protect buffer lifetime.** The default helper tail waits for
+   vblanks before plane cleanup. If TE counts as vblank, explicitly
+   wait for the real flip before releasing the old buffer. On failure,
+   quiesce fetch, mask and synchronize the IRQ, clear owned sources,
+   drain outstanding events with an error and release resources last.
+   Test stale, duplicate, overflow-only, timeout and disable races.
+   Require a matched out-fence and a visible known pattern separately.
+
+No mainline MMIO, IRQ unmask, DSI0 host or PHY TX read, device boot
+or flash was performed for this comparison.

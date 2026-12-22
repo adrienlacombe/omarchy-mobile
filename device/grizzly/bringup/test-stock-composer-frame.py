@@ -35,7 +35,13 @@ def exercise(binary):
     result = run(raw)
     assert "path=1" in result and "joined=1" in result and len(result.splitlines()) == 5
     assert "context=91 seqno=12" in result and "0x100" not in result
-    assert "joined=1" in run(trace(START + MODE + IRQ + RETURN))
+    blocking = trace(START + MODE + IRQ + RETURN)
+    assert "joined=1" in run(blocking)
+    # v94 sampled both TE bits alongside frame-start before ioctl return.
+    mixed = run(blocking.replace("value=0x1", "value=0x06000001"))
+    assert "bits=100663297 joined=1" in mixed
+    for status in ("0x06000000", "0x06000002"):
+        assert "joined=0" in run(blocking.replace("value=0x1", "value=" + status))
     for before, after in (("flags=0x400", "flags=0x500"), ("rc=0", "rc=-22"),
                           ("id=75", "id=0"), ("value=0x1", "value=0x2"),
                           ("ret=handled", "ret=unhandled"), ("flags=0x400", "flags=0x0")):

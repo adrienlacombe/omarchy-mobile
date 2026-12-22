@@ -8,7 +8,8 @@
 **Stock D1 reached first scanout in [v94](TRIALS-M1.md#attended-v94-composer-first-scanout).**
 After successful client creation, the first captured frame-start read
 and the matching output-0 CRTC fence signal occurred in the same IRQ.
-This proves the stock driver path only. Panel contents and mainline
+Panel enable also logged a [vblank timeout](TRIALS-M1.md#offline-v94-frame-start-and-mainline-scanout)
+122 ms before the fence. Panel contents and mainline
 scanout remain unverified. Stock A recovered after one B attempt.
 Dedicated UFS sessions remain closed despite another shutdown timeout.
 
@@ -18,10 +19,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Compare the stock frame-start sequence with mainline offline.**
-   Check how the driver handles the other pending bits in `0x06000001`
-   and orders acknowledgement and fence signaling. Keep mainline
-   frame-start masked and leave DSI0 host and PHY TX reads disabled.
+1. **Model one output-0 commit offline.** Use the [v94 comparison](TRIALS-M1.md#offline-v94-frame-start-and-mainline-scanout)
+   to test event ownership, mixed TE and frame-start status, stale IRQs
+   and teardown. Qualify the BE interrupt bank separately before access.
+   Keep mainline frame-start masked and DSI0 host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**
    The return-check and v93 rescues stopped at lane setup and the v82
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
