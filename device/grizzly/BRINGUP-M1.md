@@ -19,10 +19,12 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Identify how DC9x00 proves which update latched.** The
-   [offline flip tests](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
-   use simulated latch evidence. Check the stock trigger and shadow
-   update path for a reliable association before wiring up the IRQ.
+1. **Distinguish enable and commit triggers offline.** The
+   [D1 trigger analysis](TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
+   found no update ID in the frame-start completion path. Design a
+   bounded passive trace of both callers, shadow control and existing
+   pending clears. Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
+   fail-closed until a hardware witness or exclusive latch contract exists.
    Qualify the BE interrupt bank separately before access.
    Keep mainline frame-start masked and DSI0 host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**

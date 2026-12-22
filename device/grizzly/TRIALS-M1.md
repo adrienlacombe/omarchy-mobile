@@ -12,7 +12,7 @@ describes offline checks. Only attended entries report phone results.
 - [v92 result](#attended-v92-runtime-pm-result), [v93 build](#offline-v93-first-resume-and-idle-exit) and [rescue tracing](#offline-rescue-tracing-after-v92)
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
-- [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling)
+- [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10573,3 +10573,77 @@ The latch ID is synthetic. Reading the current software cookie in
 the ISR would falsely accept stale interrupts. Before integration,
 establish a hardware latch witness or prove an equivalent exclusive
 trigger sequence. Until then leave the leaf masked.
+
+###### Offline D1 trigger and shadow transfer
+
+**v94 identifies the software event.** Its [first captured bit 0 and
+matching fence](#attended-v94-composer-first-scanout) establish the stock
+completion path. They cannot distinguish which shadow contents were
+active at that edge. Keep an unknown latch ID at zero.
+
+**Static evidence.** Rechecked the [exact 4 KiB D1 module](TRIALS-M1-HARDWARE.md#exact-d1-crtc-fence-signal-path)
+from the v94 vendor kernel ramdisk against the recorded SHA-256.
+Offsets below are module text offsets unless marked DC-relative.
+Use `llvm-objdump -dr --no-show-raw-insn` with relocations. There are
+two direct calls to `dc_hw_start_trigger` in .text.
+
+| Path | Observed instructions and implications |
+| --- | --- |
+| Enable | `vs_dc_enable` passes 0 to `dc_hw_enable_shadow_register` at 0x3fd10, sets the mode at 0x3fd30, enables frame IRQs at 0x3fd4c and calls display commit at 0x3fdec. If bit 0 of state byte +0x1bc is clear, it passes 1 to shadow control at 0x3fe08, sets CRTC byte +0x12f0 and calls start at 0x3fe20. This site does not perform the event move below. |
+| Commit | `vs_dc_commit` passes 0 at 0x41398. Both paths program planes, display and writeback, call `dc_wait_for_prev_commit_done` (0x41570 or 0x415f8), handle non-shadow plane state and secure bits, then pass 1 at 0x4159c or 0x41624. The helper can skip the wait. Its wait path checks a software count, not a returned update ID. |
+| Event transfer | Under the BE lock (0x41790–0x4188c) the normal event path transfers state +0x138 to CRTC +0x8a8 and clears the state pointer at 0x417b8. It accounts outstanding work at +0x11b8, sets +0x12f0 and calls start at 0x41880. |
+| IRQ | `dc_be_isr` takes the same lock (DC object +0x319cb0) at 0x43480 before the snapshot and releases it at 0x43530 after dispatch. The frame-start handler tests +0x12f0 at 0x42324. Both trigger sites set that flag. Runtime resume clears it. The handler calls `vs_crtc_handle_frm_start` at 0x423c0, which detaches the private event at 0x1e98 and sends it under the DRM event lock at 0x1ea8. Frame-done can decrement +0x11b8 and wake waiters. Neither field identifies a buffer. |
+
+**Register ordering.** The shadow helper updates bit 0 by read-modify-write
+on selected blocks (for example 0x33930–0x33944 and 0x33a34–0x33a60).
+Those reads precede the writes. They supply no post-transfer confirmation.
+On the enabled bank-0, route-0 loop path, 0x34bd8–0x34bf0 selects
+DC-relative `0x80008` and sets bit 0 in the write operand. The write
+at 0x34ab8 clears pending status before the online trigger path.
+That is a different caller from the ISR acknowledgment at 0x32768.
+The loop uses the same bank mask at hardware object +0x319aa4 as
+the ISR. Other capability branches can bypass the loop.
+
+For the single online route with selector zero, `online_trigger` can
+write the output mux at DC-relative `0xd4004` (0x33f94) and a control
+bit at `0xb6000` (0x33fe8). The command software-trigger branch checks
+`is_display_cmd_sw_trigger` at 0x34c34 and can additionally write
+`0xb6004` at 0x34c6c. These are conditional paths. The v94 frame
+ring did not record their execution. A helper entry or return alone
+does not establish which writes happened or when hardware applied them.
+
+**Ordering counterexamples.** Run
+`python3 device/grizzly/bringup/test-dc9x00-latch.py` offline.
+The [model](bringup/test-dc9x00-latch.py) assumes a successful stale
+clear and a serialized trigger before the pending read. It deliberately
+leaves hardware ordering unspecified. These are possible histories
+under those assumptions, not observed D1 failures.
+
+- Clear → delayed prior start → trigger → apply → read. The lock
+  delays ISR execution but cannot stop hardware asserting the level.
+- Clear → trigger → start → apply → read. Even a current active-bank
+  value at ISR time could be newer than the state at start.
+- Clear → trigger → apply → start → read. This desired case has the
+  same visible software order as both counterexamples.
+
+**Acceptance rule.** Prefer an output-specific ID captured by hardware
+at the edge and matched to the programmed update, with wrap, reset and
+coalescing handled. An alternative for one frame requires proving both
+that no prior or automatic source can start after quiescence (including
+enable, TE and retries) and that the sole trigger transfers all selected
+shadow blocks before or atomically with its first frame-start. Require
+ordered programming, a drained IRQ and verified stale clear. Without
+both guarantees, acknowledge only owned status and withhold success.
+Use the existing timeout and quiesced error recovery. A DMA fence
+sequence, current software cookie or later register read cannot
+substitute for the missing association.
+
+**Next passive evidence.** Distinguish the two call sites with separate
+markers, record the shadow helper output selector and enable argument,
+and filter existing `dc_write` calls by offset and caller. Separate
+the pre-trigger clear from the ISR write. Correlate with the retained
+v94 mode, pending and fence events on one monotonic timeline. Reject
+lost events, ambiguous routes and overlapping updates. This can rule
+out a competing software trigger in a capture. It still needs an
+independent transfer guarantee. No probes were armed, MMIO added,
+device booted or flashed. Mainline frame-start remains masked.
