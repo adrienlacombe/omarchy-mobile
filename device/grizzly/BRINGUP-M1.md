@@ -6,7 +6,7 @@
 ## Where it stands
 
 **[v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) reproduced [v94 first scanout](TRIALS-M1.md#attended-v94-composer-first-scanout).**
-Only the commit caller triggered in the captured window. Shadow
+Of the two traced callers, only commit triggered in the window. Shadow
 re-enable, trigger-side clear and software start preceded the first
 bit-0 sample. IRQ 387 acknowledged it and signaled the matching
 output-0 fence. The vblank warning recurred 122 ms before the signal.
@@ -23,7 +23,10 @@ immediately.** See [return risks](#return-risks) before staging.
 1. **Check every output-0 start source before enabling frame-start.**
    The [DC9400 source audit](TRIALS-M1.md#offline-dc9400-transfer-contract)
    found a vblank-enable START outside the two v95 trigger callers.
-   Check its reachability and existing overflow evidence offline.
+   The [D1 callback audit](TRIALS-M1.md#offline-d1-vblank-start-and-overflow)
+   found direct and queued paths. A future passive trace should count
+   vblank START across threads and retain the existing overflow result
+   from the same IRQ. No v95 overflow result survives.
    The per-block switches allow copying at frame start. We still need
    a hardware update ID or an exclusive, atomic transfer guarantee.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)

@@ -14,7 +14,7 @@ describes offline checks. Only attended entries report phone results.
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
-- [DC9400 transfer contract](#offline-dc9400-transfer-contract)
+- [DC9400 transfer contract](#offline-dc9400-transfer-contract) and [vblank START and overflow](#offline-d1-vblank-start-and-overflow)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10912,3 +10912,82 @@ replays and sanitizer flip harness passed offline. No hardware changes.
 [dc95-extra]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4020-L4024
 [dc95-old-extra]: https://github.com/GrapheneOS/kernel_pixel/blob/438693dedf22259dd53ab127fb009b203832115e/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1633-L1664
 [dc95-isr]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2005-L2035
+
+###### Offline D1 vblank START and overflow
+
+**Finding.** Output 0 has a reachable START writer outside E/C. It
+can run on a worker. Neither v95 log establishes whether it ran.
+The [v95 panel warning](#attended-v95-trigger-and-fence-result) at
+55.736823 s is in the panel vsync wait during bridge enable (return
+from 0x70c0 in the commit tail), before C at 55.854413 s. A wait or
+a vblank reference does not prove a new enable callback. The nine
+pending samples include only one in the matched IRQ. No retained
+overflow word means unknown, even when both copies agree.
+
+**Callback chain.** Checked the saved 4 KiB D1 module with
+`llvm-readelf -rW -sW` and `llvm-objdump -dr --no-show-raw-insn`.
+Offsets below are text offsets unless qualified. The public
+[vblank path][dc95-vblank] and [command test][dc95-cmd] agree.
+
+- The relocation at 0xc4e0 in `vs_crtc_funcs` selects 0x3478.
+  Atomic enable calls the display enable slot then vblank-on at
+  0x44e0. Atomic flush can get a vblank reference at 0x401c before
+  calling the commit slot at 0x40c8. These are possible inputs.
+- After the already-enabled check, a positive BE power result at
+  0x34ac leads to the indirect call at 0x34fc. The other branch
+  marks work pending and queues at 0x351c. The worker takes power,
+  checks the flag and calls at 0x1d40 if still pending. Disable can
+  cancel the flag at 0x35e0. Both enable calls pass true using slot
+  +0x38. Bind installs `dc_crtc_funcs` at CRTC +0x11b0 (0x43968).
+  The table at 0x100f0 maps +0x38 to 0x412b8, which forwards at
+  0x412dc. The separate bind/unbind calls 0x28bb8/0x28e60 pass false.
+- The [IRQ helper][dc95-vblank] loops over enabled destinations.
+  For output 0 the TE enable write at 0x31860 precedes the enable
+  and software-command checks at 0x31864/0x31868. The latter uses
+  the saved predicate from 0x31704. On success 0x31880 sets command
+  mode, then 0x31894 writes 1 to 0xb6000. The loop can issue that
+  write per destination. The clock enable and TE rising clear at
+  0x31780/0x31790 are shared with the branch skipping START.
+  None of these implies the software READY write at 0x34c6c.
+
+**Passive capture design.** Use the [existing frame ring](bringup/stock-composer-frame.sh).
+At `dc_hw_enable_vblank_irqs+0x208` (0x31894) check w1=0xb6000,
+w2=1. Record across all threads from arm, including before submission.
+Keep counts before submit and from submit to signal, the last prior
+time and each in-window occurrence in order with P, R and T. Never
+infer absence before arm or across loss. The v95 prior count covers
+only E/C. A site at 0x31860 can distinguish a TE update without
+START. Keep it separate from the trigger count.
+
+For the selected output-0 IRQ resolved by the existing SGIA gate,
+require the following order within one CPU, interrupted TID and
+handler invocation. Use record order for equal timestamps.
+
+1. Entry and `dc_be_isr+0x54` at 0x4349c under the BE lock. Other
+   callers reach the same register helper at 0x32df0. Exclude samples
+   outside the bracket and reject duplicate or incomplete brackets.
+2. Q at 0x32754 with bit 0 set, then A at 0x32768 for 0x80008.
+   Retain the full Q and check the full A operand before compacting.
+3. At `dc_hw_get_be_interrupt+0x150` (0x3280c), take w0 before it
+   moves to w24. This is the return of the stock read at 0x32808.
+   Check w22 equals Q, w25=0x80014 and w26=w28=0. The initial mask
+   is 1 at 0x2e254. Still validate the route because the return PC
+   is shared. Routes 1 and 2 set w26 and w28 respectively, and route
+   3 uses w25=0x83014. None qualifies. The conditional write at
+   0x32830 skips zero, so probing that write alone loses evidence.
+4. Require the exact output fence and handled exit as in v95. Store
+   the complete overflow word and validity separately from the fence
+   join. [Bit 0][dc95-overflow] flags start overflow. Other bits have
+   different meanings. Q and overflow are sequential samples with a
+   pending acknowledgment between them. Zero cannot prove an exclusive
+   start or atomic shadow transfer. Overflow cannot signal another fence.
+
+**Checks.** Four callback relocations, 17 call sites and eight operand
+instructions matched D1. Run `python3 test-dc9x00-overflow.py` from
+bringup. The [synthetic test](bringup/test-dc9x00-overflow.py) assumes
+the existing fence match and tests 120 inner orderings, wrong routes,
+cross-invocation samples, losses, duplicates, zero and mixed words.
+The v95 replay, sanitizer flip harness and frame and retention suites
+passed. Probe acceptance, timing impact and relay size still need
+validation before use. No fixture or hardware changes. Keep mainline
+frame-start masked and DSI0 host and PHY TX reads disabled.
