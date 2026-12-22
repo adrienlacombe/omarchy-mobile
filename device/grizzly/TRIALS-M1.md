@@ -13,6 +13,7 @@ describes offline checks. Only attended entries report phone results.
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
+- [v95 trigger trace](#offline-v95-trigger-and-shadow-trace)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10647,3 +10648,75 @@ lost events, ambiguous routes and overlapping updates. This can rule
 out a competing software trigger in a capture. It still needs an
 independent transfer guarantee. No probes were armed, MMIO added,
 device booted or flashed. Mainline frame-start remains masked.
+
+###### Offline v95 trigger and shadow trace
+
+**Built offline, no device result.** The private v94 archive changed
+only the combined trace setup script and the static arm64 collector
+with a fresh trial tag. The other 44 members and four other images
+matched, including the NV guard, prior-console gate, restricted init
+and independent 120 s warm return. The payload remains 131,027,802
+bytes. No new MMIO reads or writes. Mainline frame-start stays masked
+and DSI0 host and PHY TX reads remain disabled.
+
+**Probe map.** The [frame setup](bringup/stock-composer-frame.sh)
+adds 15 register-only kprobes to the existing non-overwriting monotonic
+ring. The two trigger callers sample the output argument only. H samples
+the selector and enable flag before x1 is reused. Twelve call sites
+sample register offsets and write arguments immediately before the
+call to `dc_write`. These markers establish software intent only.
+They do not measure write acceptance, shadow transfer or visible pixels.
+
+| Code | D1 site or meaning |
+| --- | --- |
+| E, C | Enable and commit calls to `dc_hw_start_trigger` at 0x3fe20 and 0x41880. |
+| H | Shadow helper +0x40 at 0x336ec. |
+| L, D, B, S | Direct shadow writes at 0x3375c, 0x33944, 0x339fc and 0x33a60. |
+| P, A | Trigger-side clear at 0x34ab8 and primary acknowledgment at 0x32768. Check offset 0x80008 and bit 0 for output 0. |
+| M, N | Online mux writes at 0x33ec8 and 0x33f94. |
+| O, R | Online control writes at 0x33f20 and 0x33fe8. |
+| T, X | Conditional software start at 0x34c6c and alternate path at 0x34990. |
+| Q | Existing pending sample in an observed frame IRQ. See the full word in the matched IRQ row. |
+
+**Decode.** Read `frame ops0`, `ops1` and `ops2` in order between the
+v94 fence/IRQ and end rows. Each 16-character token carries the site,
+then `s` for the submitting thread, `i` for the matched IRQ invocation
+or `x` for other activity. The next eight hex digits give monotonic
+microseconds, followed by five hex digits for the DC-relative byte
+offset (selector for E/C/H, zero for Q) and one digit for bit 0
+(zero placeholder for E/C). For example `Ai030a32c9800081` denotes
+an acknowledgment in the matched IRQ at 51.000009 s for offset
+0x80008 with bit 0 set. Higher write bits are discarded.
+
+The window starts at the selected submission and stops before its
+matched fence signal. `prior` counts earlier captured E/C calls.
+Without a match the diagnostic can extend to trace end. The first
+1,024 samples are buffered. For more than 30 selected samples the
+collector emits the first 20 and last 10 available. `cut=1` flags
+clipping, an exhausted buffer before the signal or no matching signal.
+Missing or duplicate probe profiles, missed hits or ring loss invalidate
+the capture. Never infer absence of a caller from a clipped window.
+`joined=1` retains its original fence meaning independently of clipping.
+
+**Checks.** All 14 branch relocations and the shadow argument site
+matched the pinned D1 module and packed BusyBox mock setup. Signed
+init_boot verification, archive round trip, five hashes and saved
+Fastboot layout checks passed. The initrd allowance ends at 0x891b6696
+below 0x8a000000. The gate suppressed startup on recovery and failure.
+From bringup run `python3 test-stock-composer-frame.py` and
+`python3 test-stock-composer-retain.py`. Native and arm64 runs covered
+both callers, IRQ attribution, malformed records, clipping, missed
+probes and repeated B recovery. A saved v94 console with 30 synthetic
+operations used 7,569 of 7,680 budgeted bytes for 45 rows with a
+verified CRC across two relays. Longer evidence can exceed that limit
+and fail recovery. The existing NV transport and return tests passed.
+
+**Attended acceptance requires separate approval.** Follow the
+[backup and return gates](BRINGUP-M1.md#before-every-trial).
+Require one verified payload, intact profiles, `cut=0`, `joined=1`,
+an unambiguous output route and a matching Q → A → fence sequence.
+Compare both trigger paths with shadow changes and P. Report competing
+or prior triggers separately. Do not assign a hardware latch ID from
+software ordering. On a missing probe or ambiguous capture stop at
+the timed return. Never resend on B re-entry. Select and verify stock
+A and compare the console with the new DropBox entry.

@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 
 PROFILE = "overrun: 0\ncommit overrun: 0\ndropped events: 0\ngrc_pending 2 0\ngrc_mode 3 0\n--\n"
+SITES = "ECHLDBSPAMNORTX"
+PROFILE = PROFILE.replace("--", "".join(f"grc_{code} 40 0\n" for code in SITES) + "--")
 FENCE = "driver=vs-drm timeline=CRTC:32-Out_ctrl0 context=91 seqno=12"
 START = [(101, "hal_init: (hal)"), (110, "client_create: (hal)"), (110, "client_ok: (hal)")]
 MODE = [(115, "mode: (hal) id=75"), (115, "submit: (hal) flags=0x400"),
@@ -33,7 +35,7 @@ def exercise(binary):
 
     raw = trace(START + MODE + RETURN + IRQ)
     result = run(raw)
-    assert "path=1" in result and "joined=1" in result and len(result.splitlines()) == 5
+    assert "path=1" in result and "joined=1" in result and len(result.splitlines()) == 8
     assert "context=91 seqno=12" in result and "0x100" not in result
     blocking = trace(START + MODE + IRQ + RETURN)
     assert "joined=1" in run(blocking)
@@ -89,6 +91,43 @@ def exercise(binary):
                 raw.replace("irq=439", "irq=440"), raw.replace("12/12", "12/13"),
                 raw.replace("worker-115 ( 101)", "worker-115 ( 103)", 1),
                 raw.replace("flags=0x400", "flags=(fault)")):
+        run(bad, 1)
+    # Synthesize both D1 callers, shadow, pre-trigger clear and ISR W1C.
+    writes = [(115, f"grc_{code}: (vs_drm) arg=0x{reg:x} val=0x1")
+              for code, reg in zip("HLDBSPMNORTX", (0, 0x58000, 0x8c000, 0x8c004,
+                                                0xb606c, 0x80008, 0xd4004, 0xd4004,
+                                                0xb6000, 0xb6000, 0xb6004, 0xd403c))]
+    enable = [(115, "grc_E: (vs_drm) arg=0x0")]
+    commit = [(115, "grc_C: (vs_drm) arg=0x0")]
+    ack = [(0, "grc_A: (vs_drm) arg=0x80008 val=0x6000001")]
+    def sequence(extra):
+        return trace(START + enable + MODE + extra + IRQ[:2] + ack + IRQ[2:] + RETURN)
+
+    events = enable + writes[:5] + commit + writes[5:]
+    stream = sequence(events)
+    ops = run(stream).splitlines()[4:7]
+    assert "prior=1 cut=0" in ops[0]
+    tokens = [word for line in ops for word in line.split()[2:] if "=" not in word]
+    assert "".join(t[0] for t in tokens) == "EHLDBSCPMNORTXQA"
+    assert all(t[1] == "s" for t in tokens[:-2])
+    assert tokens[-1].startswith("Ai") and tokens[-1].endswith("800081")
+    assert tokens[-2].startswith("Qi")
+    assert [int(t[2:10], 16) for t in tokens] == [51000008+i for i in (*range(14), 15, 16)]
+    clipped = run(sequence(events * 3))
+    assert "cut=1" in clipped and "Ai" in clipped and "Qi" in clipped
+    assert "cut=1" in run(stream.replace("seqno=12", "seqno=13", 1))
+    # Exceed the internal bound before the signal, then after it.
+    flood = writes[:1] * 1025
+    assert "cut=1" in run(sequence(flood).replace("grc_H 40", "grc_H 1025"))
+    late = trace(START + MODE + IRQ + RETURN + flood).replace("grc_H 40", "grc_H 1025")
+    assert "cut=0" in run(late)
+    assert "Cx" in run(stream.replace("worker-115 ( 101) [002] d.... 51.000014", "worker-111 ( 101) [002] d.... 51.000014"))
+    for bad in (stream.replace("grc_E 40 0", "grc_E 40 1"),
+                stream.replace("grc_H 40 0", "grc_H 0 0"),
+                stream.replace("grc_C 40 0", "grc_E 40 0"),
+                stream.replace("grc_A 40 0\n", ""),
+                stream.replace("arg=0x80008", "arg=(fault)"),
+                stream.replace("arg=0x58000", "arg=0x12345678")):
         run(bad, 1)
     return result
 

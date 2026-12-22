@@ -13,8 +13,25 @@
 #define RING FS "/instances/grizzly_frame"
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
+/* Each write probe sits on the caller's BL. Never retain a kernel pointer.
+ * Keep enough history to select by submission order after the commit returns. */
+#define SITES "ECHLDBSPAMNORTX"
+struct sample {
+    int order, tid, irq_order;
+    unsigned us, arg, bit;
+    char code;
+};
+
+static int site(const char *event)
+{
+    if (strncmp(event, "grc_", 4) || !event[4] || event[5])
+        return -1;
+    const char *names = SITES, *p = strchr(names, event[4]);
+    return p ? (int)(p - names) : -1;
+}
+
 struct attempt {
-    int tid, blobs, fences, submit_order, irq_order;
+    int tid, blobs, fences, submit_order, irq_order, signal_order;
     unsigned flags;
     double mode, submit, created, returned, enter, pending, signal, exit;
     struct fence fence;
@@ -23,6 +40,9 @@ struct attempt {
 };
 
 struct window {
+    struct sample samples[1024];
+    unsigned used, hits[sizeof(SITES) - 1];
+    int lost;
     int pid, client, result, irq, events, calls, pending_reads;
     double start, finish, first_pending;
     unsigned first_bits;
@@ -84,6 +104,7 @@ static bool interrupt(struct window *w, struct record *r)
                 a->bits = cpu->bits;
                 a->pending = cpu->pending;
                 a->signal = r->time;
+                a->signal_order = w->events + 1;
             }
         }
     } else {
@@ -111,11 +132,82 @@ static bool candidate(const struct attempt *a)
            (a->flags & ATOMIC_ALLOW_MODESET);
 }
 
+static bool sample(struct window *w, struct record *r, char code)
+{
+    unsigned arg = 0, val = 0;
+    int end = 0;
+    if (code != 'Q') {
+        const char *p = strstr(r->data, " arg=");
+        if (!p)
+            return false;
+        if (code == 'E' || code == 'C') {
+            if (sscanf(p, " arg=%x%n", &arg, &end) != 1)
+                return false;
+        } else if (sscanf(p, " arg=%x val=%x%n", &arg, &val, &end) != 2) {
+            return false;
+        }
+        if (strcmp(p + end, "\n") || arg > 0xfffff ||
+            (strchr("ECH", code) && arg > 5) || (code == 'H' && val > 1))
+            return false;
+    } else {
+        val = w->cpu[r->cpu].bits;
+    }
+    if (w->used == COUNT(w->samples)) {
+        if (!w->lost)
+            w->lost = w->events + 1;
+        return true;
+    }
+    w->samples[w->used++] = (struct sample){
+        w->events + 1, r->tid, w->cpu[r->cpu].order,
+        (unsigned)(r->time * 1000000 + 0.5), arg, val & 1, code
+    };
+    return true;
+}
+
+/* First 20 and last 10 before the matched signal. A clipped window is
+ * diagnostic only. A complete window still cannot prove hardware latch. */
+static void report_ops(const struct window *w, const struct attempt *a, void (*emit)(const char *))
+{
+    unsigned first = 0, prior = 0;
+    int limit = a->signal_order ? a->signal_order : w->events + 1;
+    while (first < w->used && w->samples[first].order < a->submit_order) {
+        if (strchr("EC", w->samples[first].code))
+            prior++;
+        first++;
+    }
+    unsigned stop = first;
+    while (stop < w->used && w->samples[stop].order < limit)
+        stop++;
+    unsigned n = stop - first;
+    bool clipped = !a->signal_order || n > 30 || (w->lost && w->lost < limit);
+    for (unsigned row = 0; row < 3; row++) {
+        char line[208];
+        int len = snprintf(line, sizeof(line), "frame ops%u", row);
+        if (!row)
+            len += snprintf(line + len, sizeof(line) - len, " prior=%u cut=%d", prior, clipped);
+        for (unsigned i = row * 10; i < (row + 1) * 10 && i < n; i++) {
+            const struct sample *s = &w->samples[first + i + (i >= 20 && n > 30 ? n - 30 : 0)];
+            char owner = s->irq_order ? (s->irq_order == a->irq_order ? 'i' : 'x') :
+                         s->tid == a->tid ? 's' : 'x';
+            len += snprintf(line + len, sizeof(line) - len, " %c%c%08x%05x%u",
+                            s->code, owner, s->us, s->arg, s->bit);
+        }
+        emit(line);
+    }
+}
+
 static bool consume(struct window *w, struct record *r)
 {
     const char *e = r->event, *field;
+    int index = site(e);
+    if (index >= 0) {
+        w->hits[index]++;
+        return sample(w, r, e[4]);
+    }
+    if (!strcmp(e, "grc_pending"))
+        return interrupt(w, r) && (!w->cpu[r->cpu].enter || sample(w, r, 'Q'));
     if (!strcmp(e, "irq_handler_entry") || !strcmp(e, "irq_handler_exit") ||
-        !strcmp(e, "grc_pending") || !strcmp(e, "dma_fence_signaled"))
+        !strcmp(e, "dma_fence_signaled"))
         return interrupt(w, r);
     if (!strcmp(e, "hal_init")) {
         if (w->pid || r->tid <= 0 || r->tid != r->tgid)
@@ -220,14 +312,18 @@ static bool intact(FILE *trace, FILE *profile, struct window *w)
         if (!strchr(line, '\n') || sscanf(line, "%79s", name) != 1)
             return false;
         unsigned bit = !strcmp(name, "grc_pending") ? 1 : !strcmp(name, "grc_mode") ? 2 : 0;
+        int index = site(name);
+        if (index >= 0)
+            bit = 4U << index;
         if (bit) {
             if ((seen & bit) || sscanf(line, "%*s %lu %lu", &hits, &missed) != 2 || missed ||
+                (index >= 0 && hits < w->hits[index]) ||
                 (bit == 1 && hits < (unsigned)w->pending_reads))
                 return false;
             seen |= bit;
         }
     }
-    return !ferror(trace) && !ferror(profile) && seen == 3 && headers == 1 &&
+    return !ferror(trace) && !ferror(profile) && seen == (4U << COUNT(w->hits)) - 1 && headers == 1 &&
            have == written && have == (unsigned)w->events && w->pid;
 }
 
@@ -256,6 +352,7 @@ static bool report(FILE *trace, FILE *profile, int irq, void (*emit)(const char 
     snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f",
              irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit);
     emit(line);
+    report_ops(&w, a, emit);
     snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d",
              w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined);
     emit(line);

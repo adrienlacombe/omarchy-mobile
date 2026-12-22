@@ -26,6 +26,7 @@
 #define ID "[0-9a-f]{32}"
 #define NUM "[0-9]{1,20}"
 #define TIME "[0-9]{1,3}[.][0-9]{6}"
+#define OPS "( [ECHLDBSPAMNORTXQ][six][0-9a-f]{13}[01]){0,10}$"
 #define META "dev=" NUM " ino=" NUM " mode=0?[0-7]{4} uid=" NUM " gid=" NUM
 #define NAME "(directory|property_info|properties_serial|servicemanager_prop)"
 #define SERVICE "(pixel[.]graphics[.]allocator-aidl|vendor[.]hwcomposer-3)"
@@ -52,6 +53,9 @@ static const char *const rules[] = {
         " seqno=" NUM " init=" TIME "$",
     "^" EXEC "frame irq number=" NUM " cpu=" NUM " enter=" TIME " pending=" TIME
         " bits=" NUM " signal=" TIME " exit=" TIME "$",
+    "^" EXEC "frame ops0 prior=" NUM " cut=[01]" OPS,
+    "^" EXEC "frame ops1" OPS,
+    "^" EXEC "frame ops2" OPS,
     "^" EXEC "frame end events=" NUM " calls=" NUM " reads=" NUM " first=" TIME " bits=" NUM " joined=[01]$",
     "^" EXEC "frame unavailable$",
 };
@@ -111,9 +115,9 @@ static void record(char *line, bool relay)
               strstr(line, " properties_serial") ? 4 : 8;
     } else if (i >= FRAME_ROW) {
         /* One complete ordered summary, or an explicit capture failure. */
-        if (i - FRAME_ROW == 5 && !saved.frame) {
-            saved.frame = 6;
-        } else if (i - FRAME_ROW != saved.frame || saved.frame >= 5 ||
+        if (i - FRAME_ROW == 8 && !saved.frame) {
+            saved.frame = 9;
+        } else if (i - FRAME_ROW != saved.frame || saved.frame >= 8 ||
                    (!saved.frame && (!saved.pid[1] ||
                     strtoul(strstr(line, "pid=") + 4, NULL, 10) != saved.pid[1]))) {
             saved.invalid = true;
@@ -224,7 +228,7 @@ static int recover(char *data, const char *current)
     if (!previous)
         return step == COUNT(rescue) && !evidence ? 0 : 1;
 #ifdef FRAME_CAPTURE
-    if (saved.frame != 5 && saved.frame != 6)
+    if (saved.frame != 8 && saved.frame != 9)
         return 1;
 #endif
     if (step > 2 || saved.invalid || framed != ended || !saved.profile ||

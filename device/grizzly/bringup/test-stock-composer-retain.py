@@ -51,6 +51,8 @@ def exercise(binary, collector):
         "frame mode tid=115 mode=51.000003 submit=51.000004 flags=1024 returned=51.000007 blobs=1 fences=1",
         "frame fence timeline=CRTC:32-Out_ctrl0 context=91 seqno=12 init=51.000006",
         "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011",
+        "frame ops0 prior=0 cut=0 Qi%08x000001" % 51000009,
+        "frame ops1", "frame ops2",
         "frame end events=12 calls=1 reads=1 first=51.000009 bits=1 joined=1")]
     # Exercise the actual frame formatter against the relay allowlist.
     # Preserve the expected wire format above as an independent check.
@@ -63,6 +65,10 @@ def exercise(binary, collector):
         return [EXEC + line for line in text.splitlines()]
 
     assert collect(client + mode + done + irq) == frame
+    # Fill all operation slots and verify their order and CRC across re-entry.
+    writes = [(115, "grc_L: (vs_drm) arg=0x58000 val=0x1")] * 29
+    full = collect(client + mode + writes + irq + done)
+    assert "cut=0" in full[4] and full[6].count(" Ls") == 9
     rows += frame
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
@@ -100,11 +106,18 @@ def exercise(binary, collector):
             (irq[:2] + irq[-1:] + mode + done + irq, "joined=1"),
             (mode + done + mismatch, "joined=0")):
         summary = collect(client + events)
-        assert len(summary) == 5 and summary[-1].endswith(expected)
+        assert len(summary) == 8 and summary[-1].endswith(expected)
         relayed = run(first.replace(console(frame), console(summary)), 2)
         assert all(line.encode() in relayed for line in summary)
         again = [line.removeprefix("<6>") for line in relayed.decode().splitlines()]
         assert run(console([BOOT + "c"*32] + again), 2) == relayed
+    packed = first.replace(console(frame), console(full))
+    relay = run(packed, 2)
+    assert all(row.encode() in relay for row in full)
+    copied = [line.removeprefix("<6>") for line in relay.decode().splitlines()]
+    assert run(console([BOOT + "c"*32] + copied), 2) == relay
+    run(packed.replace(b" Ls", b" Zs", 1), 1)
+    run(packed.replace(b"frame ops1", b"frame ops0", 1), 1)
     for bad in (first.replace(TAG.encode(), b"d"*32), console(rows[:-1]),
                 console(rows + [rows[-1]]), console(rows + [rows[0]]),
                 first.replace(b"prop_dir ", b"prop_dir bad "),

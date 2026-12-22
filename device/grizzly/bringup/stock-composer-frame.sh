@@ -1,7 +1,38 @@
 # SPDX-License-Identifier: MIT
 # shellcheck shell=sh
 # shellcheck disable=SC2016,SC2154
-# Prepend to stock-composer-exec-trace.sh only for the v79 collector.
+# D1 4 KiB vs_drm only. Label writes by the calling instruction.
+# E/C have a CRTC pointer in x2. Never fetch it. H saves the enable flag.
+stock_frame_sites='
+        E:vs_dc_enable+0x21c
+        C:vs_dc_commit+0x560
+        H:dc_hw_enable_shadow_register+0x40
+        L:dc_hw_enable_shadow_register+0xb0
+        D:dc_hw_enable_shadow_register+0x298
+        B:dc_hw_enable_shadow_register+0x350
+        S:dc_hw_enable_shadow_register+0x3b4
+        P:dc_hw_start_trigger+0x1d4
+        A:dc_hw_get_be_interrupt+0xac
+        M:online_trigger+0x148
+        N:online_trigger+0x214
+        O:online_trigger+0x1a0
+        R:online_trigger+0x268
+        T:dc_hw_start_trigger+0x388
+        X:dc_hw_start_trigger+0xac
+'
+
+stock_frame_probes() {
+    for spec in $stock_frame_sites; do
+        code=${spec%%:*}
+        case $code in
+            E|C) args='arg=%x1:x8' ;;
+            H) args='arg=%x1:x8 val=%x2:x8' ;;
+            *) args='arg=%x1:x32 val=%x2:x32' ;;
+        esac
+        printf 'p:grizzly_frame/grc_%s vs_drm:%s %s\n' "$code" "${spec#*:}" "$args" >> "$composer_tracefs/kprobe_events" || return 1
+    done
+}
+
 stock_frame_cleanup() (
     ring=$composer_tracefs/instances/grizzly_frame
     [ "${frame_owned:-}" = yes ] || return 0
@@ -10,6 +41,9 @@ stock_frame_cleanup() (
     "$bb" rmdir "$ring" || :
     for site in mode submit returned; do
         printf '%s\n' "-:grizzly_frame/$site" >> "$composer_tracefs/uprobe_events" || :
+    done
+    for spec in $stock_frame_sites; do
+        printf '%s\n' "-:grizzly_frame/grc_${spec%%:*}" >> "$composer_tracefs/kprobe_events" || :
     done
     for site in grc_pending grc_mode; do
         printf '%s\n' "-:grizzly_frame/$site" >> "$composer_tracefs/kprobe_events" || :
@@ -53,6 +87,7 @@ stock_frame_enable() (
         printf '1\n' > "$ring/options/record-tgid" &&
         printf '0\n' > "$ring/options/overwrite" &&
         printf '4096\n' > "$ring/buffer_size_kb" || return 1
+    stock_frame_probes || return 1
     # Copy the existing ISR result and only the presence of a kernel mode blob.
     printf '%s\n' 'p:grizzly_frame/grc_pending vs_drm:dc_hw_get_be_interrupt+0x98 value=%x0:x32' >> "$composer_tracefs/kprobe_events" &&
         printf '%s\n' 'p:grizzly_frame/grc_mode drm_atomic_set_mode_prop_for_crtc blob=%x1:x64' >> "$composer_tracefs/kprobe_events" &&

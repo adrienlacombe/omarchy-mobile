@@ -19,11 +19,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Distinguish enable and commit triggers offline.** The
-   [D1 trigger analysis](TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
-   found no update ID in the frame-start completion path. Design a
-   bounded passive trace of both callers, shadow control and existing
-   pending clears. Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
+1. **Check the [v95 trigger trace](TRIALS-M1.md#offline-v95-trigger-and-shadow-trace) on an attended boot
+   only after separate approval and a fresh verified NV backup.** Compare
+   the enable and commit callers with the first output-0 pending sample,
+   ISR clear and fence. The [D1 trigger analysis](TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
+   found no hardware update ID. Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed until a hardware witness or exclusive latch contract exists.
    Qualify the BE interrupt bank separately before access.
    Keep mainline frame-start masked and DSI0 host and PHY TX reads disabled.
