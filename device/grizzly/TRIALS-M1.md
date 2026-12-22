@@ -14,7 +14,7 @@ describes offline checks. Only attended entries report phone results.
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
-- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow) and [v96 build](#offline-v96-vblank-start-and-overflow) and [v96 result](#attended-v96-ufs-lane-timeout)
+- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow) and [v96 build](#offline-v96-vblank-start-and-overflow), [v96 result](#attended-v96-ufs-lane-timeout) and [retry](#attended-v96-retry)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -11079,3 +11079,35 @@ consistent with one attempt. USB monitoring alone was inconclusive
 because the fixture never enumerated on the monitored endpoint.
 Stock D1 A passed the same checks as before the rescue. Retry the
 unchanged fixture only after separate approval and a fresh backup.
+
+###### Attended v96 retry
+
+The fresh rescue verified all nine read-only, unmounted NV partitions
+on the phone and independently on the host. Fastboot returned with two
+B tries left. Stock A was selected and verified without booting Android.
+The same v96 images passed staging and the full vendor boot readback
+matched the first attempt.
+
+The console and fresh SYSTEM_LAST_KMSG agree on one new lane failure.
+The trace recorded `0x1560=2` sent at 2.832162 s, result `-110` at
+3.356025 s and IRQ status `0x400` with no active command at 3.612189 s.
+The post-timeout dump again showed status `0x400` and enable `0x470`.
+
+| v96 boot | Send to timeout | Timeout to IRQ probe |
+| --- | ---: | ---: |
+| First | 513.680 ms | 269.268 ms |
+| Retry | 523.863 ms | 256.164 ms |
+
+Neither trace establishes when the controller asserted completion.
+All nine labels were missing and inventory stopped before verified
+outer binds. Neither retained excerpt shows `init: starting service`
+or `storageproxyd`. These incomplete logs cannot prove service absence.
+The 60-second USB search found no verified endpoint. No payload was
+sent. Neither vblank START path, overflow nor a matching fence was
+measured.
+
+The warm return request logged at 120.006 s with
+`outer_binds_verified=0`. The host saw Fastboot at about 163 s.
+USB observation alone was inconclusive without fixture enumeration.
+Two B tries remained before reselection, consistent with one attempt.
+Stock A was selected and verified. Android postflight matched preflight.

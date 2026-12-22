@@ -5,8 +5,9 @@
 
 ## Where it stands
 
-**[v96 stopped at UFS lane setup](TRIALS-M1.md#attended-v96-ufs-lane-timeout).**
-The backup verified, but the fixture timed out setting `0x1560=2`
+**[v96](TRIALS-M1.md#attended-v96-ufs-lane-timeout) and its
+[unchanged retry](TRIALS-M1.md#attended-v96-retry) stopped at UFS lane setup.**
+Both backups verified. Both fixtures timed out setting `0x1560=2`
 before payload transfer. Both vblank START paths, overflow and the
 matching fence remain unmeasured on v96. Stock A recovered.
 
@@ -25,7 +26,8 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **[Retry v96 unchanged](TRIALS-M1.md#offline-v96-vblank-start-and-overflow).**
+1. **Compare both stops with successful Composer boots offline.**
+   Check early boot differences before another [v96 capture](TRIALS-M1.md#offline-v96-vblank-start-and-overflow).
    After separate approval and a fresh verified NV backup, compare
    direct and worker vblank START writes with commit and software READY.
    Require a matched overflow sample alongside the output-0 fence.
@@ -111,11 +113,12 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Failure counts
 
-- **UFS startup through v96.** Eleven lane writes
-  timed out across eleven boots. Nine failed setting `0x1560=2`. Eight were diagnostic fixtures (frame-start
+- **UFS startup through the v96 retry.** Twelve lane writes
+  timed out across twelve boots. Ten failed setting `0x1560=2`. Nine were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry,
-  [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup) and
-  [v96](TRIALS-M1.md#attended-v96-ufs-lane-timeout)). The ninth
+  [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup),
+  [v96](TRIALS-M1.md#attended-v96-ufs-lane-timeout) and its
+  [retry](TRIALS-M1.md#attended-v96-retry)). The tenth
   was the [v79 retry rescue](TRIALS-M1.md#attended-v79-retry-stopped-in-backup-rescue).
   The [return-check rescue](TRIALS-M1.md#attended-fastboot-return-check-after-v80)
   and [v93 rescue](TRIALS-M1.md#attended-v93-rescue-stopped-at-lane-setup)
@@ -129,7 +132,7 @@ immediately.** See [return risks](#return-risks) before staging.
   `0x44`. [v80](TRIALS-M1.md#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](TRIALS-M1.md#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through v96.** The 29 distinct retained `0xd085=1`
+- **UFS shutdown through the v96 retry.** The 29 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80,
   [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result) and
@@ -138,7 +141,7 @@ immediately.** See [return risks](#return-risks) before staging.
   [v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) timed out
   on `0x8118=0` during shutdown. Exclude it from both the `0xd085`
   and startup counts.
-- **Backup failures through v96.** Sixteen rescue attempts
+- **Backup failures through the v96 retry.** Sixteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
