@@ -14,6 +14,7 @@ describes offline checks. Only attended entries report phone results.
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
+- [DC9400 transfer contract](#offline-dc9400-transfer-contract)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10756,7 +10757,7 @@ values below refer only to bit 0. Times are seconds since boot.
 | 55.858798–55.858843 | CPU 0 IRQ 387 sampled 0x06000001 at 55.858807 (Q), acknowledged bit 0 at 0x80008 at 55.858810 (A) and signaled that fence at 55.858841. |
 | 55.858893 | Blocking commit returned after IRQ exit. |
 
-Only C fired in the submission-to-signal window. No enable trigger E
+Of E and C, only C fired in the submission-to-signal window. No enable trigger E
 or alternate X appeared. The first captured bit 0 came 4,371 µs after
 T and 34 µs before signal (55 events, one call, nine reads). This
 narrows the stock path. Pre-call operands cannot prove write acceptance,
@@ -10835,3 +10836,79 @@ only owned status and waits for quiesced timeout recovery on unknown
 identity. The sanitizer flip suite and frame and retention tests passed.
 No device access, new MMIO or IRQ changes. Mainline frame-start stays
 masked and DSI0 host and PHY TX reads stay disabled.
+
+###### Offline DC9400 transfer contract
+
+**Result.** The public [DC9x00 overview][dc95-family] lists shadow
+registers. The matching driver documents permission to copy at frame
+start per block. I found no update ID captured with the interrupt or
+guarantee that all participating blocks transfer together before bit 0.
+The [v95 replay](#offline-v95-latch-evidence) therefore still applies.
+This is a limit of the evidence, not proof the silicon lacks a tag.
+
+**Match.** The [stock sample](TRIALS-M1-HARDWARE.md#attended-stock-d1-dc-customer-id-result)
+matches the [DC9400 entry][dc95-id] on chip 0x9400, revision 0x7002,
+product 0x02094000 and CID 0x20000005. Compared the GrapheneOS Pixel
+tree at cbc6305f with [17-muzel-base at 438693de][dc95-older].
+The BE, FE0 and FE1 register headers matched byte for byte. Both
+drivers clear pending before online start and conditional software SOF.
+These related revisions corroborate the D1 path, not two independent
+hardware specifications. Checked eight offsets and eight call
+relocations against the register map and saved D1 disassembly.
+
+| v95 evidence | What the source establishes |
+| --- | --- |
+| H/D/S | The [helper][dc95-shadow] gates configured blocks separately. D is [panel 0][dc95-panel] at 0x8c000 and S is [output 0][dc95-out] at 0xb606c. Bit 0 allows or inhibits copying at frame start. Bit 2 is a separate force operation, discarded by the compact trace. [FE0][dc95-fe0] and [FE1][dc95-fe1] also have layer switches. D/S alone cannot certify layer state. |
+| C without E | [Enable][dc95-enable] starts video directly. [Commit][dc95-commit] re-enables shadow, moves the event under the IRQ lock, counts pending work and triggers. The [software predicate][dc95-cmd] selects command mode without auto, consistent with D1 at 0x274a0 and the observed T. This establishes software selection only. |
+| P/N/R/T | [P][dc95-clear] targets output-0 start status. The [online path][dc95-online] programs the mux and R. [R and T][dc95-start] are distinct START (0xb6000) and software READY (0xb6004) writes 6 µs apart. The [caller][dc95-trigger] intends the next start to reflect the update. It does not specify when each block samples its switch relative to R, T, TE and IRQ assertion. |
+| Q/A/fence | [Status][dc95-status] gives event bits. [Overflow][dc95-overflow] is separate. The [handler][dc95-handler] checks a software flag, then hands off the event. [Combined IRQ handling][dc95-gap] infers ordering. Neither the [timing generator counter][dc95-count] nor the [active/shadow dump selector][dc95-dump] identifies a programmed generation at that edge. |
+
+**An uncovered START writer.** [Vblank enable][dc95-vblank] can set
+command mode and [start output][dc95-extra] independently of E/C.
+D1 calls the helper at 0x412dc. Under the enable and command checks
+at 0x31864 and 0x31868, 0x31880 writes 2 to 0xb6008 and 0x31894
+writes 1 to 0xb6000. Neither call site is in the
+[v95 profile](bringup/stock-composer-frame.sh). This branch does
+not issue T there. Its existence proves neither execution on v95
+nor that START alone can generate an edge. A zero prior E/C count
+cannot establish quiescence. The [older path][dc95-old-extra] also
+contains this writer.
+
+**Next discriminator.** Check vblank work and clock/TE enable ordering
+against the first commit. A future passive collector could retain
+0x31894 before submission as well as during the window, alongside R/T
+and the existing [overflow return][dc95-isr] at 0x3280c (w0 after
+0x32808, matched route 0 only). A set overflow bit disqualifies a
+single-edge inference. A clear one still cannot certify transfer.
+Do not add a read, switch banks, force a flip or infer a latch from
+a later CRC or counter. Request the integration timing contract for
+which edge samples eligible FE, panel and output state, how late
+writes are handled and whether bit 0 is downstream of all transfers.
+Keep unknown identity zero and mainline frame-start masked. The latch
+replays and sanitizer flip harness passed offline. No hardware changes.
+
+[dc95-family]: https://www.verisilicon.com/en/IPPortfolio/VivanteDC9x00
+[dc95-id]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/vs_dc_info_9400_0x20000005.c#L1040-L1048
+[dc95-older]: https://github.com/GrapheneOS/kernel_pixel/blob/438693dedf22259dd53ab127fb009b203832115e/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2908-L2949
+[dc95-shadow]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2428-L2487
+[dc95-panel]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L17682-L17704
+[dc95-out]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L38514-L38536
+[dc95-fe0]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h#L5015-L5030
+[dc95-fe1]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe1.h#L4988-L5003
+[dc95-enable]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L791-L800
+[dc95-commit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L1800-L1830
+[dc95-cmd]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L77-L81
+[dc95-clear]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1835-L1852
+[dc95-online]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2612-L2627
+[dc95-start]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L38111-L38134
+[dc95-trigger]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2984-L2998
+[dc95-status]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L145-L226
+[dc95-overflow]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L440-L450
+[dc95-handler]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2301-L2323
+[dc95-gap]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2440-L2487
+[dc95-count]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L42582-L42593
+[dc95-dump]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L5678-L5699
+[dc95-vblank]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1636-L1685
+[dc95-extra]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4020-L4024
+[dc95-old-extra]: https://github.com/GrapheneOS/kernel_pixel/blob/438693dedf22259dd53ab127fb009b203832115e/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1633-L1664
+[dc95-isr]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2005-L2035

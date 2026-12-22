@@ -20,11 +20,12 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Establish the output-0 transfer contract before enabling frame-start.**
-   The [v95 replay](TRIALS-M1.md#offline-v95-latch-evidence) admits
-   both old and new state at the edge even with a sole trigger.
-   Check DC9x00 documentation or matching RTL for an edge-associated
-   update tag or guaranteed atomic transfer with exclusive triggering.
+1. **Check every output-0 start source before enabling frame-start.**
+   The [DC9400 source audit](TRIALS-M1.md#offline-dc9400-transfer-contract)
+   found a vblank-enable START outside the two v95 trigger callers.
+   Check its reachability and existing overflow evidence offline.
+   The per-block switches allow copying at frame start. We still need
+   a hardware update ID or an exclusive, atomic transfer guarantee.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed with unknown latch ID zero while that evidence is missing.
    Qualify the BE interrupt bank separately before access.
