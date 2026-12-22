@@ -47,6 +47,36 @@ def exercise(binary):
     assert "joined=0" in run(trace(START + MODE + RETURN + IRQ[:1] + IRQ[2:]))
     assert "joined=0" in run(trace(START + MODE + RETURN + IRQ[:-1]))
     assert "joined=0" in run(trace(START + MODE + RETURN + MODE + RETURN + IRQ).replace("seqno=12", "seqno=2", 1))
+    # Two distinct IRQs can share the same printed microsecond. The
+    # handled exit from the second must never close the first signal.
+    tied = trace(START + MODE + RETURN + IRQ + IRQ[:1] + IRQ[-1:])
+    for i in range(9, 14):
+        tied = tied.replace(f"51.{i:06d}", "51.000008")
+    assert "joined=0" in run(tied.replace("ret=handled", "ret=unhandled", 1))
+    assert "joined=1" in run(tied)
+
+    # Select by submission order even when two workers return out of
+    # order. A successful earlier call wins even if its fence is absent.
+    earlier = [(121, data.replace("seqno=12", "seqno=11")) for _, data in MODE]
+    overlap = trace(START + earlier + MODE + RETURN + [(121, RETURN[0][1])] + IRQ)
+    for i in range(5, 9):
+        overlap = overlap.replace(f"51.{i:06d}", "51.000004")
+    prior = run(overlap)
+    assert "mode tid=121" in prior and "seqno=11" in prior and "joined=0" in prior
+    earlier_signal = "signaled: " + FENCE.replace("seqno=12", "seqno=11")
+    assert "joined=1" in run(overlap.replace("signaled: " + FENCE, earlier_signal))
+    failed = trace(START + earlier + MODE + RETURN + [(121, "returned: (hal) rc=-22")] + IRQ)
+    assert "joined=1" in run(failed)
+    assert "joined=0" in run(trace(START + earlier + MODE + RETURN + IRQ))
+
+    # A fence match alone cannot establish client success or the
+    # earliest observed frame-start. Preserve those distinctions.
+    prior_irq = run(trace(START + IRQ[:2] + IRQ[-1:] + MODE + RETURN + IRQ))
+    assert "first=51.000004" in prior_irq and "pending=51.000012" in prior_irq and "joined=1" in prior_irq
+    failed_client = run(raw.replace("client_ok", "client_error_b"))
+    assert "path=3" in failed_client and "joined=1" in failed_client
+    before_client = run(trace(START[:1] + MODE + RETURN + IRQ + START[1:]))
+    assert "start=51.000010" in before_client and "pending=51.000007" in before_client
     assert "path=0" in run(raw.replace("worker-110", "worker-111", 1))
     assert "path=2" in run(raw.replace("client_ok", "client_error_a"))
     for bad in (raw[:-1], raw.replace("dropped events: 0", "dropped events: 1"), raw + "LOST EVENTS\n", raw.replace("2 0\n", "2 1\n"),

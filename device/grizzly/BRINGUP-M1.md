@@ -21,8 +21,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Resume display work.** Recheck the [v79 retention path](TRIALS-M1.md#offline-d1-composer-v79-frame-retention)
-   offline, including B re-entry. On a separately approved Composer run,
+1. **Prepare the next Composer image.** The [offline retention recheck](TRIALS-M1.md#offline-composer-retention-recheck-after-v93)
+   found two ordering errors. Repack from the verified v79 Composer
+   base with the corrected collector and a fresh tag. Verify the signed
+   archive and suppression gate before a separately approved run. Then
    correlate client creation, the existing ISR pending read and the
    matching CRTC fence for the same scanout. Keep mainline frame-start
    masked and leave DSI0 host and PHY TX reads disabled.

@@ -14,7 +14,7 @@
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
 struct attempt {
-    int tid, blobs, fences;
+    int tid, blobs, fences, submit_order, irq_order;
     unsigned flags;
     double mode, submit, created, returned, enter, pending, signal, exit;
     struct fence fence;
@@ -28,7 +28,7 @@ struct window {
     unsigned first_bits;
     struct attempt threads[MAX_THREADS], first;
     struct {
-        int tid;
+        int tid, order;
         unsigned bits;
         double enter, pending;
     } cpu[MAX_CPUS];
@@ -51,7 +51,7 @@ static bool interrupt(struct window *w, struct record *r)
             return false;
         cpu->enter = r->time;
         cpu->tid = r->tid;
-        w->calls++;
+        cpu->order = ++w->calls;
     } else if (!strcmp(r->event, "grc_pending")) {
         const char *value = strstr(r->data, " value=");
         w->pending_reads++;
@@ -78,6 +78,7 @@ static bool interrupt(struct window *w, struct record *r)
                 return false;
             if (cpu->tid == r->tid && cpu->pending && (cpu->bits & FRAME_START) &&
                 a->created <= cpu->enter) {
+                a->irq_order = cpu->order;
                 a->enter = cpu->enter;
                 a->cpu = r->cpu;
                 a->bits = cpu->bits;
@@ -94,13 +95,20 @@ static bool interrupt(struct window *w, struct record *r)
             return false;
         for (size_t i = 0; i <= COUNT(w->threads); i++) {
             struct attempt *a = i ? &w->threads[i-1] : &w->first;
-            if (a->signal && !a->exit && a->cpu == r->cpu && a->enter == cpu->enter &&
+            if (a->signal && !a->exit && a->cpu == r->cpu && a->irq_order == cpu->order &&
                 !strcmp(field, "handled"))
                 a->exit = r->time;
         }
         memset(cpu, 0, sizeof(*cpu));
     }
     return true;
+}
+
+/* Trace order separates events printed in the same microsecond. */
+static bool candidate(const struct attempt *a)
+{
+    return a->mode && a->submit && !(a->flags & ATOMIC_TEST_ONLY) &&
+           (a->flags & ATOMIC_ALLOW_MODESET);
 }
 
 static bool consume(struct window *w, struct record *r)
@@ -156,6 +164,7 @@ static bool consume(struct window *w, struct record *r)
         field = strstr(r->data, " flags=");
         if (a->submit || !field || sscanf(field, " flags=%x", &a->flags) != 1)
             return false;
+        a->submit_order = w->events + 1;
         a->submit = r->time;
     } else if (!strcmp(e, "grc_mode")) {
         if (a->submit)
@@ -172,8 +181,8 @@ static bool consume(struct window *w, struct record *r)
         field = strstr(r->data, " rc=");
         if (!a->submit || !field || sscanf(field, " rc=%d", &rc) != 1)
             return false;
-        if (!rc && a->mode && !(a->flags & ATOMIC_TEST_ONLY) &&
-            (a->flags & ATOMIC_ALLOW_MODESET) && !w->first.submit) {
+        if (!rc && candidate(a) &&
+            (!w->first.submit || a->submit_order < w->first.submit_order)) {
             a->returned = r->time;
             w->first = *a; /* Never substitute a later matching fence. */
         }
@@ -230,6 +239,11 @@ static bool report(FILE *trace, FILE *profile, int irq, void (*emit)(const char 
         return false;
     struct attempt *a = &w.first;
     bool joined = a->blobs == 1 && a->fences == 1 && a->exit;
+    /* An earlier in-flight modeset could still succeed. Keep the
+     * diagnostic rows but withhold the first-mode match in that case. */
+    for (size_t i = 0; i < COUNT(w.threads); i++)
+        if (candidate(&w.threads[i]) && w.threads[i].submit_order < a->submit_order)
+            joined = false;
     snprintf(line, sizeof(line), "frame client pid=%d tid=%d start=%.6f end=%.6f path=%d",
              w.pid, w.client, w.start, w.finish, w.result);
     emit(line);

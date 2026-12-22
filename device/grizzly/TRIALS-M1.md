@@ -10309,3 +10309,45 @@ This used the last dedicated UFS session. No retry. Across 13 fixture
 boots from v81 through v92 no trace caught a timeout. The v84 shutdown
 error occurred after tracing closed. Resume offline display work with
 the v79 retention checks.
+
+###### Offline Composer retention recheck after v93
+
+The [v79 fixture](#offline-d1-composer-v79-frame-retention) stopped
+before Composer. Its signed image is a baseline only. The original
+collector rebuilt byte for byte. All five image hashes, init_boot AVB,
+the 46 archive entries against v78, the timer, NV guard and the
+packed probe definitions on mock tracefs checked out.
+
+**Two counterexamples.** Two output-0 interrupts on one CPU can have
+the same printed entry time. In replay, a handled second exit completed
+a signal from an unhandled first interrupt. Pair by IRQ occurrence.
+With overlapping HAL workers, the later submission could return first
+and displace the earlier successful submission. Rank qualifying calls
+by submission order in the trace, including timestamp ties. Withhold
+the match if an earlier qualifying call still lacks a result. The
+corrections are in source only. No probe, policy or service changes.
+
+**Re-entry.** Inserted five synthetic frame rows after the service
+identities in 37 recovered v78 rows. The 42 rows used 6,687 of 7,680
+budgeted bytes. The recovered source, row order and independently
+calculated CRC survived a second relay. Packed BusyBox gate replay
+allowed the verified rescue case only. Status 2 relayed earlier
+evidence and suppressed startup. Missing, damaged or oversized
+evidence also suppressed startup. This does not prevent B re-entry
+or restore a console already lost before recovery.
+
+**Read the five rows separately.** Verify the trial and source boot
+identities, CRC, Composer PID, Binder profile, both complete Binder
+counts and successful publication. Require a paired client path 1.
+Compare its finish with mode submission on the mono clock. A commit
+before the client cannot demonstrate a client-driven frame. Require
+one mode blob and one output-0 fence matched by timeline, context and
+sequence number. A blocking call can finish after the signal.
+
+A joined fence can coexist with a client error or an earlier bit-0
+sample. Compare the end row's first timestamp with the IRQ pending
+timestamp. If the first sample precedes the matched one, report the
+later fence separately. Equal rounded times alone cannot disambiguate
+multiple samples in one microsecond. A successful relay proves neither
+delivery to SurfaceFlinger nor visible pixels. Live client creation,
+first scanout and matching CRTC fence remain open.
