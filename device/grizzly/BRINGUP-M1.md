@@ -5,15 +5,12 @@
 
 ## Where it stands
 
-**The next display milestone is first scanout.** The stock D1 RAM
-fixture [published Composer in v78](TRIALS-M1.md#attended-d1-composer-v78-property-handoff-trial).
-Client creation, the first frame-start interrupt and its matching CRTC
-fence remain unverified. [v92](TRIALS-M1.md#attended-v92-runtime-pm-result) completed
-both UFS lane writes twice. Later activity displaced the first resume
-events in the trace. The [v93 rescue](TRIALS-M1.md#attended-v93-rescue-stopped-at-lane-setup)
-timed out setting the first lane attribute before backup. Stock A
-recovered. The v93 fixture never booted, so its first resume and idle
-exit measurements remain unavailable. Dedicated UFS sessions are closed.
+**Stock D1 reached first scanout in [v94](TRIALS-M1.md#attended-v94-composer-first-scanout).**
+After successful client creation, the first captured frame-start read
+and the matching output-0 CRTC fence signal occurred in the same IRQ.
+This proves the stock driver path only. Panel contents and mainline
+scanout remain unverified. Stock A recovered after one B attempt.
+Dedicated UFS sessions remain closed despite another shutdown timeout.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -21,11 +18,9 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Verify first scanout on the phone.** [v94](TRIALS-M1.md#offline-v94-composer-frame-retention)
-   passed offline replay with the [corrected collector](TRIALS-M1.md#offline-composer-retention-recheck-after-v93).
-   On a separately approved attended run, correlate client creation,
-   the existing ISR pending read and the matching CRTC fence. Distinguish
-   an earlier frame-start from the first matched signal. Keep mainline
+1. **Compare the stock frame-start sequence with mainline offline.**
+   Check how the driver handles the other pending bits in `0x06000001`
+   and orders acknowledgement and fence signaling. Keep mainline
    frame-start masked and leave DSI0 host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**
    The return-check and v93 rescues stopped at lane setup and the v82
@@ -102,7 +97,7 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Failure counts
 
-- **UFS startup through the v93 rescue.** Ten lane writes
+- **UFS startup through v94.** Ten lane writes
   timed out across ten boots. Eight failed setting `0x1560=2`. Seven were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry and
   [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup)). The eighth
@@ -119,13 +114,14 @@ immediately.** See [return risks](#return-risks) before staging.
   `0x44`. [v80](TRIALS-M1.md#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](TRIALS-M1.md#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through the v93 rescue.** The 28 distinct retained `0xd085=1`
+- **UFS shutdown through v94.** The 29 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
-  then the v64 retry, v66, the v73 retry, v80 and
-  [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result). Count each attribute
+  then the v64 retry, v66, the v73 retry, v80,
+  [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result) and
+  [v94](TRIALS-M1.md#attended-v94-composer-first-scanout). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   These are separate from startup failures.
-- **Backup failures through the v93 rescue.** Sixteen rescue attempts
+- **Backup failures through v94.** Sixteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29

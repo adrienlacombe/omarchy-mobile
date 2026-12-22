@@ -11,6 +11,7 @@ describes offline checks. Only attended entries report phone results.
 - [Both lane writes](#offline-d1-v81-dual-lane-delivery), [NOP OUT](#offline-v83-d1-nop-out-timing) and [shutdown](#attended-v84-cpu-0-idle-and-irq-result)
 - [v92 result](#attended-v92-runtime-pm-result), [v93 build](#offline-v93-first-resume-and-idle-exit) and [rescue tracing](#offline-rescue-tracing-after-v92)
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
+- [v94 first scanout](#attended-v94-composer-first-scanout)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10395,3 +10396,47 @@ reading the recovered rows. Check successful publication, client path
 and timing separately from the fence match. If an earlier bit-0 event
 exists, report it separately. If rounded timestamps leave the order
 ambiguous, leave first scanout unconfirmed.
+
+###### Attended v94 Composer first scanout
+
+The rescue recovered from serial framing errors. All nine unmounted,
+read-only NV partitions passed phone-side and independent host checks.
+Fastboot returned to A selection without starting Android. The five B
+images passed staging checks including the full 64 MiB vendor boot
+readback. The fixture verified all 131,027,802 payload bytes. Six NV
+guard passes reported five parents and nine targets through handoff.
+
+**Service boundary.** The direct console starts at kernel time zero.
+Its `init: starting service` lines name logd, servicemanager,
+vndservicemanager, pixel.graphics.allocator-aidl, vendor.hwcomposer-3,
+surfaceflinger and bootanim. Neither capture mentions storageproxyd.
+The shorter DropBox tail omits startup and the boot marker. The direct
+marker matched v94. Both logs agree on publication, all five frame rows,
+the return request and the shutdown failure.
+
+**First observed scanout.** The Composer PID from init matched the HAL
+publication thread and client record. Binder and BinderRetry reported
+all 157 and 58 hits respectively. Times below are seconds since boot.
+
+| Time | Stock D1 evidence |
+| --- | --- |
+| 50.170419 | HAL publication returned zero. |
+| 55.525307–55.540624 | Client creation took the success path (`path=1`). |
+| 55.633830–55.633841 | Mode selected and submitted with `0x400` (allow modeset, test-only clear). |
+| 55.633916 | One mode blob and one output fence, `CRTC:32-Out_ctrl0`, context 1, sequence 1. |
+| 55.899015–55.899106 | CPU 0 handled IRQ 387. The existing ISR read `0x06000001` at 55.899032 and signaled that fence at 55.899098. |
+| 55.899200 | The blocking commit returned successfully after IRQ exit. |
+
+The first bit-0 timestamp equals the matched pending timestamp. The
+signal followed by 66 µs in that same handler (`joined=1`, 30 events,
+one handler call, 11 pending reads). This establishes first scanout
+within the captured stock path. It does not identify visible pixels
+or prove that SurfaceFlinger consumed the fence.
+
+**Return.** The 120 s timer fired at 120.006173. A UIC completion
+timeout at 120.545005 preceded the `0xd085=1` error at 120.545054.
+Count it once. Restart followed at 120.559074. Fastboot recorded
+Volume Down and two B tries remaining after one attempt. No B re-entry
+occurred, so relay coverage remains offline. Stock A boot completed
+with matching D1 fingerprint, vbmeta digest, verified boot state,
+enforcing verity and enforcing SELinux.
