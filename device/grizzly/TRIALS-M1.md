@@ -14,7 +14,7 @@ describes offline checks. Only attended entries report phone results.
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
-- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow) and [v96 build](#offline-v96-vblank-start-and-overflow)
+- [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow) and [v96 build](#offline-v96-vblank-start-and-overflow) and [v96 result](#attended-v96-ufs-lane-timeout)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -11049,3 +11049,33 @@ Require intact profiles, `cut=0`, `joined=1`, no unattributed START
 and a valid overflow word. Check all START times against P/R/T and
 the first pending read. Report overflow and fence separately. Never
 resend on B re-entry. Verify stock A and compare both log copies.
+
+###### Attended v96 UFS lane timeout
+
+The rescue recovered from a USB framing error. All nine unmounted,
+read-only NV partitions passed phone-side and independent host checks.
+Fastboot showed two B tries remaining. Stock A was selected and
+verified without starting Android. The v96 vendor boot readback matched.
+
+The direct console and fresh SYSTEM_LAST_KMSG agree on one failure.
+The fixture sent `0x1560=2` at 2.778344 s and returned `-110` at
+3.292024 s, 513.680 ms later. Link startup failed. The post-timeout
+dump showed status `0x400` and enable `0x470`. The IRQ probe saw
+`0x400` at 3.561292 s with no active command. Neither observation
+dates the original assertion. Count this once as a startup failure.
+
+All nine labels were missing at inventory. The NV guard stopped
+progress before verified outer binds. No verified USB endpoint
+appeared in 60 seconds and the host sent no payload. Neither retained
+excerpt contains `init: starting service` or `storageproxyd`. The
+excerpts are incomplete, so absence alone cannot establish service
+state. Direct and worker START, overflow and the matching CRTC fence
+were unobserved. Do not infer zero overflow.
+
+The fixture requested warm return at 120.005 s with
+`outer_binds_verified=0`. Fastboot returned about 163 seconds after
+the host boot request. Two B tries remained before selecting A,
+consistent with one attempt. USB monitoring alone was inconclusive
+because the fixture never enumerated on the monitored endpoint.
+Stock D1 A passed the same checks as before the rescue. Retry the
+unchanged fixture only after separate approval and a fresh backup.
