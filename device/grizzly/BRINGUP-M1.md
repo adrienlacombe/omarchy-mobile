@@ -48,6 +48,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Before every trial
 
+- Stop before reboot or staging if the backup volume has less than
+  20 GB free. Follow the [shared modem backup procedure](bringup/NV-STORE.md)
+  when using a private store. Recheck all nine images before staging.
+
 - Obtain approval for the specific operations. Check healthy stock A,
   matching D1 bootloaders, signed images, readback and the return route.
   Keep private backups, captures and device identifiers out of Git.

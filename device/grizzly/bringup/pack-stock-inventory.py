@@ -734,6 +734,8 @@ def pack(args):
             host = args.output / "host-tools"
             write_payload(host / "tools/stock-nv-transport.py",
                           (HERE / "stock-nv-transport.py").read_bytes(), 0o700)
+            write_payload(host / "tools/stock-nv-store.py",
+                          (HERE / "stock-nv-store.py").read_bytes(), 0o600)
             write_payload(host / "tools/check-stock-usb2.py",
                           (HERE / "check-stock-usb2.py").read_bytes(), 0o600)
             print("USB2 NV reader serves guarded, read-only partitions over the tested ACM gadget.")

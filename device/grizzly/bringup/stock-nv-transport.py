@@ -473,11 +473,77 @@ def backup_request(path, operation, *arguments):
     while True:
         try:
             return request_local(path, request)
+        except DeviceRejected:
+            # A framed refusal is not an ACM disconnect.
+            raise
         except (OSError, TransportError):
             pause = deadline - time.monotonic()
             if pause <= 0:
                 raise
             time.sleep(min(2, pause))
+
+
+def shared_backup(path, destination, store):
+    """Use a fresh guarded device digest for each modem, including cache hits."""
+    nv = runpy.run_path(str(Path(__file__).with_name("stock-nv-store.py")))
+    nv["preflight"](destination.parent)
+    nv["preflight"](nv["root"](store))
+    before = check_probe(backup_request(path, "PROBE"))
+    if {k: v[1] for k, v in before.items()} != nv["SIZES"]:
+        raise TransportError("unexpected Grizzly D1 partition sizes")
+    destination.mkdir(mode=0o700)
+    hashes = {}
+
+    def chunks(label, size):
+        for offset in range(0, size, COPY_CHUNK):
+            length = min(COPY_CHUNK, size - offset)
+            if offset % (128 * 1024 * 1024) == 0:
+                print(f"NV backup reading {label} at byte {offset}", file=sys.stderr, flush=True)
+            data = backup_request(path, "READ", label, offset, length)
+            if len(data) != length:
+                raise TransportError(f"incomplete copy of {label}")
+            yield data
+
+    def read_digest(label, size):
+        value = hashlib.sha256()
+        for data in chunks(label, size):
+            value.update(data)
+        return value.hexdigest()
+
+    def device_digest(label):
+        body = backup_request(path, "SHA256", label)
+        if not re.fullmatch(rb"[0-9a-f]{64}\n", body):
+            raise TransportError("invalid digest response")
+        return body[:-1].decode("ascii")
+
+    for label, (_, size) in sorted(before.items()):
+        if label in nv["MODEMS"]:
+            try:
+                digest = device_digest(label)
+            except (OSError, TransportError):
+                # No trusted device digest. Compare two independent full reads,
+                # even if the first one happens to match a stored object.
+                print(f"{label} digest unavailable. Reading twice.", file=sys.stderr)
+                digest = read_digest(label, size)
+                cached = nv["object_path"](store, digest, create=True)
+                if os.path.lexists(cached) and read_digest(label, size) != digest:
+                    raise TransportError(f"independent reads disagree for {label}")
+                # On a miss cache() performs and verifies the second full read.
+            nv["cache"](store, digest, size, lambda: chunks(label, size))
+        else:
+            digest = device_digest(label)
+            nv["write_image"](destination / f"{label}.img", chunks(label, size), size, digest)
+        hashes[label] = digest
+
+    if check_probe(backup_request(path, "PROBE")) != before:
+        raise TransportError("partition identity, size or guard changed during backup")
+    inventory = [f"{label} {node.decode('ascii')} ro=1 mounted=0 {size}"
+                 for label, (node, size) in sorted(before.items())]
+    date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    marker = [nv["HEADER"], "device: grizzly", f"date: {date}", nv["CHECKED"],
+              "copied, may change: devinfo"]
+    nv["publish"](destination, inventory, marker, hashes, store)
+    nv["verify"](destination, store)
 
 
 def copy_backup(path, destination):
@@ -571,6 +637,7 @@ def main():
     commands.add_parser("finish")
     backup = commands.add_parser("backup", help="copy and verify all nine partitions into a new private directory")
     backup.add_argument("directory", type=Path)
+    backup.add_argument("--store", type=Path, help="existing private Grizzly modem store")
     args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("this transport requires macOS")
@@ -583,7 +650,13 @@ def main():
             raise TransportError("set GRIZZLY_NV_SOCKET to the private bridge socket")
         if args.command == "backup":
             os.umask(0o077)
-            copy_backup(path, args.directory)
+            if args.store is None:
+                copy_backup(path, args.directory)
+            else:
+                try:
+                    shared_backup(path, args.directory, args.store)
+                except ValueError as error:
+                    raise TransportError(str(error)) from error
             print("Grizzly NV backup complete. All nine partitions verified.")
             return
         operation = "DONE" if args.command == "finish" else args.command.upper()

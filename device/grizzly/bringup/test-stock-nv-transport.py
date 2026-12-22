@@ -90,5 +90,163 @@ class SerialRecoveryTest(unittest.TestCase):
         self.assertEqual(attempts, 7)
 
 
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        import os
+        import hashlib
+        self.sha = hashlib.sha256
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        old = os.umask(0o077)
+        stack.callback(os.umask, old)
+        self.root = Path(stack.enter_context(TemporaryDirectory())).resolve()
+        self.store = self.root / "nv-modem-store"
+        self.store.mkdir()
+        self.nv = runpy.run_path(str(Path(__file__).with_name("stock-nv-store.py")))
+        self.data = {k: bytes([i])*512 for i, k in enumerate(self.nv["SIZES"])}
+        self.data["modem_b"] = self.data["modem_a"]
+        self.nv["SIZES"].update(dict.fromkeys(self.data, 512))
+        self.probe = TRANSPORT["COMPATIBLE"] + b"".join(
+            f"{k} sda{i} block 1 0 512\n".encode() for i, k in enumerate(self.data, 1))
+        self.calls = []
+        self.failure = None
+        self.capture = TRANSPORT["shared_backup"]
+        stack.enter_context(mock.patch.dict(self.capture.__globals__, backup_request=self.request))
+        stack.enter_context(mock.patch.object(runpy, "run_path", return_value=self.nv))
+        stack.enter_context(mock.patch.object(self.nv["preflight"].__globals__["shutil"],
+                                              "disk_usage", return_value=mock.Mock(free=20_000_000_000)))
+        stack.enter_context(redirect_stderr(StringIO()))
+
+    def request(self, _path, op, label=None, *args):
+        self.calls.append((op, label))
+        if self.failure:
+            self.failure(op, label)
+        if op == "PROBE":
+            return self.probe
+        if op == "SHA256":
+            return (self.sha(self.data[label]).hexdigest() + "\n").encode()
+        self.assertEqual((op, args), ("READ", (0, 512)))
+        return self.data[label]
+
+    def take(self, name):
+        dest = self.root / name
+        self.calls.clear()
+        self.capture(None, dest, self.store)
+        return dest
+
+    def test_cold_warm_changed_and_recovery(self):
+        first = self.take("first")
+        self.assertEqual(len(list(self.store.glob("*/modem.img"))), 1)
+        self.assertFalse((first / "modem_a.img").exists())
+        self.take("second")
+        for label in self.data:
+            self.assertEqual(self.calls.count(("SHA256", label)), 1)
+            self.assertEqual(self.calls.count(("READ", label)), int(label not in self.nv["MODEMS"]))
+        self.data["modem_b"] = b"x"*512
+        third = self.take("third")
+        self.assertEqual(len(list(self.store.glob("*/modem.img"))), 2)
+        self.nv["verify"](first, self.store)
+        self.nv["convert"](third, self.root / "recovered", self.store, False)
+        for k, body in self.data.items():
+            self.assertEqual((self.root / "recovered" / (k+".img")).read_bytes(), body)
+
+    def test_no_digest_requires_two_matching_reads(self):
+        def refuse(op, label):
+            if op == "SHA256" and label in self.nv["MODEMS"]:
+                raise TRANSPORT["DeviceRejected"]("unavailable")
+        self.failure = refuse
+        self.take("fallback")
+        for label in self.nv["MODEMS"]:
+            self.assertEqual(self.calls.count(("READ", label)), 2)
+
+        def changed(op, label):
+            refuse(op, label)
+            if label == "modem_a" and self.calls.count(("READ", label)) == 2:
+                self.data[label] = b"y"*512
+        self.failure = changed
+        with self.assertRaises(TRANSPORT["TransportError"]):
+            self.take("changed")
+        self.assertFalse((self.root / "changed/NV-BACKUP").exists())
+
+    def test_corrupt_store_stops_capture_and_recovery(self):
+        dest = self.take("backup")
+        next(self.store.glob("*/modem.img")).write_bytes(b"!"*512)
+        with self.assertRaises(ValueError):
+            self.take("next")
+        with self.assertRaises(ValueError):
+            self.nv["convert"](dest, self.root / "restore", self.store, False)
+        self.assertFalse((self.root / "restore").exists())
+
+    def test_bad_inventory_and_manifests(self):
+        for i, (name, old, new) in enumerate((
+                ("partitions.txt", "ro=1", "ro=0"), ("partitions.txt", "mounted=0", "mounted=1"),
+                ("NV-BACKUP", "nv-modem-store/", "../"), ("SHA256SUMS", "modem_a", "modem_b"))):
+            dest = self.take(str(i))
+            path = dest / name
+            path.write_text(path.read_text().replace(old, new))
+            with self.assertRaises(ValueError):
+                self.nv["verify"](dest, self.store)
+        dest = self.take("small")
+        (dest / "persist.img").write_bytes(b"x"*512)
+        with self.assertRaises(ValueError):
+            self.nv["verify"](dest, self.store)
+
+    def test_missing_and_linked_store(self):
+        dest = self.take("ok")
+        wrong = self.root / "other"
+        wrong.mkdir()
+        image = next(self.store.glob("*/modem.img"))
+        with self.assertRaises(OSError):
+            self.nv["verify"](dest, wrong)
+        (wrong / image.parent.name).symlink_to(image.parent)
+        with self.assertRaises(ValueError):
+            self.nv["verify"](dest, wrong)
+
+    def test_interruption_and_guard_change(self):
+        def stop(op, label):
+            if op == "READ" and label == "modem_a":
+                raise OSError("interrupted")
+        self.failure = stop
+        with self.assertRaises(OSError):
+            self.take("interrupted")
+        self.assertFalse((self.root / "interrupted/NV-BACKUP").exists())
+
+        def change(op, label):
+            if op == "PROBE" and len(self.calls) > 1:
+                self.probe = self.probe.replace(b"sda1 ", b"sde1 ")
+        self.store = self.root / "another"
+        self.store.mkdir()
+        self.failure = change
+        with self.assertRaises(TRANSPORT["TransportError"]):
+            self.take("changed")
+        self.assertFalse((self.root / "changed/NV-BACKUP").exists())
+
+    def test_compact_round_trip_and_refuse_overwrite(self):
+        src = self.take("original")
+        full = self.root / "full"
+        compact = self.root / "compact"
+        self.nv["convert"](src, full, self.store, False)
+        self.nv["convert"](full, compact, self.store, True)
+        self.assertEqual(self.nv["verify"](compact, self.store)[1],
+                         self.nv["verify"](full)[1])
+        with self.assertRaises(FileExistsError):
+            self.nv["convert"](src, full, self.store, False)
+
+    def test_changed_during_copy(self):
+        def changed(op, label):
+            if op == "READ" and label == "modem_a":
+                self.data[label] = b"q"*512
+        self.failure = changed
+        with self.assertRaises(ValueError):
+            self.take("mismatch")
+        self.assertFalse((self.root / "mismatch/NV-BACKUP").exists())
+
+    def test_low_disk_before_probe(self):
+        self.nv["preflight"].__globals__["shutil"].disk_usage.return_value.free = 19_999_999_999
+        with self.assertRaisesRegex(ValueError, "20 GB"):
+            self.take("low")
+        self.assertFalse(self.calls)
+
+
 if __name__ == "__main__":
     unittest.main()
