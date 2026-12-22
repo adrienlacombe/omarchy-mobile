@@ -19,9 +19,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Model one output-0 commit offline.** Use the [v94 comparison](TRIALS-M1.md#offline-v94-frame-start-and-mainline-scanout)
-   to test event ownership, mixed TE and frame-start status, stale IRQs
-   and teardown. Qualify the BE interrupt bank separately before access.
+1. **Identify how DC9x00 proves which update latched.** The
+   [offline flip tests](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
+   use simulated latch evidence. Check the stock trigger and shadow
+   update path for a reliable association before wiring up the IRQ.
+   Qualify the BE interrupt bank separately before access.
    Keep mainline frame-start masked and DSI0 host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**
    The return-check and v93 rescues stopped at lane setup and the v82

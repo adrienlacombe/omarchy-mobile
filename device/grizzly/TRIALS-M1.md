@@ -12,6 +12,7 @@ describes offline checks. Only attended entries report phone results.
 - [v92 result](#attended-v92-runtime-pm-result), [v93 build](#offline-v93-first-resume-and-idle-exit) and [rescue tracing](#offline-rescue-tracing-after-v92)
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
 - [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
+- [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -10517,3 +10518,58 @@ with the local Omamobile DRM core at `228a3870510e`.
 
 No mainline MMIO, IRQ unmask, DSI0 host or PHY TX read, device boot
 or flash was performed for this comparison.
+
+###### Offline single-frame interrupt and fence handling
+
+[dc9x00-flip.h](bringup/dc9x00-flip.h) owns one pending output-0
+event. It has no MMIO or IRQ enable operation. The
+[test harness](bringup/test-dc9x00-flip.c) supplies the trigger,
+acknowledgment and delivery callbacks. The masked scaffold and
+the device images are unchanged.
+
+- Start with a zeroed slot and valid callbacks. Serialize transitions
+  under the DRM event lock. Require a fresh masked and drained IRQ,
+  disabled source and cleared pending and overflow latches. Move the
+  event from atomic state before trigger. A rejected submit leaves
+  the event with its caller. Check for draining after trigger failure.
+- For the v94 mixed snapshot, acknowledge only bit 0. Ignore TE and
+  frame-done alone. A stale or unknown latch ID cannot complete a
+  pending flip. Detach the event before sending it once. In DRM the
+  delivery callback must populate event metadata, set any negative
+  fence error before signaling, and send the full event for flip_done.
+- Timeout, disable or failed trigger or acknowledgment blocks reuse.
+  Serialize recovery against rearming. Outside the event lock, mask and
+  synchronize the IRQ, stop fetch and clear owned status. Retain the
+  event and buffer if any prerequisite fails. Recheck the generation
+  under lock before error delivery. Old workers must never stop a new
+  fetch. Cancel and drain workers before destroying the slot.
+
+**Offline replay, low risk.** From this checkout run the following
+in a subshell. Expect exit zero. Stop on any failure. The temporary
+binary is removed on exit. No phone or rollback operation is needed.
+
+```sh
+(
+    set -eu
+    cd device/grizzly/bringup
+    tmp=$(mktemp -d)
+    trap 'rm -f "$tmp/replay" && rmdir "$tmp"' EXIT
+    cc -std=c11 -O1 -Wall -Wextra -Werror -pedantic \
+        -fsanitize=address,undefined -fno-sanitize-recover=all \
+        test-dc9x00-flip.c -o "$tmp/replay"
+    "$tmp/replay"
+    python3 test-stock-composer-frame.py
+    python3 test-stock-composer-retain.py
+)
+```
+
+Native sanitizer and freestanding arm64 Linux runs passed all
+8⁵ = 32,768 sequences of five serialized callbacks plus focused
+tests for stale IDs, duplicates, failed checks, missing out-fence,
+cookie exhaustion and resubmission after recovery. Strict checkpatch
+and both stock replay suites passed. These tests model ordering,
+not actual concurrent locking, register semantics or DMA completion.
+The latch ID is synthetic. Reading the current software cookie in
+the ISR would falsely accept stale interrupts. Before integration,
+establish a hardware latch witness or prove an equivalent exclusive
+trigger sequence. Until then leave the leaf masked.
