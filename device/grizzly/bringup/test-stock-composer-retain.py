@@ -73,6 +73,15 @@ def exercise(binary, collector):
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
     first = console(rows)
+    panel = collect(client + mode + cases["PANEL"] + cases["TIMEOUT"] + cases["overflow_irq"]() + done)
+    assert " te=" in panel[0] and "joined=1" in panel[-1]
+    packet = first.replace(console(frame), console(panel))
+    te_relay = run(packet, 2)
+    assert panel[0].encode() in te_relay
+    te_copy = [line.removeprefix("<6>") for line in te_relay.decode().splitlines()]
+    assert run(console([BOOT + "c"*32] + te_copy), 2) == te_relay
+    run(packet.replace(b" te=", b" te=0"), 1)
+    run(packet.replace(b" te=", b" te=x"), 1)
     idle_input = cases["idle_trace"](client + mode + [cases["IDLE_G"]] + done + irq)
     idle_output = subprocess.check_output([collector], input=idle_input, text=True, timeout=15)
     idle_rows = [EXEC + line for line in idle_output.splitlines()]
@@ -91,7 +100,7 @@ def exercise(binary, collector):
     reasons = ("stop-open stop-write cpu-open cpu-read cpu-range cpu-empty "
                "stats-open stats-read stats-duplicate stats-missing overrun commit-overrun dropped "
                "trace-open trace-read profile-open profile-read idle-format idle-active irq limit short-line lost header entries "
-               "parse time hal event pending interrupt signal profile-line profile-duplicate "
+               "parse time hal event pending interrupt signal profile-te profile-line profile-duplicate "
                "profile-fields profile-miss profile-hits profile-missing").split()
     reasons += ["event-" + site for site in cases["SITES"]]
     fallback = EXEC + "frame unavailable"

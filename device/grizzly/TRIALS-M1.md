@@ -11607,3 +11607,62 @@ truncation or loss. Keep the v98 frame checks independent. Its profile
 bitmap and the 69-byte synthetic relay margin cannot accommodate an
 unbounded extension. Budget and test the relay before a trial. All
 sites still need live registration checks. Leave frame-start masked.
+
+###### Offline v99 panel wait and TE tracing
+
+**Built offline.** The signed 4 KiB D1 fixture extends the
+[passive site plan](#offline-d1-panel-wait-and-te-delivery).
+The [probe list](bringup/stock-composer-frame.sh) adds 39 sites
+and saves the existing pending read's bank offset. The packed script
+emitted 62 unique frame kprobes in a mock directory. All added offsets
+matched the saved instructions. Only the trace script and collector
+changed among 46 archive entries. The arm64 collector is static.
+The signed init_boot, five checksums, archive round trip and saved
+layout passed. The initrd allowance ends at 0x891b8274 below 0x8a000000.
+Init, NV guard, recovery gate, payload, 120-second return and other
+four images match v98. No new MMIO reads. Keep mainline frame-start
+masked. Registration and timing on hardware remain untested.
+
+**Reading the result.** Require the trial tag and intact frame
+evidence first. Pass just the client row's `te=...` field to
+[the decoder](bringup/decode-stock-composer-te.py). A missing field
+means no panel opener was recorded. Treat invalid, limit or failed
+profile checks as unavailable. The [collector](bringup/stock-composer-te.h)
+tracks a single panel wait by task. It distinguishes outer and inner
+get failures, immediate change, queued change and timeout.
+Only the low byte of the initial count is retained. The comparisons
+use all 64 bits. Times are boot microseconds. The first TE read is
+zero if neither TE bit was observed between comparisons.
+
+- The 40 base64url characters carry three big-endian timestamps
+  and 18 bytes in decoder order. Counts cover the first through
+  last count comparison in record order. Late activity before
+  finish_wait cannot add to those totals. IRQ reads require the
+  selected BE entry and ISR marker. Outside reads do not identify
+  a caller on their own. Masks OR the two TE bits shifted down
+  from bits 25 and 26. A zero mask cannot exclude an electrical edge.
+- Flags 1 and 2 give the last observed bank-0 enable or disable at
+  baseline. Flag 4 records an earlier reset. Flags 8, 16, 32 and 64
+  warn of a timing tie, reset, locked check or other ISR during
+  tracking through finish. Flag 128 means clipped console detail.
+  Up to 32 supplemental TE rows record times, CPU, TID, site and
+  the first two scalar fields in hex. They are outside the relay.
+  Check the raw sequence for the correct route and caller before
+  interpreting totals. A dispatcher, a successful DRM return and
+  a count addition are distinct observations. Do not infer a
+  single causal chain from aggregates or resolve ties across CPUs.
+- No TE field supplies a frame join or a shadow generation. Apply
+  the [v98 limits](#offline-v98-start-ordering-and-panel-wait).
+  The frame checks still require intact buffers and probe profiles.
+  A summary exceeding any byte counter reports limit.
+
+**Replay.** From bringup run `python3 test-stock-composer-frame.py`
+and `python3 test-stock-composer-retain.py`. Native and sanitizer
+runs covered late interrupts, reads outside IRQ, missed increments,
+malformed profiles, get failures, timing and repeated relay.
+All 280 idle-close orderings retained the v98 outcome. A synthetic
+30-operation window with an idle close and TE field in a retagged
+v95 console used 7,655 of 7,680 budgeted bytes. CRC and second
+relay passed. Longer records can still exhaust the budget.
+Require separate approval and a fresh verified nine-partition
+backup before an attended trial.

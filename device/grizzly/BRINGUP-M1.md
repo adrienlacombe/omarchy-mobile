@@ -42,8 +42,11 @@ immediately.** See [return risks](#return-risks) before staging.
 1. **Separate the panel wait from shadow attribution.** The
    [v98 replay](TRIALS-M1.md#offline-v98-start-ordering-and-panel-wait)
    places the warning before READY. The [passive trace plan](TRIALS-M1.md#offline-d1-panel-wait-and-te-delivery)
-   separates both successful gets from a stalled count. Preserve
-   status outside the BE IRQ and test bounded retention offline.
+   separates both successful gets from a stalled count. The
+   [v99 collector](TRIALS-M1.md#offline-v99-panel-wait-and-te-tracing)
+   passed offline replay. After separate approval and fresh backup,
+   compare panel wait boundaries with BE and outside status reads,
+   TE dispatch and DRM count updates. Verify the return to stock A.
    Neither the fence nor zero overflow identifies the latched update.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed with unknown latch ID zero while that evidence is missing.

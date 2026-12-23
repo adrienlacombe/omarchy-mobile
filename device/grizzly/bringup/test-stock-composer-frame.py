@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Replay D1 worker, modeset, frame-start and out-fence evidence without hardware."""
+import base64
 import os
+import runpy
 from pathlib import Path
 import subprocess
 import tempfile
@@ -9,13 +11,16 @@ import tempfile
 PROFILE = "overrun: 0\ncommit overrun: 0\ndropped events: 0\ngrc_pending 2 0\ngrc_mode 3 0\n--\n"
 SITES = "ECHLDBSPAMNORTXFWGVIZ"
 PROFILE = PROFILE.replace("--", "".join(f"grc_{code} 40 0\n" for code in SITES) + "--")
+TE = [row.split()[0] for row in Path(__file__).with_name("stock-composer-frame.sh").read_text()
+      .split("stock_te_sites='")[1].split("'")[0].splitlines() if row.strip()]
+PROFILE = PROFILE.replace("--", "".join(f"gte_{code} 40 0\n" for code in TE) + "--")
 FENCE = "driver=vs-drm timeline=CRTC:32-Out_ctrl0 context=91 seqno=12"
 START = [(101, "hal_init: (hal)"), (110, "client_create: (hal)"), (110, "client_ok: (hal)")]
 MODE = [(115, "mode: (hal) id=75"), (115, "submit: (hal) flags=0x400"),
         (115, "grc_mode: (drm) blob=0x100"), (115, "dma_fence_init: " + FENCE)]
 RETURN = [(115, "returned: (hal) rc=0")]
 IRQ = [(0, "irq_handler_entry: irq=439 name=f600000.dc9x00:dpu_be@80000"),
-       (0, "grc_pending: (vs_drm) value=0x1"), (0, "dma_fence_signaled: " + FENCE),
+       (0, "grc_pending: (vs_drm) value=0x1 bank=0x80008"), (0, "dma_fence_signaled: " + FENCE),
        (0, "irq_handler_exit: irq=439 ret=handled")]
 
 
@@ -44,6 +49,80 @@ IDLE_PREFIX = "          <idle>-0       (-------)"
 
 def idle_trace(rows):
     return trace(rows).replace("worker-0 ( 0)", IDLE_PREFIX)
+
+
+def te(name, *values, tid=115):
+    return tid, f"gte_{name}: (probe)" + "".join(
+        f" {k}={v:#x}" for k, v in zip("abcde", values))
+
+
+PANEL = [te("panel"), te("outer", 0), te("wait"), te("inner", 0, 0), te("base", 1, 1)]
+TIMEOUT = [te("compare", 1, 1), te("finish", 0), te("drop", 0),
+           te("done"), te("put"), te("put_end")]
+
+
+def exercise_te(run, rejection):
+    def packet(events):
+        return trace(START + MODE + events + overflow_irq() + RETURN)
+
+    def decode(events):
+        out = run(packet(events))
+        assert "joined=1" in out and "ov=00000000@" in out
+        return out.splitlines()[0].split(" te=")[1]
+
+    unpack = runpy.run_path(str(Path(__file__).with_name("decode-stock-composer-te.py")))["decode"]
+    silent = PANEL + TIMEOUT
+    assert unpack(decode(silent))["result"] == "timeout"
+    assert unpack(decode([te("panel"), te("outer", 1)]))["result"] == "panel-get-error"
+    for broken in ("A"*40, decode(silent)[:-1], decode(silent)+"A"):
+        try:
+            unpack(broken)
+        except ValueError:
+            continue
+        raise AssertionError("invalid TE packet accepted")
+    code = base64.urlsafe_b64decode(decode(silent))
+    assert len(code) == 30 and code[12:] == bytes([1, 0, 2] + [0]*14 + [1])
+    assert base64.urlsafe_b64decode(decode([te("panel"), te("outer", 1)]))[12] == 4
+    assert base64.urlsafe_b64decode(decode(PANEL[:3] + [te("inner", 0, 1)] + TIMEOUT[3:]))[12] == 5
+    fast = PANEL[:-1] + [te("base", 1, 2)] + TIMEOUT[2:]
+    assert base64.urlsafe_b64decode(decode(fast))[12] == 3
+    read = [(0, "grc_pending: (vs_drm) value=0x6000000 bank=0x80008"),
+            (0, "grc_A: (vs_drm) arg=0x80008 val=0x6000000")]
+    irq = [IRQ[0], (0, "grc_I: (vs_drm)"), *read, te("be", tid=0),
+           te("rise", 0, 1, 1, tid=0), te("select_r", 1, tid=0),
+           te("call_r", 0, tid=0), te("update", 0, tid=0),
+           te("add", 0, 1, tid=0), te("wake", 0, tid=0),
+           te("ret_r", 1, tid=0), IRQ[-1]]
+    def stream(events):
+        return packet(events).replace("grc_pending 2 0", "grc_pending 4 0")
+
+    def counts(events):
+        result = run(stream(events))
+        assert "joined=1" in result
+        field = result.splitlines()[0].split(" te=")[1]
+        assert unpack(field)["result"] in ("timeout", "queued-change")
+        return base64.urlsafe_b64decode(field)[12:]
+
+    changed = [te("compare", 1, 2), te("finish", 1)] + TIMEOUT[2:]
+    assert counts(PANEL + irq + changed) == bytes([2,0,2,1,1,0,3,0,1,1,0,1,1,1,1,0,0,1])
+    assert counts(PANEL + [te("check"), te("read")] + read + TIMEOUT)[3:8] == bytes([1,0,1,0,3])
+    assert counts(PANEL + TIMEOUT[:1] + irq + TIMEOUT[1:]) == code[12:]
+    assert counts(PANEL + irq[:8] + [te("ret_r", 0, tid=0), IRQ[-1]] + TIMEOUT)[11:15] == bytes([1,0,0,0])
+    assert counts(PANEL + irq[:9] + irq[10:] + TIMEOUT)[11:15] == bytes([1,1,0,1])
+    assert counts(PANEL + [te("enable", 0x80004, 0x6000000, 1, 0, 0),
+                           te("clear", 0x80008, 0x2000000)] + TIMEOUT)[15:17] == bytes([1,1])
+    for events in [PANEL, PANEL + silent, PANEL + read[:1] + TIMEOUT,
+                   PANEL + [te("compare", 2, 1)] + TIMEOUT,
+                   PANEL + [te("call_f", 0), te("ret_r", 0)] + TIMEOUT,
+                   PANEL + [te("clear", 0x80008, 1)] + TIMEOUT,
+                   PANEL + [te("call_f", 0)] + TIMEOUT]:
+        assert decode(events) == "invalid"
+    raw = packet(silent)
+    for bad in ["gte_base 0 0", "gte_base 1 1", "gte_base 1 0\ngte_base 1 0"]:
+        rejection(raw.replace("gte_base 40 0", bad), "profile-te")
+    rejection(raw.replace("gte_wait 40 0\n", ""), "profile-missing")
+    large = packet(PANEL + TIMEOUT[:1]*255 + TIMEOUT[1:]).replace("gte_compare 40", "gte_compare 255")
+    assert " te=limit" in run(large)
 
 
 def exercise(binary):
@@ -246,6 +325,7 @@ def exercise(binary):
         inside = idle_trace(START + MODE + bracket[:i] + [IDLE_G] + bracket[i:] + RETURN)
         summary = run(inside)
         assert "joined=1" in summary and "ov=00000000@" in summary and summary.endswith(" idleG=1\n")
+    exercise_te(run, rejection)
     return result
 
 

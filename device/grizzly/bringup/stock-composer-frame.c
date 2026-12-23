@@ -40,7 +40,10 @@ struct attempt {
     unsigned bits;
 };
 
+#include "stock-composer-te.h"
+
 struct window {
+    struct te_state te;
     struct sample samples[1024];
     unsigned used, hits[sizeof(SITES) - 1];
     int lost;
@@ -303,6 +306,19 @@ static void report_ops(const struct window *w, const struct attempt *a,
 static bool consume(struct window *w, struct record *r)
 {
     const char *e = r->event, *field;
+    int probe = te_index(e);
+    if (probe >= 0) {
+        if (!te_event(&w->te, r, probe))
+            w->te.invalid = true;
+        return true;
+    }
+    if (!strcmp(e, "grc_pending")) {
+        if (w->cpu[r->cpu].enter && w->cpu[r->cpu].stage != ST_ISR)
+            w->te.invalid = true;
+        te_pending(&w->te, r, w->cpu[r->cpu].enter != 0);
+    }
+    if (!strcmp(e, "grc_A"))
+        te_ack(&w->te, r);
     int index = site(e);
     if (index >= 0) {
         w->hits[index]++;
@@ -452,6 +468,12 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
     while (fgets(line, sizeof(line), profile)) {
         if (!strchr(line, '\n') || sscanf(line, "%79s", name) != 1)
             return "profile-line";
+        int probe = te_index(name);
+        if (probe >= 0) {
+            if (!te_profile(&w->te, probe, line))
+                return "profile-te";
+            continue;
+        }
         unsigned bit = !strcmp(name, "grc_pending") ? 1 : !strcmp(name, "grc_mode") ? 2 : 0;
         int index = site(name);
         if (index >= 0)
@@ -471,6 +493,9 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
     }
     if (ferror(profile))
         return "profile-read";
+    for (int i = 0; i < TE_COUNT; ++i)
+        if (!w->te.seen[i])
+            return "profile-missing";
     return seen == (4U << COUNT(w->hits)) - 1 ? NULL : "profile-missing";
 }
 
@@ -494,8 +519,14 @@ static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(cons
     for (size_t i = 0; i < COUNT(w.threads); i++)
         if (candidate(&w.threads[i]) && w.threads[i].submit_order < a->submit_order)
             joined = false;
-    snprintf(line, sizeof(line), "frame client pid=%d tid=%d start=%.6f end=%.6f path=%d",
-             w.pid, w.client, w.start, w.finish, w.result);
+    char te[45];
+    te_summary(&w.te, te);
+#ifndef FRAME_REPLAY
+    for (unsigned i = 0; i < w.te.detail_count; ++i)
+        emit(w.te.detail[i]);
+#endif
+    snprintf(line, sizeof(line), "frame client pid=%d tid=%d start=%.6f end=%.6f path=%d%s",
+             w.pid, w.client, w.start, w.finish, w.result, te);
     emit(line);
     snprintf(line, sizeof(line), "frame mode tid=%d mode=%.6f submit=%.6f flags=%u returned=%.6f blobs=%d fences=%d",
              a->tid, a->mode, a->submit, a->flags, a->returned, a->blobs, a->fences);

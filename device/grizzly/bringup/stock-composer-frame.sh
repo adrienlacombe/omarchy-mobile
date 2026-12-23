@@ -27,7 +27,55 @@ stock_frame_sites='
         Z:dc_hw_get_be_interrupt+0x150
 '
 
+stock_te_sites='
+        on vs_drm:vs_crtc_atomic_enable+0x324
+        on_end vs_drm:vs_crtc_atomic_enable+0x328
+        flush vs_drm:vs_crtc_atomic_flush+0x48
+        flush_ret vs_drm:vs_crtc_atomic_flush+0x4c a=%x0:x32
+        tail vs_drm:vs_drm_atomic_commit_tail+0x3b0
+        tail_ret vs_drm:vs_drm_atomic_commit_tail+0x3b4 a=%x0:x32
+        tail_put vs_drm:vs_drm_atomic_commit_tail+0x40c
+        panel gs_panel:gs_panel_wait_for_vsync_done+0x34
+        outer gs_panel:gs_panel_wait_for_vsync_done+0x38 a=%x0:x32
+        wait gs_panel:gs_panel_wait_for_vsync_done+0x68
+        done gs_panel:gs_panel_wait_for_vsync_done+0x6c
+        put gs_panel:gs_panel_wait_for_vsync_done+0x70
+        put_end gs_panel:gs_panel_wait_for_vsync_done+0x74
+        inner drm_wait_one_vblank+0x50 a=%x19:x32 b=%x0:x32
+        base drm_wait_one_vblank+0x98 a=%x25:x64 b=%x8:x64
+        compare drm_wait_one_vblank+0x10c a=%x25:x64 b=%x8:x64
+        finish drm_wait_one_vblank+0x158 a=%x0:x32
+        drop drm_wait_one_vblank+0x174 a=%x1:x32
+        enable vs_drm:dc_hw_enable_vblank_irqs+0x1d4 a=%x1:x32 b=%x2:x32 c=%x20:x32 d=%x25:x32 e=%x28:x32
+        clear vs_drm:dc_hw_enable_vblank_irqs+0x104 a=%x1:x32 b=%x2:x32
+        reset vs_drm:vs_dc_pm_runtime_suspend+0x15c
+        check vs_drm:vs_dc_check_interrupts+0x30
+        other vs_drm:dc_isr+0x28
+        read vs_drm:dc_hw_get_interrupt+0x30
+        dispatch vs_drm:vs_dc_handle_interrupts+0xd4
+        be vs_drm:dc_be_isr+0xb8
+        rise vs_drm:dc_handle_per_display_interrupts+0x12c a=%x21:x32 b=%x19:x32 c=%x8:x32
+        fall vs_drm:dc_handle_per_display_interrupts+0x20c a=%x21:x32 b=%x19:x32 c=%x8:x32
+        select_r vs_drm:dc_handle_per_display_interrupts+0x1d4 a=%x22:x32
+        select_f vs_drm:dc_handle_per_display_interrupts+0x234 a=%x8:x32
+        call_r vs_drm:dc_handle_per_display_interrupts+0x1e0 a=%x21:x32
+        ret_r vs_drm:dc_handle_per_display_interrupts+0x1e4 a=%x0:x32
+        call_f vs_drm:dc_handle_per_display_interrupts+0x248 a=%x21:x32
+        ret_f vs_drm:dc_handle_per_display_interrupts+0x24c a=%x0:x32
+        call_v vs_drm:dc_handle_per_display_interrupts+0x1a0 a=%x21:x32
+        ret_v vs_drm:dc_handle_per_display_interrupts+0x1a4 a=%x0:x32
+        update drm_handle_vblank+0x74 a=%x22:x32
+        wake drm_handle_vblank+0x90 a=%x22:x32
+        add drm_update_vblank_count+0x1bc a=%x20:x32 b=%x23:x32
+'
+
 stock_frame_probes() {
+    while read -r name symbol args; do
+        [ -n "$name" ] || continue
+        printf 'p:grizzly_frame/gte_%s %s %s\n' "$name" "$symbol" "$args" >> "$composer_tracefs/kprobe_events" || return 1
+    done <<EOF_TE
+$stock_te_sites
+EOF_TE
     for spec in $stock_frame_sites; do
         code=${spec%%:*}
         case $code in
@@ -53,6 +101,12 @@ stock_frame_cleanup() (
     for spec in $stock_frame_sites; do
         printf '%s\n' "-:grizzly_frame/grc_${spec%%:*}" >> "$composer_tracefs/kprobe_events" || :
     done
+    while read -r name rest; do
+        [ -n "$name" ] || continue
+        printf '%s\n' "-:grizzly_frame/gte_$name" >> "$composer_tracefs/kprobe_events" || :
+    done <<EOF_TE
+$stock_te_sites
+EOF_TE
     for site in grc_pending grc_mode; do
         printf '%s\n' "-:grizzly_frame/$site" >> "$composer_tracefs/kprobe_events" || :
     done
@@ -97,7 +151,7 @@ stock_frame_enable() (
         printf '4096\n' > "$ring/buffer_size_kb" || return 1
     stock_frame_probes || return 1
     # Copy the existing ISR result and only the presence of a kernel mode blob.
-    printf '%s\n' 'p:grizzly_frame/grc_pending vs_drm:dc_hw_get_be_interrupt+0x98 value=%x0:x32' >> "$composer_tracefs/kprobe_events" &&
+    printf '%s\n' 'p:grizzly_frame/grc_pending vs_drm:dc_hw_get_be_interrupt+0x98 value=%x0:x32 bank=%x21:x32' >> "$composer_tracefs/kprobe_events" &&
         printf '%s\n' 'p:grizzly_frame/grc_mode drm_atomic_set_mode_prop_for_crtc blob=%x1:x64' >> "$composer_tracefs/kprobe_events" &&
         printf 'blob != 0\n' > "$ring/events/grizzly_frame/grc_mode/filter" &&
         printf 'p:grizzly_frame/mode %s:0xa4af8 id=%%x2:u32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&

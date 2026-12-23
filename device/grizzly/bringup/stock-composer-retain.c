@@ -46,7 +46,7 @@ static const char *const rules[] = {
         "|sm_wait_(enter|done)|hal_publish|hal_published rc=-?[0-9]{1,10})$",
     "^" EXEC "Binder profile (intact|incomplete)$",
     "^" EXEC "Binder(Retry)? (hits=" NUM " written=" NUM " reported=" NUM "|unavailable) complete=[01]$",
-    "^" EXEC "frame client pid=" NUM " tid=" NUM " start=" TIME " end=" TIME " path=[0-3]$",
+    "^" EXEC "frame client pid=" NUM " tid=" NUM " start=" TIME " end=" TIME " path=[0-3]( te=([A-Za-z0-9_-]{40}|invalid|limit))?$",
     "^" EXEC "frame mode tid=" NUM " mode=" TIME " submit=" TIME " flags=" NUM
         " returned=" TIME " blobs=" NUM " fences=" NUM "$",
     "^" EXEC "frame fence timeline=(none|CRTC:[0-9]{1,10}-Out_ctrl0) context=" NUM
@@ -62,7 +62,7 @@ static const char *const rules[] = {
         "|stats-open|stats-read|stats-duplicate|stats-missing|overrun|commit-overrun|dropped"
         "|trace-open|trace-read|profile-open|profile-read|irq|limit|short-line|lost|header|entries"
         "|parse|time|hal|idle-format|idle-active|event|event-[ECHLDBSPAMNORTXFWGVIZ]|pending|interrupt|signal"
-        "|profile-line|profile-duplicate|profile-fields|profile-miss|profile-hits|profile-missing))?$",
+        "|profile-te|profile-line|profile-duplicate|profile-fields|profile-miss|profile-hits|profile-missing))?$",
 };
 enum { SERVICE_ROW, PATH_ROW, CLIENT_ROW, PROFILE_ROW, COUNT_ROW, FRAME_ROW };
 static regex_t allow[COUNT(rules)], prefix, boot;
@@ -90,7 +90,8 @@ static void record(char *line, bool relay)
         if (!regexec(&allow[i], line, 0, NULL, 0))
             break;
     if (i == COUNT(rules)) {
-        if (relay || !strncmp(line, EXEC "frame unavailable", sizeof(EXEC "frame unavailable") - 1) ||
+        if (relay || !strncmp(line, EXEC "frame client ", sizeof(EXEC "frame client ") - 1) ||
+            !strncmp(line, EXEC "frame unavailable", sizeof(EXEC "frame unavailable") - 1) ||
             !strncmp(line, EXEC "frame end ", sizeof(EXEC "frame end ") - 1))
             saved.invalid = true;
         return;
