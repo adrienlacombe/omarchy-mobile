@@ -11301,3 +11301,31 @@ direct console and DropBox copy where available. If B re-enters,
 verify source identity, order and CRC without resending the payload.
 Do not infer a frame or fence from a rejection. On success apply the
 [v96 checks](#offline-v96-vblank-start-and-overflow) unchanged.
+
+###### Attended v97 frame rejection
+
+Adrien Lacombe approved one fresh shared-store backup rescue, one v97
+trial and the return to stock A. All nine read-only, unmounted
+partitions passed phone and independent host verification. The compact
+and standalone manifests matched. Fastboot returned after one rescue
+attempt. Stock A was selected and verified before staging.
+
+**Startup.** Both captured 0x1560 writes succeeded. A separate UIC
+timeout preceded a failed 0x1569=1 write at 3.328765 s. Startup
+continued and the fixture verified 131,027,802 payload bytes.
+The console matched the trial tag. The shorter Android DropBox copy
+omitted the tag. Both recorded Composer publication at 50.150176 s,
+client success at 55.607599 s, a CRTC 0 vblank wait timeout at
+55.828762 s and `frame unavailable reason=event-G` at 62.013030 s.
+
+**First rejection.** G marks the return path at
+`vs_dc_enable_vblank+0x28`. The [collector](bringup/stock-composer-frame.c)
+rejects G only for a parsed TID of zero. A synthetic G with TID 0
+reproduced the exact failure. Changing only that TID to 115 or 491
+preserved the synthetic fence join. The marker alone does not identify
+the caller or prove a disable. No START, overflow or matching fence
+can be inferred. The older v96 fallback remains unattributed.
+
+**Recovery.** The timer requested restart at 120.004978 s. Fastboot
+showed two B tries remaining after one fixture boot. No B re-entry
+was observed. Stock A passed postflight with SELinux enforcing.

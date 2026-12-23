@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+**[v97](TRIALS-M1.md#attended-v97-frame-rejection) identified a
+zero-TID vblank close marker as the first frame rejection.** Composer
+published and created a client. The matching fence remains unverified.
+Stock A passed postflight after one B attempt.
+
 **The [second v96 retry](TRIALS-M1.md#attended-v96-second-retry)
 reached Composer publication and client creation.** The CRTC 0 vblank
 wait timed out. Both logs reported `frame unavailable`. START, overflow
@@ -33,11 +38,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Use [v97](TRIALS-M1.md#offline-v97-frame-rejection-relay) for the next
-   separately approved capture.** The [v96 replay](TRIALS-M1.md#offline-v96-frame-rejection)
-   found several ways to produce the same fallback. Check for the first
-   rejection reason or a complete eight-row summary. A reason alone
-   cannot establish scanout. Never repeat startup to fill a missing row.
+1. **Review zero-TID G handling offline.** Check whether an unpaired
+   close can be safely distinguished from an active enable callback.
+   Test cross-CPU idle events, migration and nested callbacks. Never
+   attach a zero-TID event to a worker by guessing its identity.
    The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
    places both failures before the display probes arm. A missing USB
    endpoint alone cannot identify the cause. Check inventory first.
@@ -132,7 +136,7 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Failure counts
 
-- **UFS startup through the second v96 retry.** Twelve lane writes
+- **UFS startup through v97.** Twelve lane writes
   timed out across twelve boots. Ten failed setting `0x1560=2`. Nine were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry,
   [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup),
@@ -151,7 +155,9 @@ immediately.** See [return risks](#return-risks) before staging.
   `0x44`. [v80](TRIALS-M1.md#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](TRIALS-M1.md#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
-- **UFS shutdown through the second v96 retry.** The 29 distinct retained `0xd085=1`
+  [v97](TRIALS-M1.md#attended-v97-frame-rejection) continued past a
+  separate `0x1569=1` timeout. Exclude it from the lane counts.
+- **UFS shutdown through v97.** The 29 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80,
   [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result) and
@@ -161,7 +167,7 @@ immediately.** See [return risks](#return-risks) before staging.
   [second v96 retry](TRIALS-M1.md#attended-v96-second-retry) timed out
   on `0x8118=0` during shutdown. Exclude these from the `0xd085`
   and startup counts.
-- **Backup failures through the second v96 retry.** Sixteen rescue attempts
+- **Backup failures through v97.** Sixteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29
