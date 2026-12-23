@@ -11512,3 +11512,90 @@ from drm_crtc_handle_vblank. Check coverage before interpreting
 absence. That could explain the timeout but cannot identify the
 latched update. Keep the [latch gate](#offline-v95-latch-evidence)
 closed and mainline frame-start masked. No new register access.
+
+###### Offline D1 panel wait and TE delivery
+
+**What already failed.** The saved v94, v95, v97 and v98 warnings
+all reach `drm_wait_one_vblank+0x2d0` on CRTC 0 with x19=0, x25=1,
+x23=0 and x21=0. The [panel get](#offline-v98-start-ordering-and-panel-wait)
+succeeded. The inner DRM get also succeeded. Its error branch at
++0x50 leads to a different warning. The saved initial count is 1.
+The exhausted wait took the equal-count path, so the final comparison
+still saw 1. This says nothing about the count after that comparison.
+Neither the warning nor the fence measures the electrical TE line.
+
+**Missing evidence.** The [collector](bringup/stock-composer-frame.c)
+increments calls at filtered IRQ entry and reads on every grc_pending.
+It keeps Q only inside the IRQ bracket. The complete v94, v95 and v98
+summaries have one call each and 11, 9 and 9 reads respectively.
+In v98 that one IRQ began after the warning. Its 0x06000001 sample
+cannot date either TE edge. The eight other reads have no retained
+times or values. Do not assign them to the panel wait or assume
+they came from polling. v97 rejected the frame.
+
+**Passive site plan.** Checked saved 4 KiB D1 instructions with
+llvm-objdump and module call relocations. Kernel offsets are relative
+to the named function in the saved Image. Module addresses are text
+offsets. Probe before execution, taking scalar register values only.
+No pointer fetch, new device read, forced reference or IRQ change.
+
+1. Bracket vs_drm vblank-on at 0x44e0/0x44e4 and flush get at
+   0x401c/0x4020. Include the commit-tail get at 0x6a08/0x6a0c
+   and put at 0x6a64. In gs_panel bracket get at 0x8138/0x813c,
+   wait at 0x816c/0x8170 and put at 0x8174/0x8178. Save w0 only
+   for get results. The wait returns void. Match by task across
+   migration. Keep the existing direct and worker callback scopes.
+2. In drm_wait_one_vblank (Image 0xbca42c) take w19 and w0 at
+   +0x50, x25 and x8 at +0x98 and +0x10c, and x0 at +0x158.
+   These are pipe and get result, initial and current counts on
+   the fast and queued comparisons, then the queued wait result.
+   Keep the first and last comparisons and total. Accept an immediate
+   count change without a queued result. Track the inner put at
+   +0x174. The timeout warning follows finish_wait and precedes put.
+   Never probe the warning trap itself.
+3. At dc_hw_enable_vblank_irqs+0x1d4 (0x31860) take w1, w2, w20,
+   w25 and w28. Separate enable from disable, output and destination.
+   Check 0x80004 and bits 25/26 for bank 0 output 0. Keep the
+   0x31790 clear (0x80008, bit 25) separate from the [direct START](#offline-d1-vblank-start-and-overflow)
+   at 0x31894. The clear follows START on that path. It can also
+   occur without START. A clear operand gives no prior bit value.
+   Record runtime suspend reset at 0x2a8c4 as a coverage boundary.
+4. Retain the existing 0x32754 result (w0, offset w21) even outside
+   IRQ 387, including zero. Match nonzero words to the full 0x32768
+   acknowledgment. Separate dc_be_isr 0x4349c/0x43500 from
+   dc_hw_get_interrupt 0x32df0 and vs_dc_handle_interrupts 0x279e8.
+   The latter can follow dc_isr 0x2a49c or the locked check at
+   0x27ea4 from flip wait or disable. Track these callers explicitly.
+   Never feed an outside sample into the frame IRQ or fence join.
+5. For command mode, 0x32ab4 and 0x32af4 set bit 0 of decoded
+   bytes 5 and 6 for status bits 25 and 26 respectively. Capture
+   w21 (display index), w19 (mask) and w8 (decoded byte) at
+   0x3e2b4 and 0x3e394. The selection tests at 0x3e35c (w22)
+   and 0x3e3bc (w8) can skip a call. Pair 0x3e368/0x3e36c and
+   0x3e3d0/0x3e3d4 within that dispatch. The separate 0x3e328
+   path tests byte 2. Require its call before interpreting w0 at
+   0x3e32c, also a branch target. A true return alone cannot prove
+   the count advanced.
+6. In drm_handle_vblank, capture w22 at +0x74 (update) and
+   +0x90 (wake). Inside that update, drm_update_vblank_count+0x1bc
+   (0x327030) has w20 pipe and w23 increment after the atomic add.
+   Both alternative add paths converge here. Avoid the exclusive
+   loop. Correlate with the waiter's own samples. An IRQ before the
+   baseline or after the last comparison cannot satisfy that wait.
+
+**Decision rule.** First distinguish a clear or a non-IRQ consumer
+from dispatch during the wait. Then distinguish a skipped TE selection,
+a false DRM return, an accepted call without a counted increment,
+and an increment with a waiter race. With no in-window status sample,
+report delivery unobserved. Neither a missing electrical edge nor a
+masked interrupt follows from silence. Prior stock Perfetto runs
+could not find the generic DRM events, so do not depend on them.
+
+**Capture limits.** Use a separate bounded summary on the same mono
+clock. Keep first and last times, counts and one complete causal chain.
+Scope nested IRQs by CPU and invocation, tasks by TID. Reject ambiguous
+ordering, unmatched pairs, registration failures, missed probes,
+truncation or loss. Keep the v98 frame checks independent. Its profile
+bitmap and the 69-byte synthetic relay margin cannot accommodate an
+unbounded extension. Budget and test the relay before a trial. All
+sites still need live registration checks. Leave frame-start masked.
