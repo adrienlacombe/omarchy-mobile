@@ -58,7 +58,11 @@ static const char *const rules[] = {
     "^" EXEC "frame ops2" OPS,
     "^" EXEC "frame end events=" NUM " calls=" NUM " reads=" NUM " first=" TIME " bits=" NUM " joined=[01]"
         " vb=[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}/[0-9]{1,4},[0-9]{1,4},[0-9]{1,4} last=[FWV-][0-9a-f]{8}$",
-    "^" EXEC "frame unavailable$",
+    "^" EXEC "frame unavailable( reason=(stop-open|stop-write|cpu-open|cpu-read|cpu-range|cpu-empty"
+        "|stats-open|stats-read|stats-duplicate|stats-missing|overrun|commit-overrun|dropped"
+        "|trace-open|trace-read|profile-open|profile-read|irq|limit|short-line|lost|header|entries"
+        "|parse|time|hal|event|event-[ECHLDBSPAMNORTXFWGVIZ]|pending|interrupt|signal"
+        "|profile-line|profile-duplicate|profile-fields|profile-miss|profile-hits|profile-missing))?$",
 };
 enum { SERVICE_ROW, PATH_ROW, CLIENT_ROW, PROFILE_ROW, COUNT_ROW, FRAME_ROW };
 static regex_t allow[COUNT(rules)], prefix, boot;
@@ -86,7 +90,7 @@ static void record(char *line, bool relay)
         if (!regexec(&allow[i], line, 0, NULL, 0))
             break;
     if (i == COUNT(rules)) {
-        if (relay)
+        if (relay || !strncmp(line, EXEC "frame unavailable", sizeof(EXEC "frame unavailable") - 1))
             saved.invalid = true;
         return;
     }

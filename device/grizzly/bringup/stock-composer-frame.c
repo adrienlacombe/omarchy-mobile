@@ -380,7 +380,26 @@ static bool consume(struct window *w, struct record *r)
     return true;
 }
 
-static bool intact(FILE *trace, FILE *profile, struct window *w)
+/* Return the first failed check. Only fixed tokens reach the recovery log.
+ * A site suffix comes from the compiled table, never from the trace text. */
+static const char *event_failure(const struct record *r)
+{
+    int index = site(r->event);
+    if (index >= 0) {
+        static char token[8];
+        snprintf(token, sizeof(token), "event-%c", SITES[index]);
+        return token;
+    }
+    if (!strcmp(r->event, "grc_pending"))
+        return "pending";
+    if (!strcmp(r->event, "irq_handler_entry") || !strcmp(r->event, "irq_handler_exit"))
+        return "interrupt";
+    if (!strcmp(r->event, "dma_fence_signaled"))
+        return "signal";
+    return "event";
+}
+
+static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
 {
     char line[1024], name[80];
     unsigned have = 0, written = 0, headers = 0, seen = 0;
@@ -388,46 +407,75 @@ static bool intact(FILE *trace, FILE *profile, struct window *w)
     double last = 0;
     for (unsigned n = 0; fgets(line, sizeof(line), trace); n++) {
         struct record r;
-        if (n >= MAX_LINES || !strchr(line, '\n') || strstr(line, "LOST EVENTS"))
-            return false;
+        if (n >= MAX_LINES)
+            return "limit";
+        if (!strchr(line, '\n'))
+            return "short-line";
+        if (strstr(line, "LOST EVENTS"))
+            return "lost";
         if (*line == '#') {
-            if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u", &have, &written) == 2)
-                headers++;
+            if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u", &have, &written) == 2 &&
+                ++headers != 1)
+                return "header";
             continue;
         }
         if (*line == '\n')
             continue;
-        if (!parse_record(line, &r) || !isfinite(r.time) || r.time <= 0 ||
-            r.time < last || r.time >= 120 || !consume(w, &r))
-            return false;
+        if (!parse_record(line, &r))
+            return "parse";
+        if (!isfinite(r.time) || r.time <= 0 || r.time < last || r.time >= 120)
+            return "time";
+        if (!consume(w, &r))
+            return event_failure(&r);
         last = r.time;
         w->events++;
     }
+    if (ferror(trace))
+        return "trace-read";
+    if (headers != 1)
+        return "header";
+    if (have != written || have != (unsigned)w->events)
+        return "entries";
+    if (!w->pid)
+        return "hal";
     while (fgets(line, sizeof(line), profile)) {
         if (!strchr(line, '\n') || sscanf(line, "%79s", name) != 1)
-            return false;
+            return "profile-line";
         unsigned bit = !strcmp(name, "grc_pending") ? 1 : !strcmp(name, "grc_mode") ? 2 : 0;
         int index = site(name);
         if (index >= 0)
             bit = 4U << index;
         if (bit) {
-            if ((seen & bit) || sscanf(line, "%*s %lu %lu", &hits, &missed) != 2 || missed ||
-                (index >= 0 && hits < w->hits[index]) ||
+            if (seen & bit)
+                return "profile-duplicate";
+            if (sscanf(line, "%*s %lu %lu", &hits, &missed) != 2)
+                return "profile-fields";
+            if (missed)
+                return "profile-miss";
+            if ((index >= 0 && hits < w->hits[index]) ||
                 (bit == 1 && hits < (unsigned)w->pending_reads))
-                return false;
+                return "profile-hits";
             seen |= bit;
         }
     }
-    return !ferror(trace) && !ferror(profile) && seen == (4U << COUNT(w->hits)) - 1 && headers == 1 &&
-           have == written && have == (unsigned)w->events && w->pid;
+    if (ferror(profile))
+        return "profile-read";
+    return seen == (4U << COUNT(w->hits)) - 1 ? NULL : "profile-missing";
 }
 
-static bool report(FILE *trace, FILE *profile, int irq, void (*emit)(const char *))
+static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(const char *))
 {
     struct window w = { .irq = irq };
     char line[232];
-    if (!trace || !profile || irq <= 0 || !intact(trace, profile, &w))
-        return false;
+    if (!trace)
+        return "trace-open";
+    if (!profile)
+        return "profile-open";
+    if (irq <= 0)
+        return "irq";
+    const char *failure = trace_failure(trace, profile, &w);
+    if (failure)
+        return failure;
     struct attempt *a = &w.first;
     bool joined = a->blobs == 1 && a->fences == 1 && a->exit;
     /* An earlier in-flight modeset could still succeed. Keep the
@@ -454,11 +502,11 @@ static bool report(FILE *trace, FILE *profile, int irq, void (*emit)(const char 
     snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d%s",
              w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined, summary);
     emit(line);
-    return true;
+    return NULL;
 }
 
 /* A full non-overwriting ring can discard new events without an overrun. */
-static bool stats_ok(FILE *stats)
+static const char *stats_failure(FILE *stats)
 {
     char line[160];
     unsigned seen = 0;
@@ -467,11 +515,15 @@ static bool stats_ok(FILE *stats)
         unsigned bit = sscanf(line, "overrun: %lu", &count) == 1 ? 1 :
                        sscanf(line, "commit overrun: %lu", &count) == 1 ? 2 :
                        sscanf(line, "dropped events: %lu", &count) == 1 ? 4 : 0;
-        if (bit && (count || (seen & bit)))
-            return false;
+        if (bit && (seen & bit))
+            return "stats-duplicate";
+        if (bit && count)
+            return bit == 1 ? "overrun" : bit == 2 ? "commit-overrun" : "dropped";
         seen |= bit;
     }
-    return seen == 7 && !ferror(stats);
+    if (ferror(stats))
+        return "stats-read";
+    return seen == 7 ? NULL : "stats-missing";
 }
 
 #ifdef FRAME_REPLAY
@@ -485,56 +537,74 @@ int main(void)
     while (fgets(line, sizeof(line), stdin) && strcmp(line, "--\n"))
         fputs(line, profile);
     rewind(profile);
-    if (!stats_ok(profile))
-        return 1;
+    const char *failure = stats_failure(profile);
     rewind(profile);
-    return !report(stdin, profile, 439, print_line);
+    if (!failure)
+        failure = report(stdin, profile, 439, print_line);
+    if (failure)
+        fprintf(stderr, "frame unavailable reason=%s\n", failure);
+    return failure != NULL;
 }
 #else
-static bool buffers_ok(void)
+static const char *buffer_failure(void)
 {
     DIR *dir = opendir(RING "/per_cpu");
     if (!dir)
-        return false;
-    bool ok = true;
+        return "cpu-open";
+    const char *failure = NULL;
     unsigned seen = 0;
     for (;;) {
         errno = 0;
         struct dirent *item = readdir(dir);
         if (!item) {
-            ok = !errno;
+            if (errno)
+                failure = "cpu-read";
             break;
         }
         if (strncmp(item->d_name, "cpu", 3))
             continue;
         char path[64];
         if (++seen > MAX_CPUS || strlen(item->d_name) > 8) {
-            ok = false;
+            failure = "cpu-range";
             break;
         }
         snprintf(path, sizeof(path), "%.8s/stats", item->d_name);
         int fd = openat(dirfd(dir), path, O_RDONLY | O_CLOEXEC);
         FILE *stats = fd >= 0 ? fdopen(fd, "r") : NULL;
-        ok = stats && stats_ok(stats);
+        failure = stats ? stats_failure(stats) : "stats-open";
         if (stats) fclose(stats);
         else if (fd >= 0) close(fd);
-        if (!ok)
+        if (failure)
             break;
     }
     closedir(dir);
-    return ok && seen;
+    return failure ? failure : seen ? NULL : "cpu-empty";
 }
 
 void collect_frame(int irq, void (*emit)(const char *))
 {
     int fd = open(RING "/tracing_on", O_WRONLY | O_CLOEXEC);
-    bool stopped = fd >= 0 && write(fd, "0\n", 2) == 2;
-    if (fd >= 0) close(fd);
-    FILE *trace = stopped && buffers_ok() ? fopen(RING "/trace", "r") : NULL;
-    FILE *profile = fopen(FS "/kprobe_profile", "r");
-    if (!report(trace, profile, irq, emit))
-        emit("frame unavailable");
-    if (trace) fclose(trace);
-    if (profile) fclose(profile);
+    const char *failure = NULL;
+    if (fd < 0)
+        failure = "stop-open";
+    else {
+        if (write(fd, "0\n", 2) != 2)
+            failure = "stop-write";
+        close(fd);
+    }
+    if (!failure)
+        failure = buffer_failure();
+    if (!failure) {
+        FILE *trace = fopen(RING "/trace", "r");
+        FILE *profile = fopen(FS "/kprobe_profile", "r");
+        failure = report(trace, profile, irq, emit);
+        if (trace) fclose(trace);
+        if (profile) fclose(profile);
+    }
+    if (failure) {
+        char line[64];
+        snprintf(line, sizeof(line), "frame unavailable reason=%s", failure);
+        emit(line);
+    }
 }
 #endif

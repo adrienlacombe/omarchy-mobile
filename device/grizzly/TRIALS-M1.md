@@ -11260,3 +11260,44 @@ code where applicable. Never print raw trace fields or addresses.
 Extend the [relay allowlist](bringup/stock-composer-retain.c) and test
 the legacy fallback, every reason, malformed reasons and second relay.
 Reject partial results as before. No new probes or MMIO are needed.
+
+###### Offline v97 frame rejection relay
+
+The [collector](bringup/stock-composer-frame.c) now emits
+`frame unavailable reason=<token>` on its first failed check. The
+token identifies a failed predicate or stage, not the underlying
+hardware cause. For example, `event-Z` means the overflow event
+failed validation. A valid sample with a mismatched route still
+gives `ov=unknown`. Missing fence evidence alone still gives
+`joined=0`. No raw input, address or arbitrary event name is copied.
+
+The [recovery relay](bringup/stock-composer-retain.c) accepts one
+legacy or reason-bearing fallback in place of the ordered eight rows.
+Malformed reasons, duplicates, mixed results and CRC errors fail
+closed. The timer precedes recovery. Only confirmed rescue evidence
+permits fresh startup. Re-entry with recovered or incomplete evidence
+suppresses startup.
+
+**Offline checks.** The [frame](bringup/test-stock-composer-frame.py)
+and [relay](bringup/test-stock-composer-retain.py) suites passed natively
+and with address and undefined behavior sanitizers. All 57 allowed
+reasons and the legacy fallback survived a second relay. In a separate
+host harness with the tracefs root redirected, 15 rejected inputs
+reported the expected reason. Six accepted summaries matched v96
+byte for byte. Substituting each of the 15 reasons into the saved
+v96 console with the new tag passed CRC and second relay checks
+within 5,912 of 7,680 budgeted bytes. These synthetic cases do not
+identify which check failed on v96.
+
+**Build.** Only the arm64 collector changed among 46 archive entries.
+The probe setup, init, NV guard, 120-second return, payload and other
+four images matched v96. No MMIO reads added. The five hashes, signed
+init_boot, ramdisk round trip and saved layout checks passed. The
+initrd allowance ends at 0x891b6f8c below 0x8a000000. No live test.
+
+**Attended acceptance.** Follow the [backup and return gates](BRINGUP-M1.md#before-every-trial).
+Require a fresh verified backup and separate approval. Compare the
+direct console and DropBox copy where available. If B re-enters,
+verify source identity, order and CRC without resending the payload.
+Do not infer a frame or fence from a rejection. On success apply the
+[v96 checks](#offline-v96-vblank-start-and-overflow) unchanged.

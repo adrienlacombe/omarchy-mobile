@@ -176,6 +176,34 @@ def exercise(binary):
                 valid.replace("grc_Z 40 0", "grc_Z 40 1"),
                 valid.replace("grc_I 40 0\n", "")):
         run(bad, 1)
+    # Report the first failed predicate without leaking any raw fields.
+    def rejection(data, reason):
+        p = subprocess.run([binary], input=data, text=True, capture_output=True, timeout=15)
+        assert p.returncode == 1 and not p.stdout
+        assert p.stderr == f"frame unavailable reason={reason}\n", p.stderr
+
+    rejection(valid.replace("word=0x0", "word=(fault)"), "event-Z")
+    rejection(valid.replace("arg=0xb6000", "arg=0xb6004"), "event-V")
+    rejection(trace(START + direct[:1] * 2), "event-F")
+    rejection(valid.replace("grc_Z 40 0", "grc_Z 40 1"), "profile-miss")
+    rejection(valid.replace("grc_Z 40 0", "grc_Z 0 0"), "profile-hits")
+    rejection(valid.replace("grc_Z 40 0\n", ""), "profile-missing")
+    rejection(valid.replace("grc_Z 40 0", "grc_Z bad"), "profile-fields")
+    rejection(valid.replace("grc_Z 40 0", "grc_Z 40 0\ngrc_Z 40 0"), "profile-duplicate")
+    rejection(trace([]), "hal")
+    rejection(raw.replace("entries-written:", "other:"), "header")
+    rejection(raw.replace("entries-written: ", "entries-written: 9"), "entries")
+    rejection(raw.replace("51.000001", "120.000000"), "time")
+    rejection(raw + "private\n", "parse")
+    rejection(raw + "LOST EVENTS\n", "lost")
+    rejection(raw + "truncated", "short-line")
+    broken = valid.replace("word=0x0", "word=(fault)").replace("grc_Z 40 0", "grc_Z 40 1")
+    rejection(broken, "event-Z")
+    rejection(broken.replace("dropped events: 0", "dropped events: 1"), "dropped")
+    rejection(broken.replace("commit overrun: 0", "commit overrun: 1"), "commit-overrun")
+    rejection(broken.replace("overrun: 0", "overrun: 1", 1), "overrun")
+    rejection(broken.replace("overrun: 0\n", "overrun: 0\noverrun: 0\n", 1), "stats-duplicate")
+    rejection(broken.replace("dropped events: 0\n", ""), "stats-missing")
     return result
 
 

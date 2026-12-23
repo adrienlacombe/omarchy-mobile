@@ -33,10 +33,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Pause unchanged v96 retries.** The [offline replay](TRIALS-M1.md#offline-v96-frame-rejection)
-   reproduced the same rejection through multiple checks. Preserve
-   the first failure reason in the collector and recovery relay before
-   another attended boot. Keep all existing integrity checks.
+1. **Use [v97](TRIALS-M1.md#offline-v97-frame-rejection-relay) for the next
+   separately approved capture.** The [v96 replay](TRIALS-M1.md#offline-v96-frame-rejection)
+   found several ways to produce the same fallback. Check for the first
+   rejection reason or a complete eight-row summary. A reason alone
+   cannot establish scanout. Never repeat startup to fill a missing row.
    The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
    places both failures before the display probes arm. A missing USB
    endpoint alone cannot identify the cause. Check inventory first.

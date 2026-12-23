@@ -73,7 +73,29 @@ def exercise(binary, collector):
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
     first = console(rows)
-    assert b"frame unavailable" in run(first.replace(console(frame), console([EXEC + "frame unavailable"])), 2)
+    # A rejected window is one row, never part of a successful summary.
+    # Check every permitted token through the original and a second relay.
+    reasons = ("stop-open stop-write cpu-open cpu-read cpu-range cpu-empty "
+               "stats-open stats-read stats-duplicate stats-missing overrun commit-overrun dropped "
+               "trace-open trace-read profile-open profile-read irq limit short-line lost header entries "
+               "parse time hal event pending interrupt signal profile-line profile-duplicate "
+               "profile-fields profile-miss profile-hits profile-missing").split()
+    reasons += ["event-" + site for site in cases["SITES"]]
+    fallback = EXEC + "frame unavailable"
+    for reason in [""] + reasons:
+        row = fallback + (" reason=" + reason if reason else "")
+        result = run(first.replace(console(frame), console([row])), 2)
+        assert result.count(row.encode() + b"\n") == 1
+        copied = [line.removeprefix("<6>") for line in result.decode().splitlines()]
+        again = console([BOOT + "c"*32] + copied)
+        assert run(again, 2) == result
+    for suffix in ("", "event-Y", "private", "time extra", "time reason=lost", "0x1234"):
+        bad = console([fallback + " reason=" + suffix])
+        run(first.replace(console(frame), bad), 1)
+        run(first + bad, 1)
+    run(first + console([fallback + " reason=lost"]), 1)
+    run(first.replace(console(frame), console([fallback, fallback + " reason=time"])), 1)
+    run(again.replace(b"reason=event-Z", b"reason=event-I"), 1)  # CRC mismatch
     for bad in (first.replace(console(frame), b""), first.replace(b"pid=101", b"pid=102"),
                 first.replace(b"seqno=12", b"seqno=bad"), first.replace(console(frame), console(frame[::-1]))):
         run(bad, 1)
