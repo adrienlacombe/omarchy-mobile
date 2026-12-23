@@ -11190,6 +11190,8 @@ frame-start unchanged. Keep dedicated UFS trials closed.
 
 ###### Attended v96 second retry
 
+Slot B boot requested on 2026-12-23 at 16:34:04 UTC (host clock).
+
 Adrien Lacombe approved a fresh shared-store NV backup, one unchanged
 v96 retry and the return to stock A.
 
@@ -11304,6 +11306,8 @@ Do not infer a frame or fence from a rejection. On success apply the
 
 ###### Attended v97 frame rejection
 
+Slot B boot requested on 2026-12-23 at 18:18:50 UTC (host clock).
+
 Adrien Lacombe approved one fresh shared-store backup rescue, one v97
 trial and the return to stock A. All nine read-only, unmounted
 partitions passed phone and independent host verification. The compact
@@ -11326,7 +11330,9 @@ preserved the synthetic fence join. The marker alone does not identify
 the caller or prove a disable. No START, overflow or matching fence
 can be inferred. The older v96 fallback remains unattributed.
 
-**Recovery.** The timer requested restart at 120.004978 s. Fastboot
+**Recovery.** The timer requested restart at 120.004978 s.
+Neither the console nor DropBox showed a UFS error from that request
+through context save at 120.027467 s. Fastboot
 showed two B tries remaining after one fixture boot. No B re-entry
 was observed. Stock A passed postflight with SELinux enforcing.
 
@@ -11420,6 +11426,8 @@ to a complete summary. Retain the first rejection otherwise. Never
 infer a fence from a close or resend on B re-entry.
 
 ###### Attended v98 idle closes and CRTC fence
+
+Slot B boot requested on 2026-12-23 at 19:23:29 UTC (host clock).
 
 Adrien Lacombe approved one fresh rescue and one v98 trial. Both
 the shared-store and standalone backups verified all nine partitions
