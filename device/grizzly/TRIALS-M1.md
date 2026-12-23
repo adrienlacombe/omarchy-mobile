@@ -11187,3 +11187,29 @@ A driver fix needs evidence of the active command and interrupt path
 before expiry. If another Composer capture is approved, keep its NV
 gate, return timer, power settings, routing and masked mainline
 frame-start unchanged. Keep dedicated UFS trials closed.
+
+###### Attended v96 second retry
+
+Adrien Lacombe approved a fresh shared-store NV backup, one unchanged
+v96 retry and the return to stock A.
+
+**Rescue.** The fresh standalone and shared-store backups passed
+phone and independent host checks for all nine read-only, unmounted
+partitions. Both modem references verified. The reader recovered
+serial framing twice. Fastboot returned after one rescue attempt.
+Stock A was selected and verified before staging.
+
+**Unchanged fixture.** The two captured 0x1560 writes returned zero.
+The fixture verified all 131,027,802 payload bytes. The console
+matched the v96 tag. The shorter Android DropBox copy omitted the tag.
+Both recorded Composer publication at 50.164512 s, client success at
+55.562554 s and a CRTC 0 vblank wait timeout at 55.748813 s.
+Both reported `frame unavailable` at 62.011270 s. The collector
+reports the same message for missing inputs and failed integrity
+checks. Neither START path, overflow, first scanout nor the matching
+fence can be inferred from this run.
+
+**Return.** The 120-second timer requested restart at 120.005192 s.
+A UIC timeout at 120.545025 s preceded the failed `0x8118=0` write
+at 120.545081 s. Fastboot showed two B tries remaining after one
+fixture boot. Stock A passed postflight with SELinux enforcing.
