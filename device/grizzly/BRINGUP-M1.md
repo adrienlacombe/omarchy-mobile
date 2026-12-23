@@ -5,9 +5,10 @@
 
 ## Where it stands
 
-**[v97](TRIALS-M1.md#attended-v97-frame-rejection) identified a
-zero-TID vblank close marker as the first frame rejection.** Composer
-published and created a client. The matching fence remains unverified.
+**[v98](TRIALS-M1.md#attended-v98-idle-closes-and-crtc-fence) matched
+the output-0 fence after three isolated idle closes.** Two direct
+vblank START writes bracketed a CRTC 0 vblank wait timeout. The
+overflow sample was zero. Which shadow update latched remains open.
 Stock A passed postflight after one B attempt.
 
 **The [second v96 retry](TRIALS-M1.md#attended-v96-second-retry)
@@ -38,18 +39,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Use [v98](TRIALS-M1.md#offline-v98-isolated-idle-close) for the next
-   separately approved capture.** Check for `idle-format`, `idle-active`,
-   another first rejection or a complete frame summary. An `idleG`
-   count alone establishes neither the caller nor a frame-start.
-   The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
-   places both failures before the display probes arm. A missing USB
-   endpoint alone cannot identify the cause. Check inventory first.
-   After separate approval and a fresh verified NV backup, compare
-   direct and worker vblank START writes with commit and software READY.
-   Require a matched overflow sample alongside the output-0 fence.
-   The [callback audit](TRIALS-M1.md#offline-d1-vblank-start-and-overflow)
-   found a writer outside the v95 probes. Even zero overflow cannot
+1. **Compare the two direct START writes with software READY and
+   the CRTC 0 wait offline.** The [v98 sequence](TRIALS-M1.md#attended-v98-idle-closes-and-crtc-fence)
+   places both writes before READY. Check which requests could still
+   be pending at the matched interrupt. Even zero overflow cannot
    establish which update latched.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed with unknown latch ID zero while that evidence is missing.
@@ -136,7 +129,7 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Failure counts
 
-- **UFS startup through v97.** Twelve lane writes
+- **UFS startup through v98.** Twelve lane writes
   timed out across twelve boots. Ten failed setting `0x1560=2`. Nine were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry,
   [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup),
@@ -157,7 +150,7 @@ immediately.** See [return risks](#return-risks) before staging.
   captured both selectors twice with all four results successful.
   [v97](TRIALS-M1.md#attended-v97-frame-rejection) continued past a
   separate `0x1569=1` timeout. Exclude it from the lane counts.
-- **UFS shutdown through v97.** The 29 distinct retained `0xd085=1`
+- **UFS shutdown through v98.** The 29 distinct retained `0xd085=1`
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80,
   [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result) and
@@ -167,7 +160,7 @@ immediately.** See [return risks](#return-risks) before staging.
   [second v96 retry](TRIALS-M1.md#attended-v96-second-retry) timed out
   on `0x8118=0` during shutdown. Exclude these from the `0xd085`
   and startup counts.
-- **Backup failures through v97.** Sixteen rescue attempts
+- **Backup failures through v98.** Sixteen rescue attempts
   ended without a verified backup. Eleven failed at the USB reader or
   transport. Five never yielded a verified reader (shader, v16, v17 retry,
   v25 and one v29 attempt), three readers exited with status 15 (two v29

@@ -11418,3 +11418,38 @@ Require separate approval and a fresh verified NV backup. Compare
 console and DropBox evidence. Apply the [v96 checks](#offline-v96-vblank-start-and-overflow)
 to a complete summary. Retain the first rejection otherwise. Never
 infer a fence from a close or resend on B re-entry.
+
+###### Attended v98 idle closes and CRTC fence
+
+Adrien Lacombe approved one fresh rescue and one v98 trial. Both
+the shared-store and standalone backups verified all nine partitions
+against the phone and independently on the Mac. The manifests matched.
+Both captured 0x1560 writes succeeded. The fixture verified 131,027,802
+payload bytes. Composer published at 50.102648 s and reported client
+success at 55.346014 s.
+
+**Attribution.** The console tag matched. The shorter fresh DropBox
+entry omitted the tag but all eight frame rows matched exactly.
+The [isolated close rule](#offline-v98-isolated-idle-close) counted
+three closes across 85 events with one call and nine pending reads.
+The aggregate gives no individual close times. The operation window
+had prior=0 and cut=0. No START was recorded before submission from
+ring arm. Two direct START writes at 55.420549 and 55.646497 s
+bracketed the CRTC 0 vblank wait timeout at 55.528874 s. No worker
+or unattributed START was counted. R and T followed at 55.646581
+and 55.646587 s.
+
+**Fence.** Submission at 55.390204 s had one blob and one fence,
+CRTC:32-Out_ctrl0 context 1 sequence 1 initialized at 55.390275 s.
+CPU 0 entered IRQ 387 at 55.650821 s. Pending was 0x06000001 at
+55.650835 s, followed by the clear at 55.650838 s and a zero
+overflow sample at 55.650847 s. The fence signaled at 55.650880 s,
+before handled exit at 55.650883 s and return at 55.650925 s.
+The collector reported joined=1. This confirms the stock fence
+sequence. The later overflow sample cannot identify the latched
+shadow update or prove visible scanout. Keep mainline frame-start
+masked.
+
+**Return.** Warm return was requested at 120.005120 s. Fastboot
+reported Volume Down and one B attempt. No re-entry was observed.
+Stock A passed the baseline postflight.
