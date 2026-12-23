@@ -38,10 +38,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Review zero-TID G handling offline.** Check whether an unpaired
-   close can be safely distinguished from an active enable callback.
-   Test cross-CPU idle events, migration and nested callbacks. Never
-   attach a zero-TID event to a worker by guessing its identity.
+1. **Keep the [zero-TID close rule](TRIALS-M1.md#offline-v97-zero-tid-close)
+   narrow.** Validate the idle prefix before splitting the record.
+   Count an isolated G without changing ownership. Reject ambiguous
+   closes and zero-TID opens or START writes. Distinguish an unknown
+   prefix from an active scope in the next diagnostic.
    The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
    places both failures before the display probes arm. A missing USB
    endpoint alone cannot identify the cause. Check inventory first.

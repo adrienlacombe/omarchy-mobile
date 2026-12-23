@@ -11329,3 +11329,47 @@ can be inferred. The older v96 fallback remains unattributed.
 **Recovery.** The timer requested restart at 120.004978 s. Fastboot
 showed two B tries remaining after one fixture boot. No B re-entry
 was observed. Stock A passed postflight with SELinux enforcing.
+
+###### Offline v97 zero-TID close
+
+**Evidence boundary.** G is the shared return at 0x412e0. The
+[callback audit](#offline-d1-vblank-start-and-overflow) shows a
+disable can reach it without F or W. The v97 fallback preserved
+neither the original task prefix nor open scopes. A zero parsed TID
+alone cannot establish an idle task, a disable or an inactive scope.
+
+As a comparison, Linux tree 228a38705 prints the idle command for
+PID zero in `kernel/trace/trace_sched_switch.c`. With TGID recording,
+`kernel/trace/trace_output.c` prints seven dashes for a missing TGID.
+The DRM disable timer can call the disable hook on last reference
+release (`drivers/gpu/drm/drm_vblank.c`). This makes an idle-context
+close plausible. The stock D1 output format and caller remain unproven.
+
+**Conservative rule tested outside the fixture.** The current
+[parser](bringup/stock-composer-record.h) defaults an unreadable TGID
+to zero and accepts an integer prefix for TID. Check the entire idle
+command, exact zero PID and missing-TGID placeholder before splitting
+the line. Fail closed on any other zero-TID form. In the
+[frame collector](bringup/stock-composer-frame.c), allow only G and
+only with every callback slot empty across all CPUs. Keep the event
+and profile hit in the counts. Return before slot lookup because zero
+also denotes a free slot. Never allocate, clear, synthesize or inherit
+ownership, sample a START or advance IRQ state on this path. Preserve
+positive-TID migration, unmatched V attribution and all integrity gates.
+
+**Host replay.** A sanitizer build of the isolated model passed the v97
+frame suite. Interleaving the three direct and three worker events in
+order gives 20 schedules. Inserting one idle G at seven positions on
+two CPUs, with START migrated, gave 280 cases. The 84 outside both
+scopes matched v97 byte for byte with an unrelated positive-TID close
+at the same position. The other 196 rejected G, even where an unrelated
+worker might have been active. Repeated idle closes across CPUs and
+eight positions around the IRQ preserved the join. Malformed identities,
+zero-TID F/W/V, nested opens, losses, profile failures and a malformed
+overflow record still rejected. An unowned positive-TID V stayed
+unattributed.
+
+**Next diagnostic.** Report unknown idle format and open-scope conflict
+separately. Count accepted idle closes in a bounded summary and check
+the relay budget and CRC before use. Do not retain task names or raw
+records. No probe, MMIO, fixture or device changes in this investigation.
