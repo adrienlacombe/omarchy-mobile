@@ -73,11 +73,24 @@ def exercise(binary, collector):
     rows += [EXEC + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
     first = console(rows)
+    idle_input = cases["idle_trace"](client + mode + [cases["IDLE_G"]] + done + irq)
+    idle_output = subprocess.check_output([collector], input=idle_input, text=True, timeout=15)
+    idle_rows = [EXEC + line for line in idle_output.splitlines()]
+    assert idle_rows[-1].endswith(" idleG=1")
+    packet = first.replace(console(frame), console(idle_rows))
+    relay = run(packet, 2)
+    assert relay.count(b" idleG=1\n") == 1
+    copied = [line.removeprefix("<6>") for line in relay.decode().splitlines()]
+    again = console([BOOT + "c"*32] + copied)
+    assert run(again, 2) == relay
+    run(again.replace(b"idleG=1", b"idleG=2"), 1)
+    for count in (b"0", b"01", b"-1", b"14", b"131073", b"1 idleG=2", b"1 extra"):
+        run(packet.replace(b"idleG=1", b"idleG=" + count), 1)
     # A rejected window is one row, never part of a successful summary.
     # Check every permitted token through the original and a second relay.
     reasons = ("stop-open stop-write cpu-open cpu-read cpu-range cpu-empty "
                "stats-open stats-read stats-duplicate stats-missing overrun commit-overrun dropped "
-               "trace-open trace-read profile-open profile-read irq limit short-line lost header entries "
+               "trace-open trace-read profile-open profile-read idle-format idle-active irq limit short-line lost header entries "
                "parse time hal event pending interrupt signal profile-line profile-duplicate "
                "profile-fields profile-miss profile-hits profile-missing").split()
     reasons += ["event-" + site for site in cases["SITES"]]

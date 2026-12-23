@@ -38,6 +38,14 @@ def trace(rows):
         for i, (tid, data) in enumerate(rows))
 
 
+IDLE_G = (0, "grc_G: (vs_drm)")
+IDLE_PREFIX = "          <idle>-0       (-------)"
+
+
+def idle_trace(rows):
+    return trace(rows).replace("worker-0 ( 0)", IDLE_PREFIX)
+
+
 def exercise(binary):
     def run(data, expected=0):
         p = subprocess.run([binary], input=data, text=True, capture_output=True, timeout=15)
@@ -204,6 +212,40 @@ def exercise(binary):
     rejection(broken.replace("overrun: 0", "overrun: 1", 1), "overrun")
     rejection(broken.replace("overrun: 0\n", "overrun: 0\noverrun: 0\n", 1), "stats-duplicate")
     rejection(broken.replace("dropped events: 0\n", ""), "stats-missing")
+    # Only an exact idle G with no live callback can be counted.
+    def with_idle(extra):
+        return idle_trace(START + MODE + extra + overflow_irq() + RETURN)
+
+    isolated = with_idle([IDLE_G])
+    control = isolated.replace(IDLE_PREFIX + " [002] d.... 51.000007: grc_G",
+                               "worker-712 ( 712) [002] d.... 51.000007: grc_G")
+    assert control != isolated
+    assert run(isolated) == run(control).rstrip() + " idleG=1\n"
+    assert "vb=0,0,0/0,0,1" in run(with_idle([IDLE_G, direct[1]]))
+    repeated = with_idle([IDLE_G, IDLE_G]).replace(IDLE_PREFIX + " [002]", IDLE_PREFIX + " [003]", 1)
+    assert run(repeated).endswith(" idleG=2\n")
+    for prefix in ("worker-0 ( 0)", IDLE_PREFIX.replace("0 ", "0x "),
+                   IDLE_PREFIX.replace("-------", "      1"), IDLE_PREFIX.replace("-------", "unknown"),
+                   IDLE_PREFIX.lstrip(), IDLE_PREFIX.replace("-0", "-00")):
+        rejection(isolated.replace(IDLE_PREFIX, prefix, 1), "idle-format")
+    for path in (direct, worker):
+        for i in (1, 2):
+            conflict = with_idle(path[:i] + [IDLE_G] + path[i:])
+            rejection(conflict, "idle-active")
+            rejection(conflict.replace(IDLE_PREFIX + " [002]", IDLE_PREFIX + " [003]", 1), "idle-active")
+            rejection(conflict.replace(IDLE_PREFIX, "worker-0 ( 0)", 1), "idle-format")
+        rejection(with_idle(path[:1] + path), "event-" + path[0][1][4])
+    for code in "FWV":
+        rejection(isolated.replace("grc_G:", "grc_" + code + ":"), "event-" + code)
+    rejection(isolated.replace("grc_G 40 0", "grc_G 0 0"), "profile-hits")
+    rejection(isolated.replace("grc_G 40 0", "grc_G 40 1"), "profile-miss")
+    rejection(isolated.replace("grc_G 40 0\n", ""), "profile-missing")
+    rejection(isolated.replace("dropped events: 0", "dropped events: 1"), "dropped")
+    rejection(isolated.replace("word=0x0", "word=(fault)"), "event-Z")
+    for i in range(len(bracket) + 1):
+        inside = idle_trace(START + MODE + bracket[:i] + [IDLE_G] + bracket[i:] + RETURN)
+        summary = run(inside)
+        assert "joined=1" in summary and "ov=00000000@" in summary and summary.endswith(" idleG=1\n")
     return result
 
 

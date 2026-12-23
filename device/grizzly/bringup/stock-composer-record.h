@@ -15,6 +15,7 @@
 
 struct record {
     int cpu, tid, tgid;
+    bool idle_prefix;
     double time;
     char event[40];
     const char *data;
@@ -37,6 +38,9 @@ static bool parse_record(char *line, struct record *r)
     strcpy(r->event, event);
     r->data = cpu + payload;
     *cpu = '\0';
+    /* Match the complete ftrace task fields before splitting them. A
+     * numeric prefix or a failed TGID conversion cannot establish idle. */
+    r->idle_prefix = !strcmp(line, "          <idle>-0       (-------)");
     tgid_end = strrchr(line, ')');
     tgid = strrchr(line, '(');
     if (!tgid || !tgid_end || tgid >= tgid_end)

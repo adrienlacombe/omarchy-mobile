@@ -46,7 +46,7 @@ struct window {
     int lost;
     int pid, client, result, irq, events, calls, pending_reads;
     double start, finish, first_pending;
-    unsigned first_bits;
+    unsigned first_bits, idle_closes;
     struct { int tid; char path; } callbacks[MAX_THREADS];
     struct attempt threads[MAX_THREADS], first;
     struct {
@@ -164,8 +164,17 @@ static bool irq_probe(struct window *w, struct record *r, char code)
  * reaches G. V without a known caller remains visible as unattributed. */
 static bool vblank(struct window *w, struct record *r, char *code)
 {
-    if (!r->tid)
-        return false;
+    if (!r->tid) {
+        /* Zero is also the free-slot sentinel. An idle close must never
+         * touch a slot, even on a different CPU from the opener. */
+        if (*code != 'G' || !r->idle_prefix)
+            return false;
+        for (size_t i = 0; i < COUNT(w->callbacks); ++i)
+            if (w->callbacks[i].tid)
+                return false;
+        w->idle_closes++;
+        return true;
+    }
     int free_slot = -1;
     for (size_t i = 0; i < COUNT(w->callbacks); i++) {
         if (!w->callbacks[i].tid)
@@ -384,6 +393,8 @@ static bool consume(struct window *w, struct record *r)
  * A site suffix comes from the compiled table, never from the trace text. */
 static const char *event_failure(const struct record *r)
 {
+    if (!r->tid && !strcmp(r->event, "grc_G"))
+        return r->idle_prefix ? "idle-active" : "idle-format";
     int index = site(r->event);
     if (index >= 0) {
         static char token[8];
@@ -499,8 +510,11 @@ static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(cons
              irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit, ov);
     emit(line);
     report_ops(&w, a, emit, summary);
-    snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d%s",
-             w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined, summary);
+    char idle[24] = "";
+    if (w.idle_closes)
+        snprintf(idle, sizeof(idle), " idleG=%u", w.idle_closes);
+    snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d%s%s",
+             w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined, summary, idle);
     emit(line);
     return NULL;
 }

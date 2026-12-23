@@ -57,11 +57,11 @@ static const char *const rules[] = {
     "^" EXEC "frame ops1" OPS,
     "^" EXEC "frame ops2" OPS,
     "^" EXEC "frame end events=" NUM " calls=" NUM " reads=" NUM " first=" TIME " bits=" NUM " joined=[01]"
-        " vb=[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}/[0-9]{1,4},[0-9]{1,4},[0-9]{1,4} last=[FWV-][0-9a-f]{8}$",
+        " vb=[0-9]{1,4},[0-9]{1,4},[0-9]{1,4}/[0-9]{1,4},[0-9]{1,4},[0-9]{1,4} last=[FWV-][0-9a-f]{8}( idleG=[1-9][0-9]{0,5})?$",
     "^" EXEC "frame unavailable( reason=(stop-open|stop-write|cpu-open|cpu-read|cpu-range|cpu-empty"
         "|stats-open|stats-read|stats-duplicate|stats-missing|overrun|commit-overrun|dropped"
         "|trace-open|trace-read|profile-open|profile-read|irq|limit|short-line|lost|header|entries"
-        "|parse|time|hal|event|event-[ECHLDBSPAMNORTXFWGVIZ]|pending|interrupt|signal"
+        "|parse|time|hal|idle-format|idle-active|event|event-[ECHLDBSPAMNORTXFWGVIZ]|pending|interrupt|signal"
         "|profile-line|profile-duplicate|profile-fields|profile-miss|profile-hits|profile-missing))?$",
 };
 enum { SERVICE_ROW, PATH_ROW, CLIENT_ROW, PROFILE_ROW, COUNT_ROW, FRAME_ROW };
@@ -90,7 +90,8 @@ static void record(char *line, bool relay)
         if (!regexec(&allow[i], line, 0, NULL, 0))
             break;
     if (i == COUNT(rules)) {
-        if (relay || !strncmp(line, EXEC "frame unavailable", sizeof(EXEC "frame unavailable") - 1))
+        if (relay || !strncmp(line, EXEC "frame unavailable", sizeof(EXEC "frame unavailable") - 1) ||
+            !strncmp(line, EXEC "frame end ", sizeof(EXEC "frame end ") - 1))
             saved.invalid = true;
         return;
     }
@@ -119,6 +120,15 @@ static void record(char *line, bool relay)
         bit = strstr(line, " directory") ? 1 : strstr(line, " property_info") ? 2 :
               strstr(line, " properties_serial") ? 4 : 8;
     } else if (i >= FRAME_ROW) {
+        /* Each accepted idle close consumed one trace event. */
+        if (i - FRAME_ROW == 7) {
+            const char *idle = strstr(line, " idleG=");
+            if (idle) {
+                unsigned long count = strtoul(idle + 7, NULL, 10);
+                if (count > 131072 || count > strtoul(strstr(line, "events=") + 7, NULL, 10))
+                    saved.invalid = true;
+            }
+        }
         /* One complete ordered summary, or an explicit capture failure. */
         if (i - FRAME_ROW == 8 && !saved.frame) {
             saved.frame = 9;

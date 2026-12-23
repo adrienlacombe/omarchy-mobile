@@ -11373,3 +11373,48 @@ unattributed.
 separately. Count accepted idle closes in a bounded summary and check
 the relay budget and CRC before use. Do not retain task names or raw
 records. No probe, MMIO, fixture or device changes in this investigation.
+
+###### Offline v98 isolated idle close
+
+**Scope.** The [parser](bringup/stock-composer-record.h) compares the
+entire task prefix before splitting its fields. For a parsed zero-TID G,
+the [collector](bringup/stock-composer-frame.c) requires the exact
+padded idle command, PID zero and seven-dash TGID from the
+[offline comparison](#offline-v97-zero-tid-close). A mismatch yields
+`idle-format`. With a matching prefix, any open callback on any CPU
+yields `idle-active`. A malformed record can still fail earlier at
+parse time. The actual D1 prefix remains unconfirmed.
+
+Only an isolated matching G passes. It counts toward trace events and
+profile hits and returns before callback lookup. It cannot change a
+slot, attribute a START or advance the IRQ or fence state. Zero-TID
+F, W and V remain invalid. A successful summary appends `idleG=N`
+only for a nonzero count. The [relay](bringup/stock-composer-retain.c)
+bounds that count by the line limit and event total. Both rejection
+reasons use the existing single failure row.
+
+**Offline results.** Native and sanitizer runs of the
+[frame](bringup/test-stock-composer-frame.py) and
+[relay](bringup/test-stock-composer-retain.py) suites passed. Across
+280 synthetic callback orderings, 84 isolated closes preserved the
+v97 control summary apart from the counter. All 196 conflicts
+reported `idle-active`. Tests included migration, repeated closes
+on different CPUs, eight IRQ positions, malformed prefixes and
+profile loss. Substituting either rejection into a retagged v97
+console used 5,908 budgeted bytes. A synthetic 30-operation window
+with one idle close in a retagged v95 console used 7,611 of 7,680
+bytes. CRC and second relay passed. Longer rows can still exceed
+the budget. The mocked gate allowed only status zero.
+
+**Bundle.** The signed arm64 fixture changes only the collector
+among 46 archive entries. The init gate, 120-second return, NV guard,
+payload, probe setup and four other images match v97. No MMIO reads
+added. The five checksums, signed init_boot, ramdisk round trip and
+saved layout passed. The initrd allowance ends at 0x891b70a9 below
+0x8a000000. No live boot.
+
+**Attended acceptance.** Follow the [backup and return gates](BRINGUP-M1.md#before-every-trial).
+Require separate approval and a fresh verified NV backup. Compare
+console and DropBox evidence. Apply the [v96 checks](#offline-v96-vblank-start-and-overflow)
+to a complete summary. Retain the first rejection otherwise. Never
+infer a fence from a close or resend on B re-entry.

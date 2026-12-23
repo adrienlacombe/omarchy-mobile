@@ -38,11 +38,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Keep the [zero-TID close rule](TRIALS-M1.md#offline-v97-zero-tid-close)
-   narrow.** Validate the idle prefix before splitting the record.
-   Count an isolated G without changing ownership. Reject ambiguous
-   closes and zero-TID opens or START writes. Distinguish an unknown
-   prefix from an active scope in the next diagnostic.
+1. **Use [v98](TRIALS-M1.md#offline-v98-isolated-idle-close) for the next
+   separately approved capture.** Check for `idle-format`, `idle-active`,
+   another first rejection or a complete frame summary. An `idleG`
+   count alone establishes neither the caller nor a frame-start.
    The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
    places both failures before the display probes arm. A missing USB
    endpoint alone cannot identify the cause. Check inventory first.
