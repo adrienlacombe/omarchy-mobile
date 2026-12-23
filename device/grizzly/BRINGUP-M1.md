@@ -39,11 +39,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Compare the two direct START writes with software READY and
-   the CRTC 0 wait offline.** The [v98 sequence](TRIALS-M1.md#attended-v98-idle-closes-and-crtc-fence)
-   places both writes before READY. Check which requests could still
-   be pending at the matched interrupt. Even zero overflow cannot
-   establish which update latched.
+1. **Separate the panel wait from shadow attribution.** The
+   [v98 replay](TRIALS-M1.md#offline-v98-start-ordering-and-panel-wait)
+   places the warning before READY. Check passive coverage of the
+   vblank reference and TE interrupt paths before a new trial.
+   Neither the fence nor zero overflow identifies the latched update.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed with unknown latch ID zero while that evidence is missing.
    Qualify the BE interrupt bank separately before access.

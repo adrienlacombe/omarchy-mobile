@@ -11453,3 +11453,62 @@ masked.
 **Return.** Warm return was requested at 120.005120 s. Fastboot
 reported Volume Down and one B attempt. No re-entry was observed.
 Stock A passed the baseline postflight.
+
+###### Offline v98 START ordering and panel wait
+
+**The panel wait preceded the commit trigger.** The [v98 log](#attended-v98-idle-closes-and-crtc-fence)
+and the three modules from the signed bundle's vendor kernel ramdisk
+agree on the build IDs in the warning stack. Inspect their text with
+`llvm-objdump -dr --no-show-raw-insn`. The bridge call at 0x70c0 in
+vs_drm reaches pkcgda_enable. Its call at 0x110 in panel-gs-pkcgda
+reaches gs_panel_wait_for_vsync_done in gs-panel. The successful
+vblank-get branch at 0x8138–0x813c calls drm_crtc_wait_one_vblank at
+0x816c, then puts the reference at 0x8174. The warning lies inside
+that wait, before the later DSC configuration call at 0x160 in the
+panel module. It cannot be a timeout waiting for the later READY
+or its fence. It does not show whether TE was absent, masked or
+unaccounted for by DRM.
+
+| D1 trace | Submit to warning (µs) | Warning to fence signal (µs) |
+| --- | ---: | ---: |
+| v94 | 143094 | 122163 |
+| v95 | 140130 | 122018 |
+| v98 | 138670 | 122006 |
+
+The similar second intervals include the rest of panel enable and
+commit. They do not measure interrupt latency. Only v98 captured
+the two direct writes. F1 preceded the panel enable message by
+3,630 µs. F2 came 117,623 µs after the warning and 22 µs before
+the commit shadow helper. The [vblank-on and flush sites](#offline-d1-vblank-start-and-overflow)
+fit that order. F identifies the direct callback, without its caller.
+Neither F proves a physical edge or a distinct shadow generation.
+
+**Which state?** Both F writes fall after the initial D/S zeros
+and before the repeated zeros and final ones. The commit is the
+only observed D/S re-enable pair. Its last write precedes P by
+9 µs. F2 precedes P by 72 µs. R follows P by 12 µs, READY by
+18 µs and the pending sample follows READY by 4,248 µs. Under
+ordered writes and normal gated transfer, an immediate start at
+either F could not copy the later commit via those gates. A delayed
+start could encounter re-enabled gates. The [register audit](#offline-v95-latch-evidence)
+and compact low bits provide no force-bit history or layer-wide
+transfer guarantee.
+
+**Replay.** Run `python3 device/grizzly/bringup/test-dc9x00-v98.py`.
+Both copies match all 18 sites and times. Grant an effective clear
+between P and R and a single edge with zero overflow. An edge erased
+by that clear cannot alone explain Q. If an earlier request survives,
+an edge after the clear but before READY can still signal the armed
+event. Even granting only a READY-driven edge, moving an atomic
+transfer from just before to just after it preserves the same Q,
+overflow and fence. These are counterexamples under unspecified
+hardware ordering. They do not establish that D1 queues STARTs
+or permits partial transfers.
+
+**Next evidence.** To localize the panel wait, bracket vblank-on,
+panel get/wait/put and flush get, then correlate callback thread,
+existing TE enable and clear sites, IRQ dispatch and the return
+from drm_crtc_handle_vblank. Check coverage before interpreting
+absence. That could explain the timeout but cannot identify the
+latched update. Keep the [latch gate](#offline-v95-latch-evidence)
+closed and mainline frame-start masked. No new register access.
