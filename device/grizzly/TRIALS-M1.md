@@ -11213,3 +11213,50 @@ fence can be inferred from this run.
 A UIC timeout at 120.545025 s preceded the failed `0x8118=0` write
 at 120.545081 s. Fastboot showed two B tries remaining after one
 fixture boot. Stock A passed postflight with SELinux enforcing.
+
+###### Offline v96 frame rejection
+
+**Where the evidence ends.** Both retained copies show `frame unavailable`
+at 62.011270 s, followed by `Binder profile intact` at 62.012284 s.
+The [packed setup](bringup/stock-composer-frame.sh) matched the v96
+probe definitions. The collector armed, so output-0 IRQ discovery and
+ring setup succeeded. The [export path](bringup/stock-composer-exec-trace.c)
+rejects a nonpositive IRQ before reaching frame collection. The later
+Binder check reopens the profile and checks three context probes. It
+does not validate the frame sites or the earlier open. Binder client
+success does not establish that the separate frame ring saw HAL init.
+
+The [collector](bringup/stock-composer-frame.c) emits one fallback
+for failure to stop the ring, validate CPU statistics, open the inputs
+or validate the trace and profile. Neither retained log includes the
+raw ring, statistics, profile or first failed predicate. The vblank
+warning also occurred in v94 and v95 with joined fences. The shutdown
+timeout followed export. Neither identifies the rejection.
+
+**Host replay.** Ran the [frame tests](bringup/test-stock-composer-frame.py)
+and exercised the production collection path against synthetic files
+with only the tracefs root redirected. These are independent inputs,
+not a reconstruction of the lost ring. All 21 cases behaved as follows.
+
+| Input change | Result |
+| --- | --- |
+| Valid bracket, or no vblank START sample | Eight rows, joined |
+| No matching signal | Eight rows, unjoined |
+| Missing Z, wrong route or wrong saved status | Eight rows, overflow unknown |
+| Absent tracing control, CPU stats, trace or profile | Frame unavailable |
+| Dropped event, missing profile site, missed probe or low hit count | Frame unavailable |
+| Malformed Z, wrong V operand, nested callback or zero-TID G | Frame unavailable |
+| Empty ring without HAL init, missing header or timestamp at 120 s | Frame unavailable |
+
+A missing signal or unknown overflow alone cannot explain the fallback
+on otherwise valid input. A malformed sample can. No single failing
+check can be selected from this boot.
+
+**Next diagnostic.** Retain one bounded reason on the existing failure
+row. Distinguish stop, per-CPU stats, trace and profile I/O, header,
+record parsing, time order, event validation, profile accounting and
+missing HAL init. Preserve the first failure, including a fixed site
+code where applicable. Never print raw trace fields or addresses.
+Extend the [relay allowlist](bringup/stock-composer-retain.c) and test
+the legacy fallback, every reason, malformed reasons and second relay.
+Reject partial results as before. No new probes or MMIO are needed.

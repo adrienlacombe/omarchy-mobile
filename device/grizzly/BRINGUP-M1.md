@@ -33,11 +33,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Pause unchanged v96 retries.** Before another attended boot,
-   identify which collector check rejected the frame trace. Replay the
-   [display probes](TRIALS-M1.md#offline-v96-vblank-start-and-overflow)
-   offline and check whether existing passive traces can distinguish
-   a pending UFS completion from late interrupt service at expiry.
+1. **Pause unchanged v96 retries.** The [offline replay](TRIALS-M1.md#offline-v96-frame-rejection)
+   reproduced the same rejection through multiple checks. Preserve
+   the first failure reason in the collector and recovery relay before
+   another attended boot. Keep all existing integrity checks.
    The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
    places both failures before the display probes arm. A missing USB
    endpoint alone cannot identify the cause. Check inventory first.
