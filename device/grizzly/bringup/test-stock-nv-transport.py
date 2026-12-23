@@ -150,23 +150,63 @@ class StoreTest(unittest.TestCase):
         for k, body in self.data.items():
             self.assertEqual((self.root / "recovered" / (k+".img")).read_bytes(), body)
 
-    def test_no_digest_requires_two_matching_reads(self):
-        def refuse(op, label):
-            if op == "SHA256" and label in self.nv["MODEMS"]:
-                raise TRANSPORT["DeviceRejected"]("unavailable")
-        self.failure = refuse
-        self.take("fallback")
-        for label in self.nv["MODEMS"]:
-            self.assertEqual(self.calls.count(("READ", label)), 2)
+    def test_no_digest_stops_on_miss_hit_and_small_partition(self):
+        for name, target in (("cold", "modem_a"), ("warm", "modem_b"), ("small", "persist")):
+            def refuse(op, label):
+                if op == "SHA256" and label == target:
+                    raise TRANSPORT["DeviceRejected"]("unavailable")
+            self.failure = refuse
+            with self.assertRaises(TRANSPORT["DeviceRejected"]):
+                self.take(name)
+            self.assertNotIn(("READ", target), self.calls)
+            self.assertFalse((self.root / name / "NV-BACKUP").exists())
+            self.failure = None
+            if name == "cold":
+                self.take("seed")
 
-        def changed(op, label):
-            refuse(op, label)
-            if label == "modem_a" and self.calls.count(("READ", label)) == 2:
-                self.data[label] = b"y"*512
-        self.failure = changed
+    def test_invalid_digest_stops_first_use_without_publication(self):
+        full, compact = self.root / "full", self.root / "compact"
+
+        def invalid(*args):
+            if args[1:3] == ("SHA256", "modem_b"):
+                return b"not a digest"
+            return self.request(*args)
+
+        with mock.patch.dict(self.capture.__globals__, backup_request=invalid):
+            with self.assertRaises(TRANSPORT["TransportError"]):
+                self.capture(None, compact, self.store, full)
+        self.assertFalse((full / "NV-BACKUP").exists())
+        self.assertFalse(compact.exists())
+        self.assertFalse(list(self.store.glob("*/modem.img")))
+
+    def test_interrupted_store_write_can_retry_same_digest(self):
+        digest = self.sha(self.data["modem_a"]).hexdigest()
+        path = self.store / digest / "modem.img"
+
+        def partial():
+            yield self.data["modem_a"][:256]
+            self.assertFalse(path.exists())
+            raise OSError("connection lost")
+
+        with self.assertRaises(OSError):
+            self.nv["cache"](self.store, digest, 512, partial)
+        self.assertFalse(path.exists())
+        self.take("retry")
+        self.assertEqual(path.read_bytes(), self.data["modem_a"])
+
+    def test_first_use_always_reads_both_modems(self):
+        self.take("seed")
+        self.calls.clear()
+        full, compact = self.root / "full", self.root / "compact"
+        self.capture(None, compact, self.store, full)
+        for label in self.data:
+            self.assertEqual(self.calls.count(("READ", label)), 1)
+            self.assertEqual(self.calls.count(("SHA256", label)), 1)
+        self.assertEqual(self.nv["verify"](full)[1], self.nv["verify"](compact, self.store)[1])
+        self.assertEqual(len(list(full.glob("*.img"))), 9)
+        self.assertEqual(len(list(compact.glob("*.img"))), 7)
         with self.assertRaises(TRANSPORT["TransportError"]):
-            self.take("changed")
-        self.assertFalse((self.root / "changed/NV-BACKUP").exists())
+            self.capture(None, self.root / "new", self.store, full)
 
     def test_corrupt_store_stops_capture_and_recovery(self):
         dest = self.take("backup")
@@ -240,6 +280,7 @@ class StoreTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.take("mismatch")
         self.assertFalse((self.root / "mismatch/NV-BACKUP").exists())
+        self.assertFalse(list(self.store.glob("*/modem.img")))
 
     def test_low_disk_before_probe(self):
         self.nv["preflight"].__globals__["shutil"].disk_usage.return_value.free = 19_999_999_999

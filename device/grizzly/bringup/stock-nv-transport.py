@@ -483,15 +483,20 @@ def backup_request(path, operation, *arguments):
             time.sleep(min(2, pause))
 
 
-def shared_backup(path, destination, store):
+def shared_backup(path, destination, store, standalone=None):
     """Use a fresh guarded device digest for each modem, including cache hits."""
     nv = runpy.run_path(str(Path(__file__).with_name("stock-nv-store.py")))
     nv["preflight"](destination.parent)
     nv["preflight"](nv["root"](store))
+    if standalone is not None:
+        nv["preflight"](standalone.parent)
+        if standalone == destination or os.path.lexists(standalone) or os.path.lexists(destination):
+            raise TransportError("use two distinct new backup directories")
+    capture = standalone if standalone is not None else destination
     before = check_probe(backup_request(path, "PROBE"))
     if {k: v[1] for k, v in before.items()} != nv["SIZES"]:
         raise TransportError("unexpected Grizzly D1 partition sizes")
-    destination.mkdir(mode=0o700)
+    capture.mkdir(mode=0o700)
     hashes = {}
 
     def chunks(label, size):
@@ -504,12 +509,6 @@ def shared_backup(path, destination, store):
                 raise TransportError(f"incomplete copy of {label}")
             yield data
 
-    def read_digest(label, size):
-        value = hashlib.sha256()
-        for data in chunks(label, size):
-            value.update(data)
-        return value.hexdigest()
-
     def device_digest(label):
         body = backup_request(path, "SHA256", label)
         if not re.fullmatch(rb"[0-9a-f]{64}\n", body):
@@ -517,22 +516,11 @@ def shared_backup(path, destination, store):
         return body[:-1].decode("ascii")
 
     for label, (_, size) in sorted(before.items()):
-        if label in nv["MODEMS"]:
-            try:
-                digest = device_digest(label)
-            except (OSError, TransportError):
-                # No trusted device digest. Compare two independent full reads,
-                # even if the first one happens to match a stored object.
-                print(f"{label} digest unavailable. Reading twice.", file=sys.stderr)
-                digest = read_digest(label, size)
-                cached = nv["object_path"](store, digest, create=True)
-                if os.path.lexists(cached) and read_digest(label, size) != digest:
-                    raise TransportError(f"independent reads disagree for {label}")
-                # On a miss cache() performs and verifies the second full read.
+        digest = device_digest(label)
+        if standalone is None and label in nv["MODEMS"]:
             nv["cache"](store, digest, size, lambda: chunks(label, size))
         else:
-            digest = device_digest(label)
-            nv["write_image"](destination / f"{label}.img", chunks(label, size), size, digest)
+            nv["write_image"](capture / f"{label}.img", chunks(label, size), size, digest)
         hashes[label] = digest
 
     if check_probe(backup_request(path, "PROBE")) != before:
@@ -542,8 +530,13 @@ def shared_backup(path, destination, store):
     date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     marker = [nv["HEADER"], "device: grizzly", f"date: {date}", nv["CHECKED"],
               "copied, may change: devinfo"]
-    nv["publish"](destination, inventory, marker, hashes, store)
-    nv["verify"](destination, store)
+    if standalone is not None:
+        # Keep a complete, independently usable snapshot even if seeding fails.
+        nv["publish"](standalone, inventory, marker, hashes, None)
+        nv["convert"](standalone, destination, store, True)
+    else:
+        nv["publish"](destination, inventory, marker, hashes, store)
+        nv["verify"](destination, store)
 
 
 def copy_backup(path, destination):
@@ -638,7 +631,11 @@ def main():
     backup = commands.add_parser("backup", help="copy and verify all nine partitions into a new private directory")
     backup.add_argument("directory", type=Path)
     backup.add_argument("--store", type=Path, help="existing private Grizzly modem store")
+    backup.add_argument("--standalone", type=Path,
+                        help="also take a full fresh backup before using --store")
     args = parser.parse_args()
+    if args.command == "backup" and args.standalone is not None and args.store is None:
+        parser.error("--standalone requires --store")
     if sys.platform != "darwin":
         parser.error("this transport requires macOS")
     try:
@@ -654,7 +651,7 @@ def main():
                 copy_backup(path, args.directory)
             else:
                 try:
-                    shared_backup(path, args.directory, args.store)
+                    shared_backup(path, args.directory, args.store, args.standalone)
                 except ValueError as error:
                     raise TransportError(str(error)) from error
             print("Grizzly NV backup complete. All nine partitions verified.")

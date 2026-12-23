@@ -4,10 +4,12 @@
 
 import argparse
 from datetime import datetime
+import fcntl
 import hashlib
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import stat
 
@@ -85,10 +87,20 @@ def write_image(path, chunks, size, digest):
 
 def cache(store, digest, size, chunks):
     path = object_path(store, digest, create=True)
-    if os.path.lexists(path):
-        check_file(path, size, digest)
-    else:
-        write_image(path, chunks(), size, digest)
+    # Serialize writers for the same digest. Never replace an existing object.
+    # An interrupted transfer leaves only a private, unreferenced partial.
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        if os.path.lexists(path):
+            check_file(path, size, digest)
+            return
+        partial = path.with_name(f".modem-{secrets.token_hex(16)}.partial")
+        write_image(partial, chunks(), size, digest)
+        os.rename(partial, path)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def verify(directory, store=None):

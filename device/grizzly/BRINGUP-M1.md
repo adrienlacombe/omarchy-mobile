@@ -11,7 +11,9 @@ Both backups verified. Both fixtures timed out setting `0x1560=2`
 before payload transfer. Both vblank START paths, overflow and the
 matching fence remain unmeasured on v96. Stock A recovered.
 
-**[v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) reproduced [v94 first scanout](TRIALS-M1.md#attended-v94-composer-first-scanout).**
+**[v94](TRIALS-M1.md#attended-v94-composer-frame-start-and-fence) and
+[v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) each recorded
+the first captured frame-start and its matching fence on stock D1.**
 Of the two traced callers, only commit triggered in the window. Shadow
 re-enable, trigger-side clear and software start preceded the first
 bit-0 sample. IRQ 387 acknowledged it and signaled the matching
@@ -26,7 +28,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Keep the [v96 capture](TRIALS-M1.md#offline-v96-vblank-start-and-overflow) unchanged.**
+1. **Pause unchanged v96 retries.** Before another attended boot,
+   document what new evidence the run can capture. First replay the
+   [display probes](TRIALS-M1.md#offline-v96-vblank-start-and-overflow)
+   offline and check whether existing passive traces can distinguish
+   a pending UFS completion from late interrupt service at expiry.
    The [four-boot comparison](TRIALS-M1.md#offline-v94-through-v96-lane-comparison)
    places both failures before the display probes arm. A missing USB
    endpoint alone cannot identify the cause. Check inventory first.
@@ -50,8 +56,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 - Stop before reboot or staging if the backup volume has less than
   20 GB free. Follow the [shared modem backup procedure](bringup/NV-STORE.md)
-  when using a private store. Recheck all nine images before staging.
-
+  when using a private store. Take a fresh standalone backup alongside
+  the first compact one. Keep an independently verified modem copy on
+  another disk before relying on compact backups alone. Obtain approval
+  before copying to another disk. Recheck all nine images before staging.
 - Obtain approval for the specific operations. Check healthy stock A,
   matching D1 bootloaders, signed images, readback and the return route.
   Keep private backups, captures and device identifiers out of Git.
@@ -142,7 +150,7 @@ immediately.** See [return risks](#return-risks) before staging.
   timeouts include [23 through the first v64 boot](TRIALS-M1.md#offline-d1-shutdown-and-lane-timeout-comparison),
   then the v64 retry, v66, the v73 retry, v80,
   [v84](TRIALS-M1.md#attended-v84-cpu-0-idle-and-irq-result) and
-  [v94](TRIALS-M1.md#attended-v94-composer-first-scanout). Count each attribute
+  [v94](TRIALS-M1.md#attended-v94-composer-frame-start-and-fence). Count each attribute
   error timestamp once across overlapping console and DropBox copies.
   [v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) timed out
   on `0x8118=0` during shutdown. Exclude it from both the `0xd085`

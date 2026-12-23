@@ -11,7 +11,7 @@ describes offline checks. Only attended entries report phone results.
 - [Both lane writes](#offline-d1-v81-dual-lane-delivery), [NOP OUT](#offline-v83-d1-nop-out-timing) and [shutdown](#attended-v84-cpu-0-idle-and-irq-result)
 - [v92 result](#attended-v92-runtime-pm-result), [v93 build](#offline-v93-first-resume-and-idle-exit) and [rescue tracing](#offline-rescue-tracing-after-v92)
 - [Collector ordering recheck](#offline-composer-retention-recheck-after-v93) and [v94 Composer retention](#offline-v94-composer-frame-retention)
-- [v94 first scanout](#attended-v94-composer-first-scanout) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
+- [v94 frame-start and fence](#attended-v94-composer-frame-start-and-fence) and [mainline comparison](#offline-v94-frame-start-and-mainline-scanout)
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
 - [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow), [v96 build](#offline-v96-vblank-start-and-overflow), [v96 result](#attended-v96-ufs-lane-timeout), [retry](#attended-v96-retry) and [lane comparison](#offline-v94-through-v96-lane-comparison)
@@ -10400,7 +10400,10 @@ and timing separately from the fence match. If an earlier bit-0 event
 exists, report it separately. If rounded timestamps leave the order
 ambiguous, leave first scanout unconfirmed.
 
-###### Attended v94 Composer first scanout
+###### Attended v94 Composer frame-start and fence
+
+Adrien Lacombe approved the fresh NV rescue, one attended v94
+boot on B after verification and the return to stock A.
 
 The rescue recovered from serial framing errors. All nine unmounted,
 read-only NV partitions passed phone-side and independent host checks.
@@ -10417,8 +10420,8 @@ The shorter DropBox tail omits startup and the boot marker. The direct
 marker matched v94. Both logs agree on publication, all five frame rows,
 the return request and the shutdown failure.
 
-**First observed scanout.** The Composer PID from init matched the HAL
-publication thread and client record. Binder and BinderRetry reported
+**First captured frame-start and its matching fence.** The Composer PID
+from init matched the HAL publication thread and client record. Binder and BinderRetry reported
 all 157 and 58 hits respectively. Times below are seconds since boot.
 
 | Time | Stock D1 evidence |
@@ -10432,9 +10435,10 @@ all 157 and 58 hits respectively. Times below are seconds since boot.
 
 The first bit-0 timestamp equals the matched pending timestamp. The
 signal followed by 66 µs in that same handler (`joined=1`, 30 events,
-one handler call, 11 pending reads). This establishes first scanout
-within the captured stock path. It does not identify visible pixels
-or prove that SurfaceFlinger consumed the fence.
+one handler call, 11 pending reads). This pairs the first captured
+frame-start with its output fence in the stock trace. It does not
+identify the latched update, demonstrate visible pixels or prove
+that SurfaceFlinger consumed the fence.
 
 **Return.** The 120 s timer fired at 120.006173. A UIC completion
 timeout at 120.545005 preceded the `0xd085=1` error at 120.545054.
@@ -10579,7 +10583,7 @@ trigger sequence. Until then leave the leaf masked.
 ###### Offline D1 trigger and shadow transfer
 
 **v94 identifies the software event.** Its [first captured bit 0 and
-matching fence](#attended-v94-composer-first-scanout) establish the stock
+matching fence](#attended-v94-composer-frame-start-and-fence) establish the stock
 completion path. They cannot distinguish which shadow contents were
 active at that edge. Keep an unknown latch ID at zero.
 
@@ -10723,6 +10727,9 @@ the timed return. Never resend on B re-entry. Select and verify stock
 A and compare the console with the new DropBox entry.
 
 ###### Attended v95 trigger and fence result
+
+Adrien Lacombe approved the fresh NV rescue, one attended v95
+boot on B after verification and the return to stock A.
 
 **Recovery and scope.** The rescue recovered serial framing and
 verified all nine unmounted read-only NV partitions on the phone
@@ -11052,6 +11059,9 @@ resend on B re-entry. Verify stock A and compare both log copies.
 
 ###### Attended v96 UFS lane timeout
 
+Adrien Lacombe approved the fresh NV rescue, one attended v96
+boot on B after verification and the return to stock A.
+
 The rescue recovered from a USB framing error. All nine unmounted,
 read-only NV partitions passed phone-side and independent host checks.
 Fastboot showed two B tries remaining. Stock A was selected and
@@ -11081,6 +11091,9 @@ Stock D1 A passed the same checks as before the rescue. Retry the
 unchanged fixture only after separate approval and a fresh backup.
 
 ###### Attended v96 retry
+
+Adrien Lacombe approved the fresh NV rescue, one attended retry of v96
+unchanged on B after verification and the return to stock A.
 
 The fresh rescue verified all nine read-only, unmounted NV partitions
 on the phone and independently on the host. Fastboot returned with two
