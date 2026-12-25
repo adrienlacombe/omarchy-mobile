@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Report observations from one tagged v99 ramoops console, direct or relayed.
+"""Report observations from one tagged v99 or v100 ramoops console, direct or relayed.
 
 Pass --require-tag PATH pointing to the independent private build tag file.
 Replay the production retention checks, including CRC on re-entry. Direct
@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 decode = runpy.run_path(str(HERE / "decode-stock-composer-te.py"))["decode"]
 
 
-def verified(data, tag):
+def verified(data, tag, *, be_only=False):
     if not re.fullmatch("[0-9a-f]{32}", tag) or tag == "0" * 32:
         raise ValueError("invalid expected trial tag")
     with tempfile.TemporaryDirectory() as tmp:
@@ -33,8 +33,9 @@ def verified(data, tag):
     rows = [line.split(" ", 3)[3] for line in replay.stdout.decode().splitlines()[1:-1]]
     prefix = "grizzly-composer-exec: "
     frame = [line.removeprefix(prefix) for line in rows if line.startswith(prefix + "frame ")]
-    if (len(frame) != 8 or "joined=1" not in frame[-1].split() or
-            "cut=0" not in frame[4].split() or " blobs=1 fences=1" not in frame[1] or
+    if (len(frame) != 8 or " blobs=1 fences=1" not in frame[1] or
+            (not be_only and ("joined=1" not in frame[-1].split() or
+                              "cut=0" not in frame[4].split())) or
             "timeline=CRTC:" not in frame[2] or prefix + "Binder profile intact" not in rows or
             sum(line.endswith(" complete=1") for line in rows) != 2):
         raise ValueError("incomplete profile or frame join")
@@ -44,12 +45,47 @@ def verified(data, tag):
     details = []
     for line in raw:
         if line.startswith(b"TE "):
-            match = re.fullmatch(rb"TE (\d+\.\d{6}) cpu=(\d+) tid=\d+ (\w+) [0-9a-f]+ [0-9a-f]+", line)
+            match = re.fullmatch(rb"TE (\d+\.\d{6}) cpu=(\d+) tid=\d+ (\w+|(?:other|irq)-Q) [0-9a-f]+ [0-9a-f]+", line)
             if not match or len(details) >= 32:
                 raise ValueError("invalid TE detail")
             details.append(tuple(x.decode() for x in match.groups()))
     field = frame[0].partition(" te=")[2]
-    return decode(field) if field else {"unavailable": "missing"}, details
+    row = decode(field) if field else {"unavailable": "missing"}
+    if be_only:
+        return observation(frame, row), details
+    return row, details
+
+
+def observation(frame, row):
+    """Report handler overlap only. Never feed an unjoined sample to classify."""
+    match = re.search(r" b=([0-9a-f]{5})([0-9a-f]{5})([0-9a-f]{8})$", frame[3])
+    if not match:
+        raise ValueError("missing BE evidence")
+    selected = int(frame[3].split()[2].split("=")[1])
+    names = ("absent", "outside", "frame-start", "rising", "falling", "other")
+    def leaf(token):
+        irq, flags = int(token[:4], 16), int(token[4], 16)
+        kind = flags & 7
+        if (kind >= len(names) or bool(irq) != (kind >= 2) or
+                (irq == selected) != (kind == 2) or (flags & 8 and not irq)):
+            raise ValueError("inconsistent BE route")
+        return {"irq": irq, "route": names[kind]}, bool(flags & 8)
+
+    edge, dispatch = leaf(match[1])
+    signal, same = leaf(match[2])
+    us = int(match[3], 16)
+    init = int(frame[2].split(" init=")[1].replace(".", ""))
+    qualified = int(frame[3].split(" signal=")[1].split()[0].replace(".", ""))
+    first = row.get("first_te_read_us", 0)
+    if (bool(us) != (signal["route"] != "absent") or (us and not init <= us < 120000000)
+            or (qualified and (qualified != us or signal["irq"] != selected))
+            or bool(first) != (edge["route"] != "absent") or (same and edge != signal)
+            or (edge["irq"] and edge["irq"] == signal["irq"] and edge != signal)
+            or (edge["route"] in names[2:5] and edge["route"] == signal["route"] and edge != signal)):
+        raise ValueError("inconsistent BE observation")
+    return dict(first_te_read_us=first, edge=edge, dispatch_after_ack=dispatch,
+                signal_us=us, signal=signal, same_invocation=same,
+                te_status=row.get("unavailable", "recorded"), te_flags=row.get("flags"))
 
 
 def classify(row, details):
@@ -88,6 +124,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--require-tag", type=Path)
+    parser.add_argument("--be-only", action="store_true",
+                        help="report v100 observations without deciding frame completion")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("console", type=Path, nargs="?")
     args = parser.parse_args()
@@ -98,7 +136,10 @@ if __name__ == "__main__":
         parser.error("--require-tag PATH is required")
     try:
         data = args.console.read_bytes() if args.console else sys.stdin.buffer.read()
-        row, details = verified(data, args.require_tag.read_text().strip())
+        row, details = verified(data, args.require_tag.read_text().strip(), be_only=args.be_only)
+        if args.be_only:
+            print(json.dumps(dict(verdict="diagnostic-only", row=row)))
+            sys.exit(0)
         verdict = classify(row, details)
         print(json.dumps(dict(verdict=verdict, row=row, sites=[d[2] for d in details]))
               if args.json else verdict)

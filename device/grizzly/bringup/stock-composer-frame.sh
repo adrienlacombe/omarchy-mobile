@@ -157,20 +157,35 @@ stock_frame_arm() {
         NF == 3 && $3 == "drm_atomic_set_mode_prop_for_crtc" { mode++ }
         END { exit !(pending == 1 && mode == 1) }
     ' /proc/kallsyms || return 1
-    # Linux can assign a different IRQ number in the restricted boot. The BE
-    # has many leaves; output-0 frame-start is inner SGIA input 4 at f46e020.
+    # Resolve registered BE leaves each boot. Put output-0 frame start,
+    # rising TE and falling TE first. Only the first can qualify a frame.
     composer_display_irq=$("$bb" awk '
         $1 ~ /^[0-9]+:$/ && $NF == "f600000.dc9x00:dpu_be@80000" {
+            sub(/:$/, "", $1)
+            if ($1+0 < 1 || $1+0 > 65535 || ids[$1+0]++) bad=1
+            found=0
             for (i=2; i+3<NF; i++) {
-                if ($i == "GIA" && $(i+1) == "4" && $(i+2) == "Level" &&
-                    $(i+3) == "-dpu_multicast_aggr_1@f46e020") {
-                    sub(/:$/, "", $1); irq=$1; count++; break
-                }
+                if ($i != "GIA" || $(i+1) !~ /^[0-9]+$/ || $(i+2) != "Level") continue
+                parent=$(i+3)
+                pin=$(i+1)+0
+                if ((parent != "-dpu_multicast_aggr_1@f46e020" &&
+                     parent != "-dpu_multicast_aggr_2@f46e040") ||
+                    pin > 31 || seen[parent,pin]++) bad=1
+                found++
+                if (parent == "-dpu_multicast_aggr_1@f46e020" && pin == 4) start=$1
+                else if (parent == "-dpu_multicast_aggr_1@f46e020" && pin == 9) rise=$1
+                else if (parent == "-dpu_multicast_aggr_2@f46e040" && pin == 9) fall=$1
+                else rest=rest "," $1
             }
+            if (found != 1) bad=1
+            count++
         }
-        END { if (count != 1) exit 1; print irq }
+        END {
+            if (bad || !start || !rise || !fall || count > 22) exit 1
+            print start "," rise "," fall rest
+        }
     ' /proc/interrupts) || {
-        stock_inventory_log 'No unique stock output-0 IRQ for frame trace'
+        stock_inventory_log 'Invalid stock BE interrupt map'
         return 1
     }
     [ ! -e "$composer_tracefs/events/grizzly_frame" ] &&
@@ -192,8 +207,10 @@ stock_frame_enable() (
         printf 'p:grizzly_frame/mode %s:0xa4af8 id=%%x2:u32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
         printf 'p:grizzly_frame/submit %s:0xa529c flags=%%x2:x32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
         printf 'p:grizzly_frame/returned %s:0xa52a0 rc=%%x0:s32\n' "$hal" >> "$composer_tracefs/uprobe_events" || return 1
+    filter=$(printf '%s\n' "$composer_display_irq" | "$bb" awk '{gsub(/,/, " || irq == "); print $0}') || return 1
+    [ -n "$filter" ] || return 1
     for site in irq_handler_entry irq_handler_exit; do
-        printf 'irq == %s\n' "$composer_display_irq" > "$ring/events/irq/$site/filter" &&
+        printf 'irq == %s\n' "$filter" > "$ring/events/irq/$site/filter" &&
             printf '1\n' > "$ring/events/irq/$site/enable" || return 1
     done
     for site in dma_fence_init dma_fence_signaled; do

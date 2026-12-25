@@ -117,7 +117,7 @@ def exercise_te(run, rejection):
                    PANEL + [te("clear", 0x80008, 1)] + TIMEOUT,
                    PANEL + [te("call_f", 0)] + TIMEOUT]:
         assert decode(events) == "invalid"
-    # v99 filters IRQ boundaries to frame-start. A different BE leaf can
+    # A different BE leaf can
     # still enter the common handler and advance the panel wait.
     outside = [(0, "grc_I: (vs_drm)"),
                (0, "grc_pending: (vs_drm) value=0x2000000 bank=0x80008"),
@@ -130,11 +130,23 @@ def exercise_te(run, rejection):
     def outside_result(tail):
         return run(idle_trace(START + MODE + PANEL + outside + changed + tail + RETURN))
 
-    # Hold the event count fixed. A matching signal outside the selected
-    # IRQ and an unrelated signal produce identical retained evidence.
+    # Matching outside signals are observable without opening the join.
     match = outside_result([IRQ[2]])
     other = outside_result([(0, IRQ[2][1].replace("seqno=12", "seqno=13"))])
-    assert match == other
+    assert " b=0000100001" in match and " b=000010000000000000" in other
+    for irq_id, code in [(440, "3"), (441, "4"), (442, "5")]:
+        entry, leave = [(tid, line.replace("439", str(irq_id))) for tid, line in (IRQ[0], IRQ[-1])]
+        bracket = [entry] + outside + [IRQ[2], leave]
+        data = idle_trace(START + MODE + PANEL + bracket + changed + RETURN)
+        observed = run(data)
+        half = f"{irq_id:04x}{int(code)+8:x}"
+        assert f" b={half}{half}" in observed and "joined=0" in observed
+        split = run(idle_trace(START + MODE + PANEL + [entry] + outside +
+                               [leave] + changed + RETURN + [entry, IRQ[2], leave]))
+        assert f" b={half}{irq_id:04x}{code}" in split and "joined=0" in split
+        for bad in ([entry] + bracket, bracket[:-1], bracket[:-1] + [IRQ[-1]],
+                    bracket + [IRQ[2]]):
+            run(idle_trace(START + MODE + PANEL + bad + changed + RETURN), 1)
     for report in (match, outside_result([])):
         assert "calls=0 reads=1" in report and "joined=0" in report and "cut=1" in report
         assert "signal=0.000000" in report
@@ -174,21 +186,21 @@ def exercise(binary):
         assert "joined=0" in run(blocking.replace("value=0x1", "value=" + status))
     for before, after in (("flags=0x400", "flags=0x500"), ("rc=0", "rc=-22"),
                           ("id=75", "id=0"), ("value=0x1", "value=0x2"),
-                          ("ret=handled", "ret=unhandled"), ("flags=0x400", "flags=0x0")):
+                          ("flags=0x400", "flags=0x0")):
         assert "joined=0" in run(raw.replace(before, after))
     for before, after in (("seqno=12", "seqno=13"), ("context=91", "context=92"),
                           ("CRTC:32", "CRTC:33"), ("Out_ctrl0", "Out_ctrl1")):
         assert "joined=0" in run(raw.replace(before, after, 1))
     assert "joined=0" in run(trace(START + MODE + MODE[-1:] + RETURN + IRQ))
     assert "joined=0" in run(trace(START + MODE + RETURN + IRQ[:1] + IRQ[2:]))
-    assert "joined=0" in run(trace(START + MODE + RETURN + IRQ[:-1]))
+    run(trace(START + MODE + RETURN + IRQ[:-1]), 1)
     assert "joined=0" in run(trace(START + MODE + RETURN + MODE + RETURN + IRQ).replace("seqno=12", "seqno=2", 1))
     # Two distinct IRQs can share the same printed microsecond. The
     # handled exit from the second must never close the first signal.
     tied = trace(START + MODE + RETURN + IRQ + IRQ[:1] + IRQ[-1:])
     for i in range(9, 14):
         tied = tied.replace(f"51.{i:06d}", "51.000008")
-    assert "joined=0" in run(tied.replace("ret=handled", "ret=unhandled", 1))
+    run(tied.replace("ret=handled", "ret=unhandled", 1), 1)
     assert "joined=1" in run(tied)
 
     # Select by submission order even when two workers return out of
@@ -216,7 +228,7 @@ def exercise(binary):
     assert "path=0" in run(raw.replace("worker-110", "worker-111", 1))
     assert "path=2" in run(raw.replace("client_ok", "client_error_a"))
     for bad in (raw[:-1], raw.replace("dropped events: 0", "dropped events: 1"), raw + "LOST EVENTS\n", raw.replace("2 0\n", "2 1\n"),
-                raw.replace("irq=439", "irq=440"), raw.replace("12/12", "12/13"),
+                raw.replace("irq=439", "irq=443"), raw.replace("12/12", "12/13"),
                 raw.replace("worker-115 ( 101)", "worker-115 ( 103)", 1),
                 raw.replace("flags=0x400", "flags=(fault)")):
         run(bad, 1)
@@ -280,7 +292,10 @@ def exercise(binary):
     for i in (1, 3, 4):
         for replacement in ([], [bracket[i]] * 2, [(99, bracket[i][1])]):
             changed = bracket[:i] + replacement + bracket[i+1:]
-            assert "ov=unknown" in run(trace(START + MODE + changed + RETURN))
+            if replacement and replacement[0][0] == 99:
+                run(trace(START + MODE + changed + RETURN), 1)
+            else:
+                assert "ov=unknown" in run(trace(START + MODE + changed + RETURN))
     foreign = bracket[:5] + bracket[-1:] + bracket[:4] + bracket[5:]
     assert "ov=unknown" in run(trace(START + MODE + foreign + RETURN))
     moved = "".join(line.replace("[002]", "[003]") if "grc_Z:" in line else line

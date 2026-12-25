@@ -1770,8 +1770,9 @@ fail:
 }
 
 #ifdef FRAME_CAPTURE
-void collect_frame(int irq, void (*emit)(const char *));
-static int frame_irq;
+bool valid_frame_map(const char *map);
+void collect_frame(const char *map, void (*emit)(const char *));
+static const char *frame_irq;
 #endif
 
 static bool export_trace(bool *intact)
@@ -2286,14 +2287,12 @@ int main(int argc, char **argv)
 #ifdef FRAME_CAPTURE
     if (argc < 3)
         return EXIT_FAILURE;
-    char *tail;
-    long irq = strtol(argv[--argc], &tail, 10);
-    if (*tail || irq <= 0 || irq > INT_MAX)
+    if (!valid_frame_map(argv[--argc]))
         return EXIT_FAILURE;
 #endif
     if (argc == 3 && !strcmp(argv[1], "export")) {
 #ifdef FRAME_CAPTURE
-        frame_irq = (int)irq;
+        frame_irq = argv[argc];
 #endif
         char *end;
         errno = 0;

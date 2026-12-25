@@ -195,9 +195,9 @@ case "$1" in
   awk)
     case "$3" in
       /proc/kallsyms) exit 0 ;;
-      /proc/interrupts) echo 439; exit 0 ;;
+      /proc/interrupts) exec awk "$2" "$composer_tracefs/interrupts" ;;
     esac
-    exit 0 ;;
+    exec "$@" ;;
   mkdir) /bin/mkdir -p "$2/options" || exit 1
          /bin/cp -R "$(dirname "$2")/../events/." "$2/events/" || exit 1
          /bin/mkdir -p "$2/events/grizzly_frame" "$2/events/grizzly_frame/grc_mode"; exit 0 ;;
@@ -211,13 +211,26 @@ exec "$@"
         env = {"composer_tracefs": arm, "bb": str(shim), "stock_te_sites": te,
                "stock_frame_sites": frame, "PATH": os.environ["PATH"],
                "hal": "/grizzly-composer-root/vendor/bin/hw/x"}
+        leaves = [(1, 4), (1, 9), (2, 9)] + [(2, n) for n in range(10, 29)]
+        rows = [f"{439+i}: 0 0 GIA {pin} Level -dpu_multicast_aggr_{bank}@f46e0{bank*2}0 f600000.dc9x00:dpu_be@80000"
+                for i, (bank, pin) in enumerate(leaves)]
+        def interrupts(lines):
+            (root / "interrupts").write_text("\n".join(lines) + "\n")
+
+        for bad in (rows[1:], rows + rows[:1], rows[:3] + [rows[0].replace("439", "499")],
+                    rows[:3] + [rows[3].replace("442", "439")]):
+            interrupts(bad)
+            assert subprocess.run(["sh", "-c", script], env=env, capture_output=True).returncode
+        interrupts(rows[2::-1] + rows[3:])
         done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
         assert (root / "instances/grizzly_frame").is_dir()
         assert (root / "instances/grizzly_frame/tracing_on").read_text() == "1\n"
         assert (root / "instances/grizzly_frame/events/grizzly_frame/grc_mode/filter").exists()
         assert len((root / "kprobe_events").read_text().splitlines()) == 62
-        assert "irq == 439" in (root / "instances/grizzly_frame/events/irq/irq_handler_entry/filter").read_text()
+        for event in ("irq_handler_entry", "irq_handler_exit"):
+            actual = (root / f"instances/grizzly_frame/events/irq/{event}/filter").read_text()
+            assert actual.strip() == " || ".join(f"irq == {n}" for n in range(439, 461))
 
     # A pre-existing ring must make arm refuse (the enable would collide).
     with tempfile.TemporaryDirectory() as busy:

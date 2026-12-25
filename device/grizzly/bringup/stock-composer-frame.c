@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include "stock-composer-record.h"
 
@@ -30,7 +31,13 @@ static int site(const char *event)
     return p ? (int)(p - names) : -1;
 }
 
+/* Diagnostic observations never supply evidence to the frame join. */
+struct observation {
+    unsigned irq, route, invocation, us;
+};
+
 struct attempt {
+    struct observation observed;
     int tid, blobs, fences, submit_order, irq_order, signal_order;
     unsigned flags;
     double mode, submit, created, returned, enter, pending, signal, exit;
@@ -44,6 +51,14 @@ struct attempt {
 
 struct window {
     struct te_state te;
+    int routes[22];
+    unsigned invocations;
+    struct observation edge;
+    struct {
+        unsigned irq, route, invocation;
+        int tid;
+        bool isr, ack;
+    } be[MAX_CPUS];
     struct sample samples[1024];
     unsigned used, hits[sizeof(SITES) - 1];
     int lost;
@@ -66,15 +81,64 @@ static bool same(const struct fence *a, const struct fence *b)
            !strcmp(a->timeline, b->timeline);
 }
 
+static bool parse_map(const char *map, int *routes)
+{
+    size_t n = 0;
+    while (*map) {
+        char *end;
+        long id = strtol(map, &end, 10);
+        if (n == 22 || *map < '1' || *map > '9' || id < 1 || id > 65535)
+            return false;
+        for (size_t i = 0; i < n; ++i)
+            if (routes[i] == id)
+                return false;
+        routes[n++] = (int)id;
+        if (!*end)
+            break;
+        if (*end != ',' || !end[1])
+            return false;
+        map = end + 1;
+    }
+    return n >= 3;
+}
+
+bool valid_frame_map(const char *map)
+{
+    int routes[22];
+    return parse_map(map, routes);
+}
+
+static unsigned route(const struct window *w, int irq)
+{
+    for (size_t i = 0; irq > 0 && i < COUNT(w->routes); ++i)
+        if (w->routes[i] == irq)
+            return i < 3 ? (unsigned)i + 2 : 5;
+    return 0;
+}
+
+static struct observation observe(const struct window *w, const struct record *r)
+{
+    const typeof(w->be[0]) *b = &w->be[r->cpu];
+    return (struct observation){b->irq, b->irq ? b->route : 1, b->invocation,
+                               (unsigned)(r->time * 1000000 + 0.5)};
+}
+
 static bool interrupt(struct window *w, struct record *r)
 {
     typeof(w->cpu[0]) *cpu = &w->cpu[r->cpu];
+    typeof(w->be[0]) *b = &w->be[r->cpu];
     int irq;
     char field[80];
     if (!strcmp(r->event, "irq_handler_entry")) {
         if (cpu->enter || sscanf(r->data, "irq=%d name=%79s", &irq, field) != 2 ||
-            irq != w->irq || strcmp(field, DISPLAY_IRQ_NAME))
+            b->irq || !route(w, irq) || strcmp(field, DISPLAY_IRQ_NAME))
             return false;
+        b->irq = irq;
+        b->tid = r->tid;
+        b->route = route(w, irq);
+        b->invocation = ++w->invocations;
+        if (irq != w->irq)
+            return true;
         cpu->enter = r->time;
         cpu->tid = r->tid;
         cpu->order = ++w->calls;
@@ -101,8 +165,9 @@ static bool interrupt(struct window *w, struct record *r)
             struct attempt *a = i ? &w->threads[i-1] : &w->first;
             if (a->fences != 1 || !same(&a->fence, &f))
                 continue;
-            if (a->signal)
+            if (a->observed.route)
                 return false;
+            a->observed = observe(w, r);
             if (cpu->tid == r->tid && cpu->pending && (cpu->bits & FRAME_START) &&
                 a->created <= cpu->enter) {
                 a->irq_order = cpu->order;
@@ -116,10 +181,13 @@ static bool interrupt(struct window *w, struct record *r)
             }
         }
     } else {
-        if (sscanf(r->data, "irq=%d ret=%79s", &irq, field) != 2 || irq != w->irq)
+        if (sscanf(r->data, "irq=%d ret=%79s", &irq, field) != 2 || !route(w, irq))
             return false;
+        if (b->irq != (unsigned)irq || b->tid != r->tid || strcmp(field, "handled"))
+            return false;
+        memset(b, 0, sizeof(*b));
         if (!cpu->enter)
-            return true; /* Already in flight when tracing started. */
+            return true; /* Another registered BE leaf. */
         if (cpu->tid != r->tid)
             return false;
         for (size_t i = 0; i <= COUNT(w->threads); i++) {
@@ -306,6 +374,14 @@ static void report_ops(const struct window *w, const struct attempt *a,
 static bool consume(struct window *w, struct record *r)
 {
     const char *e = r->event, *field;
+    typeof(w->be[0]) *b = &w->be[r->cpu];
+    if (b->irq && b->tid != r->tid)
+        return false;
+    if (b->irq && !strcmp(e, "grc_I"))
+        b->isr = true;
+    if (b->irq && !strcmp(e, "gte_be") && b->ack &&
+        b->invocation == w->edge.invocation)
+        w->edge.route |= 8;
     int probe = te_index(e);
     if (probe >= 0) {
         if (!te_event(&w->te, r, probe))
@@ -315,10 +391,19 @@ static bool consume(struct window *w, struct record *r)
     if (!strcmp(e, "grc_pending")) {
         if (w->cpu[r->cpu].enter && w->cpu[r->cpu].stage != ST_ISR)
             w->te.invalid = true;
+        unsigned prior = w->te.running.first;
         te_pending(&w->te, r, w->cpu[r->cpu].enter != 0);
+        if (!prior && w->te.running.first) {
+            w->edge = observe(w, r);
+            if (b->irq && !b->isr)
+                w->te.invalid = true;
+        }
     }
-    if (!strcmp(e, "grc_A"))
+    if (!strcmp(e, "grc_A")) {
         te_ack(&w->te, r);
+        if (b->irq && b->invocation == w->edge.invocation)
+            b->ack = true;
+    }
     int index = site(e);
     if (index >= 0) {
         w->hits[index]++;
@@ -499,19 +584,23 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
     return seen == (4U << COUNT(w->hits)) - 1 ? NULL : "profile-missing";
 }
 
-static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(const char *))
+static const char *report(FILE *trace, FILE *profile, const char *map, void (*emit)(const char *))
 {
-    struct window w = { .irq = irq };
+    struct window w = {0};
     char line[232];
     if (!trace)
         return "trace-open";
     if (!profile)
         return "profile-open";
-    if (irq <= 0)
+    if (!parse_map(map, w.routes))
         return "irq";
+    int irq = w.irq = w.routes[0];
     const char *failure = trace_failure(trace, profile, &w);
     if (failure)
         return failure;
+    for (size_t i = 0; i < MAX_CPUS; ++i)
+        if (w.be[i].irq)
+            return "interrupt";
     struct attempt *a = &w.first;
     bool joined = a->blobs == 1 && a->fences == 1 && a->exit;
     /* An earlier in-flight modeset could still succeed. Keep the
@@ -533,8 +622,18 @@ static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(cons
     char ov[18] = "unknown", summary[64];
     if (joined && a->overflow_us)
         snprintf(ov, sizeof(ov), "%08x@%08x", a->overflow, a->overflow_us);
-    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f ov=%s",
-             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit, ov);
+    struct observation q = w.edge, f = a->observed;
+    if (strlen(te) != 44 || !w.te.snapshot.first || q.us != w.te.snapshot.first)
+        q = (struct observation){0};
+    if (a->fences != 1)
+        f = (struct observation){0};
+    /* High bits distinguish dispatch after ACK and the very same
+     * invocation, even if a later entry reuses the IRQ, CPU and TID. */
+    if (f.invocation && f.invocation == q.invocation)
+        f.route |= 8;
+    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f ov=%s b=%04x%x%04x%x%08x",
+             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit, ov,
+             q.irq, q.route, f.irq, f.route, f.us);
     emit(line);
     report_ops(&w, a, emit, summary);
     char idle[24] = "";
@@ -588,7 +687,7 @@ int main(void)
     const char *failure = stats_failure(profile);
     rewind(profile);
     if (!failure)
-        failure = report(stdin, profile, 439, print_line);
+        failure = report(stdin, profile, "439,440,441,442", print_line);
     if (failure)
         fprintf(stderr, "frame unavailable reason=%s\n", failure);
     return failure != NULL;
@@ -629,7 +728,7 @@ static const char *buffer_failure(void)
     return failure ? failure : seen ? NULL : "cpu-empty";
 }
 
-void collect_frame(int irq, void (*emit)(const char *))
+void collect_frame(const char *map, void (*emit)(const char *))
 {
     int fd = open(RING "/tracing_on", O_WRONLY | O_CLOEXEC);
     const char *failure = NULL;
@@ -645,7 +744,7 @@ void collect_frame(int irq, void (*emit)(const char *))
     if (!failure) {
         FILE *trace = fopen(RING "/trace", "r");
         FILE *profile = fopen(FS "/kprobe_profile", "r");
-        failure = report(trace, profile, irq, emit);
+        failure = report(trace, profile, map, emit);
         if (trace) fclose(trace);
         if (profile) fclose(profile);
     }

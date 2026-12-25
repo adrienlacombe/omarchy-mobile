@@ -23,9 +23,9 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc", "-DRETAIN_REPLAY", "-DFRAME_CAPTURE", f'-DRETAIN_TRIAL="{tag}"',
                     HERE / "stock-composer-retain.c", "-o", validator], check=True)
 
-    def packet(events):
+    def packet(events, irq=None):
         trace = suite["trace"](suite["START"] + suite["MODE"] + events +
-                               suite["overflow_irq"]() + suite["RETURN"])
+                               (suite["overflow_irq"]() if irq is None else irq) + suite["RETURN"])
         rows = subprocess.check_output([binary], input=trace, text=True).splitlines()
         return console(relay["fixture_rows"]() + [relay["EXEC"] + line for line in rows] +
                        [relay["EXEC"] + f"{name} hits=1 written=1 reported=1 complete=1"
@@ -41,6 +41,40 @@ with tempfile.TemporaryDirectory() as tmp:
         result = json.loads(p.stdout)
         assert result["verdict"] == verdict, result
         return result
+
+    # A TE leaf can enclose an exact fence match without proving scanout.
+    te = suite["te"]
+    rising = [(tid, line.replace("439", "440").replace("value=0x1", "value=0x2000000")
+               .replace("val=0x1", "val=0x2000000"))
+              for tid, line in suite["overflow_irq"]()]
+    rising[4] = te("be", tid=0)
+    sample = packet(suite["PANEL"] + rising + suite["TIMEOUT"], [])
+    check(sample)
+    def be(data, valid=True):
+        proc = subprocess.run(["python3", HERE / "check-te-decision.py", "--be-only",
+                               "--require-tag", expected], input=data, capture_output=True)
+        if not valid:
+            assert proc.returncode == 1 and proc.stderr.startswith(b"unusable:")
+            return
+        assert proc.returncode == 0, proc.stderr
+        result = json.loads(proc.stdout)
+        assert result["verdict"] == "diagnostic-only"
+        return result["row"]
+
+    obs = be(sample)
+    assert obs["edge"] == obs["signal"] == {"irq": 440, "route": "rising"}
+    assert obs["dispatch_after_ack"] and obs["same_invocation"]
+    assert obs["signal_us"] > obs["first_te_read_us"] > 0
+    relayed = subprocess.run([validator], input=sample, capture_output=True)
+    assert relayed.returncode == 2
+    saved = console([relay["BOOT"] + "c"*32] +
+                    [line.removeprefix("<6>") for line in relayed.stdout.decode().splitlines()])
+    assert be(saved) == obs
+    check(saved)
+    for bad in (saved[:-4], saved.replace(b"01b8b", b"01b8c"),
+                sample.replace(b"01b8b01b8b", b"01b8b01b9b"),
+                sample.replace(b"01b8b", b"01b8f"), sample.replace(b"complete=1", b"complete=0")):
+        be(bad, False)
 
     direct = packet(suite["PANEL"] + [suite["te"]("clear", 0x80008, 0x2000000)] + suite["TIMEOUT"])
     assert "clear" in check(direct, "unobserved")["sites"]

@@ -11790,3 +11790,55 @@ loss, overlapping brackets and ambiguous ordering. Reserve bounded
 summary space and test repeated relay before staging. No new MMIO
 reads, routing changes or unmasking mainline frame-start. No device
 operation in this investigation.
+
+###### Offline v100 BE interrupt and independent CRTC signal
+
+**Built offline.** The [writer](bringup/stock-composer-frame.sh)
+filters the existing IRQ entry and exit tracepoints to registered D1
+BE actions. This captures the Linux IRQ around the stock vs_drm.ko
+handler without adding instruction probes. The output-0 frame-start
+and both TE leaves must resolve uniquely by parent and input. Other
+registered BE leaves retain their Linux numbers. An unregistered leaf
+is outside this observation. Action names and numbers must agree with
+the arm-time map. The [collector](bringup/stock-composer-frame.c)
+checks CPU, interrupted thread, invocation and handled exit. An overlap
+on one CPU, unmatched boundary or duplicate matching signal rejects
+the capture. Only the selected frame-start path can open the frame join.
+
+**Reading the result.** Use the independent private tag and one direct
+or relayed console. Run both checks separately from bringup.
+
+```sh
+python3 check-te-decision.py --require-tag "$TAG_FILE" --be-only "$CONSOLE"
+python3 check-te-decision.py --require-tag "$TAG_FILE" --json "$CONSOLE"
+```
+
+The first command reports observations even with an unjoined or cut
+operation list. It still requires the retention checks, intact Binder
+profile, one mode blob and one CRTC fence. The second keeps the full
+frame gate. The new IRQ row suffix holds two five-digit hex fields
+followed by the signal time in microseconds (eight hex digits).
+Each field holds a four-digit IRQ and one flag nibble. Low three bits
+mean absent (0), outside a captured handler (1), frame-start (2),
+rising (3), falling (4) or another BE leaf (5). The first field follows
+the first TE-bearing pending read through the last comparison. Its high
+bit records BE dispatch after acknowledgment in that invocation.
+The second follows the exact driver, timeline, context and sequence
+match after fence initialization, including a signal before ioctl
+return. Its high bit records the same handler invocation as the read.
+Check TE validity and flags before interpreting the sample. Tied
+cross-CPU times do not establish order. Handler overlap alone cannot
+prove an electrical edge, the cause of the signal, a latched update
+or visible scanout.
+
+**Checks.** Synthetic D1 routes exercised both filters with 22 leaves.
+Direct and relayed rising-IRQ matches stayed unjoined. Replay separated
+a repeated IRQ from the same invocation, and unrelated signals from
+matching signals outside BE. A 45-row repeated relay used 7,676 of
+7,680 budgeted bytes. Longer records can still fail closed. Native
+and sanitizer replay, signed readback, five checksums and saved layout
+passed. Only the collector and trace script changed among 46 archive
+entries from v99. No new MMIO reads. Mainline frame-start remains
+masked. The NV guard, recovery gate and 120-second return are unchanged.
+No device operation. Live IRQ registration and signal attribution
+remain untested.
