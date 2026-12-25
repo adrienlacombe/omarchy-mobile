@@ -11842,3 +11842,31 @@ entries from v99. No new MMIO reads. Mainline frame-start remains
 masked. The NV guard, recovery gate and 120-second return are unchanged.
 No device operation. Live IRQ registration and signal attribution
 remain untested.
+
+###### Attended v100 UFS startup timeout before BE capture
+
+One approved attempt used the signed v100 images. Both vendor boot
+readbacks matched. The fresh rescue verified all nine read-only,
+unmounted partitions on the phone and independently on the Mac.
+The shared-store and standalone checksum lists matched.
+
+The direct console and one new SYSTEM_LAST_KMSG entry matched the
+trial tag and all 18 UIC, inventory and timed return records. Count
+one startup failure. The first captured `0x1560=2` was sent at
+2.756371 s and returned `-110` at 3.260027 s (503.656 ms).
+Link startup failed. The UIC IRQ probe recorded status `0x400`
+with enable `0x470` and no active command at 3.635294 s, 375.267 ms
+after the result. This does not establish when the interrupt was
+asserted. All four trace entries were present with no probe misses.
+
+All nine labels were missing. Inventory stopped before the fixture
+could run the NV guard. No verified USB endpoint appeared in the
+45-second sender window. No payload was sent. Neither BE interrupt
+routing nor the matching CRTC signal was tested.
+
+The warm return request was logged at 120.004997 s with outer binds
+unverified. The host observer saw no fixture and reported an
+inconclusive USB sequence. Fastboot recorded Volume Down and one B
+attempt (three tries to two). Stock A was selected and verified.
+Android completed boot with the original D1 fingerprint, VBMeta
+digest, enforcing verity and enforcing SELinux.
