@@ -87,6 +87,7 @@ static bool te_profile(struct te_state *t, int i, const char *line)
     return true;
 }
 
+/* Detail is direct-console only. The compact summary carries the clip flag. */
 static void te_note(struct te_state *t, struct record *r, const char *name,
                     unsigned long long a, unsigned long long b)
 {

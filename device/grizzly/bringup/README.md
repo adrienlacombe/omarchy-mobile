@@ -95,3 +95,13 @@ trees. All rows used kernel release `7.3.0-rc6-omamobile-push1`.
 | v15 | `d59854d29c5cb03305ff8a08e49fd29f3582cfe2` | `659e3f611c1c78cc80a51f22ed8ec80b3258c43d` |
 
 Hardware provenance for the older offline v1–v10 experiments remains unverified.
+
+## Offline gates
+
+`./run-offline-gates.sh` runs the frame/TE structural gates with no device:
+probe-table audit and writer rendering, payload codec round-trips, transcript
+decision, trial-record shape, initramfs delta and the frame/exec replays
+(`--all` adds every other replay suite, `--quick` skips the sanitizer suite).
+They prove wiring, counts and decode invariants only — not an electrical edge,
+a latched shadow update or visible scanout — so the attended trial and its
+fresh verified nine-partition backup remain the real gate.

@@ -11605,8 +11605,8 @@ Scope nested IRQs by CPU and invocation, tasks by TID. Reject ambiguous
 ordering, unmatched pairs, registration failures, missed probes,
 truncation or loss. Keep the v98 frame checks independent. Its profile
 bitmap and the 69-byte synthetic relay margin cannot accommodate an
-unbounded extension. Budget and test the relay before a trial. All
-sites still need live registration checks. Leave frame-start masked.
+unbounded extension. Budget and test the relay before a trial.
+Leave frame-start masked.
 
 ###### Offline v99 panel wait and TE tracing
 
@@ -11618,16 +11618,28 @@ emitted 62 unique frame kprobes in a mock directory. All added offsets
 matched the saved instructions. Only the trace script and collector
 changed among 46 archive entries. The arm64 collector is static.
 The signed init_boot, five checksums, archive round trip and saved
-layout passed. The initrd allowance ends at 0x891b8274 below 0x8a000000.
+layout passed. The initrd allowance ends at 0x891b8469 below 0x8a000000.
 Init, NV guard, recovery gate, payload, 120-second return and other
 four images match v98. No new MMIO reads. Keep mainline frame-start
 masked. Registration and timing on hardware remain untested.
 
-**Reading the result.** Require the trial tag and intact frame
-evidence first. Pass just the client row's `te=...` field to
-[the decoder](bringup/decode-stock-composer-te.py). A missing field
-means no panel opener was recorded. Treat invalid, limit or failed
-profile checks as unavailable. The [collector](bringup/stock-composer-te.h)
+**Reading the result.** Run the following in bringup with the expected
+private build tag file and one raw kernel console, including its boot marker.
+
+```sh
+python3 check-te-decision.py --require-tag "$TAG_FILE" --json "$CONSOLE"
+```
+
+The host replays the retention validator, including sequence and CRC for
+a relayed record. A direct console has no stored CRC. Stop on failure,
+incomplete Binder reports, an incomplete frame join or a clipped operation
+window. The detail rows exist only on the direct console. A missing field
+means no panel opener was recorded. Invalid or saturated fields are
+unavailable. Ties across CPUs, warning flags and clipped detail take
+precedence over a count change. An outside sample and clear operand cannot
+establish consumption. A count change does not identify an electrical edge.
+
+The [collector](bringup/stock-composer-te.h)
 tracks a single panel wait by task. It distinguishes outer and inner
 get failures, immediate change, queued change and timeout.
 Only the low byte of the initial count is retained. The comparisons
@@ -11656,10 +11668,21 @@ zero if neither TE bit was observed between comparisons.
   The frame checks still require intact buffers and probe profiles.
   A summary exceeding any byte counter reports limit.
 
-**Replay.** From bringup run `python3 test-stock-composer-frame.py`
-and `python3 test-stock-composer-retain.py`. Native and sanitizer
-runs covered late interrupts, reads outside IRQ, missed increments,
-malformed profiles, get failures, timing and repeated relay.
+**Offline gates.** Run `./run-offline-gates.sh --all` in bringup.
+Check skips separately. The two UFS shell replays need BusyBox.
+The table audit covers 39 TE and 21 frame sites. The mock writer and arm
+path check the count and names of all 62 frame kprobes, including pending
+and mode, before enable. Registration on hardware remains untested.
+The codec, mutation and retention suites use synthetic records.
+Compare the two raw inventories with
+`python3 check-initramfs-delta.py "$OLD_CPIO" "$NEW_CPIO"`.
+Require identical order and metadata, allowing size and content changes
+only for the packed trace script and collector.
+
+**Budget.** Charge every retained line including service, property and
+Binder evidence, the full message prefix and 80 bytes per row. Supplemental
+TE detail is excluded. Synthetic repeated relay passed at 7,655 and 7,680
+bytes and failed closed at 7,681. These fixtures give no worst-case guarantee.
 All 280 idle-close orderings retained the v98 outcome. A synthetic
 30-operation window with an idle close and TE field in a retagged
 v95 console used 7,655 of 7,680 budgeted bytes. CRC and second

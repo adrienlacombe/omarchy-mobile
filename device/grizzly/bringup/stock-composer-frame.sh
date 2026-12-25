@@ -69,7 +69,35 @@ stock_te_sites='
         add drm_update_vblank_count+0x1bc a=%x20:x32 b=%x23:x32
 '
 
+# The restricted boot has busybox, not necessarily a PATH tool; tests run bare.
+frame_tool() {
+    if [ -n "${bb:-}" ]; then "$bb" "$@"; else "$@"; fi
+}
+
+stock_frame_site_count() (
+    count=2  # grc_pending and grc_mode
+    while read -r name _; do
+        [ -n "$name" ] && count=$((count + 1))
+    done <<EOF_COUNT
+$stock_te_sites
+EOF_COUNT
+    for _spec in $stock_frame_sites; do count=$((count + 1)); done
+    printf '%s' "$count"
+)
+
+stock_frame_site_names() {
+    printf '%s\n' grc_pending grc_mode
+    while read -r name _; do
+        [ -n "$name" ] && printf 'gte_%s\n' "$name"
+    done <<EOF_NAMES
+$stock_te_sites
+EOF_NAMES
+    for _spec in $stock_frame_sites; do printf 'grc_%s\n' "${_spec%%:*}"; done
+}
+
 stock_frame_probes() {
+    # Fail closed on a partial registration: exactly the audited site count must land.
+    before=$(frame_tool wc -l < "$composer_tracefs/kprobe_events") || return 1
     while read -r name symbol args; do
         [ -n "$name" ] || continue
         printf 'p:grizzly_frame/gte_%s %s %s\n' "$name" "$symbol" "$args" >> "$composer_tracefs/kprobe_events" || return 1
@@ -86,6 +114,16 @@ EOF_TE
             *) args='arg=%x1:x32 val=%x2:x32' ;;
         esac
         printf 'p:grizzly_frame/grc_%s vs_drm:%s %s\n' "$code" "${spec#*:}" "$args" >> "$composer_tracefs/kprobe_events" || return 1
+    done
+    # Copy the existing ISR result and only the presence of a kernel mode blob.
+    printf '%s\n' 'p:grizzly_frame/grc_pending vs_drm:dc_hw_get_be_interrupt+0x98 value=%x0:x32 bank=%x21:x32' >> "$composer_tracefs/kprobe_events" &&
+        printf '%s\n' 'p:grizzly_frame/grc_mode drm_atomic_set_mode_prop_for_crtc blob=%x1:x64' >> "$composer_tracefs/kprobe_events" || return 1
+    after=$(frame_tool wc -l < "$composer_tracefs/kprobe_events") || return 1
+    want=$(stock_frame_site_count) || return 1
+    [ $((after - before)) -eq "$want" ] || return 1
+    # A count alone would accept one name registered twice and another lost.
+    stock_frame_site_names | while read -r registered; do
+        frame_tool grep -q "^p:grizzly_frame/$registered " "$composer_tracefs/kprobe_events" || exit 1
     done
 }
 
@@ -150,9 +188,6 @@ stock_frame_enable() (
         printf '0\n' > "$ring/options/overwrite" &&
         printf '4096\n' > "$ring/buffer_size_kb" || return 1
     stock_frame_probes || return 1
-    # Copy the existing ISR result and only the presence of a kernel mode blob.
-    printf '%s\n' 'p:grizzly_frame/grc_pending vs_drm:dc_hw_get_be_interrupt+0x98 value=%x0:x32 bank=%x21:x32' >> "$composer_tracefs/kprobe_events" &&
-        printf '%s\n' 'p:grizzly_frame/grc_mode drm_atomic_set_mode_prop_for_crtc blob=%x1:x64' >> "$composer_tracefs/kprobe_events" &&
         printf 'blob != 0\n' > "$ring/events/grizzly_frame/grc_mode/filter" &&
         printf 'p:grizzly_frame/mode %s:0xa4af8 id=%%x2:u32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&
         printf 'p:grizzly_frame/submit %s:0xa529c flags=%%x2:x32\n' "$hal" >> "$composer_tracefs/uprobe_events" &&

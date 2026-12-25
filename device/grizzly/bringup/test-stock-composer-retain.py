@@ -19,6 +19,21 @@ def console(lines):
     return "".join(PREFIX + row + "\n" for row in lines).encode()
 
 
+def fixture_rows():
+    source = "b" * 32
+    rows = [BOOT + source, "private unrelated data", EXEC + "Binder profile intact"]
+    for name in ("directory", "property_info", "properties_serial", "servicemanager_prop"):
+        rows += [EXEC + f"properties pid1 {name} dev=2 ino=44 mode=0700 uid=0 gid=0",
+                 EXEC + f"properties pid1 context {name}=u:object_r:properties_device:s0"]
+    for pid, service in enumerate(("pixel.graphics.allocator-aidl", "vendor.hwcomposer-3"), 100):
+        rows.append(f"init: ... started service '{service}' has pid {pid}")
+        for event in ("prop_stat rc=0", "prop_dir dev=2 ino=44 mode=0700 uid=0 gid=0",
+                      "prop_access rc=-1", "prop_contexts rc=0", "prop_init rc=-1",
+                      "sm_wait_enter"):
+            rows.append(EXEC + f"Binder tid={pid} mono=50.100000 {event}")
+    return rows
+
+
 def exercise(binary, collector):
     def run(data, expected):
         p = subprocess.run([binary], input=data, capture_output=True, timeout=10)
@@ -36,16 +51,7 @@ def exercise(binary, collector):
                 rescue + b"\0", b"X" * (2 * 1024 * 1024 + 1), rescue + console([BOOT + "b"*32])):
         run(bad, 1)
     source = "b" * 32
-    rows = [BOOT + source, "private unrelated data", EXEC + "Binder profile intact"]
-    for name in ("directory", "property_info", "properties_serial", "servicemanager_prop"):
-        rows += [EXEC + f"properties pid1 {name} dev=2 ino=44 mode=0700 uid=0 gid=0",
-                 EXEC + f"properties pid1 context {name}=u:object_r:properties_device:s0"]
-    for pid, service in enumerate(("pixel.graphics.allocator-aidl", "vendor.hwcomposer-3"), 100):
-        rows.append(f"init: ... started service '{service}' has pid {pid}")
-        for event in ("prop_stat rc=0", "prop_dir dev=2 ino=44 mode=0700 uid=0 gid=0",
-                      "prop_access rc=-1", "prop_contexts rc=0", "prop_init rc=-1",
-                      "sm_wait_enter"):
-            rows.append(EXEC + f"Binder tid={pid} mono=50.100000 {event}")
+    rows = fixture_rows()
     frame = [EXEC + item for item in (
         "frame client pid=101 tid=110 start=51.000001 end=51.000002 path=1",
         "frame mode tid=115 mode=51.000003 submit=51.000004 flags=1024 returned=51.000007 blobs=1 fences=1",

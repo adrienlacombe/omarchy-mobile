@@ -521,10 +521,6 @@ static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(cons
             joined = false;
     char te[45];
     te_summary(&w.te, te);
-#ifndef FRAME_REPLAY
-    for (unsigned i = 0; i < w.te.detail_count; ++i)
-        emit(w.te.detail[i]);
-#endif
     snprintf(line, sizeof(line), "frame client pid=%d tid=%d start=%.6f end=%.6f path=%d%s",
              w.pid, w.client, w.start, w.finish, w.result, te);
     emit(line);
@@ -547,6 +543,13 @@ static const char *report(FILE *trace, FILE *profile, int irq, void (*emit)(cons
     snprintf(line, sizeof(line), "frame end events=%d calls=%d reads=%d first=%.6f bits=%u joined=%d%s%s",
              w.events, w.calls, w.pending_reads, w.first_pending, w.first_bits, joined, summary, idle);
     emit(line);
+/* Supplemental detail trails the summary so the frame rows stay contiguous.
+ * FRAME_DETAIL exposes them to the replay tests without changing the
+ * eight-row replay frames they already expect. */
+#if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
+    for (unsigned i = 0; i < w.te.detail_count; ++i)
+        emit(w.te.detail[i]);
+#endif
     return NULL;
 }
 

@@ -326,6 +326,22 @@ def exercise(binary):
         summary = run(inside)
         assert "joined=1" in summary and "ov=00000000@" in summary and summary.endswith(" idleG=1\n")
     exercise_te(run, rejection)
+    sites = subprocess.run(["python3", str(Path(__file__).with_name("check-frame-sites.py"))],
+                           capture_output=True, text=True)
+    assert sites.returncode == 0, sites.stdout + sites.stderr
+    print("frame sites:", sites.stdout.strip())
+    selftest = subprocess.run(["python3", str(Path(__file__).with_name("check-frame-sites.py")),
+                               "--self-test"], capture_output=True, text=True)
+    assert selftest.returncode == 0, selftest.stdout + selftest.stderr
+    print("frame site self-test: ok")
+    decision = subprocess.run(["python3", str(Path(__file__).with_name("check-te-decision.py")),
+                               "--self-test"], capture_output=True, text=True)
+    assert decision.returncode == 0, decision.stdout + decision.stderr
+    print("te decision self-test: ok")
+    writer = subprocess.run(["python3", str(Path(__file__).with_name("test-stock-composer-sites.py"))],
+                            capture_output=True, text=True)
+    assert writer.returncode == 0, writer.stdout + writer.stderr
+    print(writer.stdout.strip())
     return result
 
 
