@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Drive the real formatter, retention replay and v99 decision CLI together."""
+import base64
+import re
 import json
 import runpy
 import subprocess
@@ -71,9 +73,18 @@ with tempfile.TemporaryDirectory() as tmp:
                     [line.removeprefix("<6>") for line in relayed.stdout.decode().splitlines()])
     assert be(saved) == obs
     check(saved)
-    for bad in (saved[:-4], saved.replace(b"01b8b", b"01b8c"),
-                sample.replace(b"01b8b01b8b", b"01b8b01b9b"),
-                sample.replace(b"01b8b", b"01b8f"), sample.replace(b"complete=1", b"complete=0")):
+    packed = re.search(rb" p=([A-Za-z0-9_-]{20})", sample)[1]
+    raw = base64.urlsafe_b64decode(packed)
+    legacy = sample.replace(b" p=" + packed, b" b=" + raw[:9].hex().encode())
+    assert be(legacy) == dict(obs, progress=None)
+    assert obs["progress"]["wait"]["entries"] == ["rising"]
+    assert obs["progress"]["wait"]["open"] is None
+    assert obs["progress"]["after_until_enable"] == {"unavailable": "missing"}
+    for bad in (saved[:-4], saved.replace(packed, b"A"*20),
+                legacy.replace(b"01b8b01b8b", b"01b8b01b9b"),
+                legacy.replace(b"01b8b", b"01b8f"), sample.replace(b"complete=1", b"complete=0"),
+                sample.replace(packed, packed[:-1]),
+                sample.replace(packed, base64.urlsafe_b64encode(raw[:9] + b"\xff"*6))):
         be(bad, False)
 
     direct = packet(suite["PANEL"] + [suite["te"]("clear", 0x80008, 0x2000000)] + suite["TIMEOUT"])

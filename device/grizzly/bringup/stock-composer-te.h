@@ -66,7 +66,7 @@ struct te_counts {
 
 struct te_state {
     unsigned hits[TE_COUNT];
-    bool seen[TE_COUNT], invalid, queued;
+    bool seen[TE_COUNT], invalid, queued, output_enable;
     int tid, phase;
     unsigned start, last, comparisons, result, flags;
     unsigned long long initial, current;
@@ -146,6 +146,7 @@ static void te_ack(struct te_state *t, struct record *r)
 
 static bool te_event(struct te_state *t, struct record *r, int i)
 {
+    t->output_enable = false;
     unsigned long long v[5] = {0};
     const char *p = strstr(r->data, " a=");
     t->hits[i]++;
@@ -242,6 +243,7 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (i == TE_enable && !v[3] && !v[4]) {
         if (a != 0x80004 || v[2] > 1 || ((b >> 25) & 3) != 3*v[2])
             return false;
+        t->output_enable = v[2] != 0;
         t->flags = (t->flags & ~3u) | (v[2] ? 1 : 2);
     }
     if (i == TE_clear && (a != 0x80008 || b != 0x2000000)) return false;

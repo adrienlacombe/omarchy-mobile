@@ -11986,3 +11986,62 @@ nine-byte observation before adding fields, since the repeated
 relay had only four bytes spare. Test old and new formats and the
 full relay before staging. Keep mainline frame-start masked. No new
 MMIO read, change to IRQ routing or hardware operation.
+
+###### Offline v101 BE entry and progress across the panel wait
+
+**Question.** Could a BE action have started before the final
+comparison and reached its pending read afterward? The
+[v100 replay](#offline-v100-first-start-te-clear-and-irq-delivery)
+could not separate that case from a late entry. The v101 collector
+uses the same IRQ boundaries and stock helper, read, acknowledgment
+and dispatch probes. Only the collector changed among the 46 packed
+archive entries relative to v100. No new probe or MMIO read. Keep
+mainline frame-start masked. The NV guard, recovery gate, payload,
+120-second return and other four images are unchanged.
+
+Run both checks from bringup against a tagged console.
+
+```sh
+python3 check-te-decision.py --require-tag "$TAG_FILE" --be-only "$CONSOLE"
+python3 check-te-decision.py --require-tag "$TAG_FILE" --json "$CONSOLE"
+```
+
+**Reading progress.** The first command is diagnostic only. It reports
+route classes entering each interval and the open invocation's last
+observed site at its end. Inspect the panel get to the waiter's rising
+clear, clear to baseline, baseline to final comparison, and final
+comparison to the next observed output-0 enable after the wait.
+The final interval requires an enable, otherwise it is missing.
+A missing clear leaves the first two intervals unavailable. Repeated
+comparisons extend the wait and restart the provisional last interval.
+A handler already active at a boundary may have entered earlier.
+An entry without the locked helper site does not establish lock
+contention. A read does not require nonzero status. Acknowledgment
+and dispatch mark software sites only.
+
+Treat tied cross-CPU timestamps, overlapping actions (including an
+action open at panel get), repeated entries in one class and invalid
+progress as ambiguous. Multiple simultaneous open handlers have no
+single assigned route. Counts saturate to presence plus a repeat flag.
+Do not infer delivery order from ambiguous samples or infer electrical
+silence from an empty interval. The independent fence and the strict
+frame decision remain separate. The second command retains the
+existing comparison, clipping and frame checks.
+
+**Retention.** The IRQ row's p field encodes 15 bytes in 20 base64url
+characters. The first nine bytes preserve the v100 observation. Four
+12-bit checkpoints follow in interval order, most significant first.
+Each contains an entry mask in bits 0–3 (frame-start, rising, falling,
+other), repeat, overlap and tie flags in bits 4–6 and an open stage
+in bits 7–11. The [decoder](bringup/check-te-decision.py) also reads
+the earlier b field without inventing progress. The 45-row repeated
+relay consumed 7,678 of 7,680 budgeted bytes. Longer records can still
+fail closed. The exact limit passed and one byte over was rejected.
+
+**Offline checks.** Native and sanitizer replays covered the moving
+comparison, zero status, every open stage, repeated routes, cross-CPU
+ties, overlap and invalid order. Seven placements of the comparison
+from before entry through after exit produced identical host and
+arm64 summaries for each pair. The saved v100 console still decoded
+its original frame-start match. Signed readback, image checksums and
+the saved layout passed. No device operation or live v101 result.

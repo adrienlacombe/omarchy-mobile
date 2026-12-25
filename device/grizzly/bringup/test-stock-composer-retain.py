@@ -56,7 +56,7 @@ def exercise(binary, collector):
         "frame client pid=101 tid=110 start=51.000001 end=51.000002 path=1",
         "frame mode tid=115 mode=51.000003 submit=51.000004 flags=1024 returned=51.000007 blobs=1 fences=1",
         "frame fence timeline=CRTC:32-Out_ctrl0 context=91 seqno=12 init=51.000006",
-        "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011 ov=unknown b=0000001b72030a32ca",
+        "frame irq number=439 cpu=2 enter=51.000008 pending=51.000009 bits=1 signal=51.000010 exit=51.000011 ov=unknown p=AAAAG3IDCjLK8A8A8A8A",
         "frame ops0 prior=0 cut=0 Qi%08x000001" % 51000009,
         "frame ops1", "frame ops2",
         "frame end events=12 calls=1 reads=1 first=51.000009 bits=1 joined=1 vb=0,0,0/0,0,0 last=-00000000")]

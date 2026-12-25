@@ -132,19 +132,27 @@ def exercise_te(run, rejection):
         return run(idle_trace(START + MODE + PANEL + outside + changed + tail + RETURN))
 
     # Matching outside signals are observable without opening the join.
+    unpack_irq = runpy.run_path(str(Path(__file__).with_name("check-te-decision.py")))["unpack_irq"]
+
+    def token(report):
+        return unpack_irq(report.splitlines()[3])[0]
+
+    def progress(report):
+        return unpack_irq(report.splitlines()[3])[1]
+
     match = outside_result([IRQ[2]])
     other = outside_result([(0, IRQ[2][1].replace("seqno=12", "seqno=13"))])
-    assert " b=0000100001" in match and " b=000010000000000000" in other
+    assert token(match).startswith("0000100001") and token(other) == "000010000000000000"
     for irq_id, code in [(440, "3"), (441, "4"), (442, "5")]:
         entry, leave = [(tid, line.replace("439", str(irq_id))) for tid, line in (IRQ[0], IRQ[-1])]
         bracket = [entry] + outside + [IRQ[2], leave]
         data = idle_trace(START + MODE + PANEL + bracket + changed + RETURN)
         observed = run(data)
         half = f"{irq_id:04x}{int(code)+8:x}"
-        assert f" b={half}{half}" in observed and "joined=0" in observed
+        assert token(observed).startswith(half + half) and "joined=0" in observed
         split = run(idle_trace(START + MODE + PANEL + [entry] + outside +
                                [leave] + changed + RETURN + [entry, IRQ[2], leave]))
-        assert f" b={half}{irq_id:04x}{code}" in split and "joined=0" in split
+        assert token(split).startswith(f"{half}{irq_id:04x}{code}") and "joined=0" in split
         for bad in ([entry] + bracket, bracket[:-1], bracket[:-1] + [IRQ[-1]],
                     bracket + [IRQ[2]]):
             run(idle_trace(START + MODE + PANEL + bad + changed + RETURN), 1)
@@ -158,8 +166,7 @@ def exercise_te(run, rejection):
     later = outside_result(overflow_irq())
     assert "calls=1 reads=2" in later and "joined=1" in later and "cut=0" in later
 
-    # v100 retains the first TE-bearing read through the last comparison,
-    # not the first non-frame IRQ entry. Move only that entry across the
+    # v101 separates the late read from entry. Move only the latter across the
     # final comparison, keeping the later read, ACK and joined fence fixed.
     def around_expiry(placement, leaf=440):
         entry, leave = [(tid, line.replace("439", str(leaf)))
@@ -170,6 +177,7 @@ def exercise_te(run, rejection):
         events = PANEL[:1] + arm + PANEL[1:]
         events += ([entry] + handler + TIMEOUT if placement == "inside" else
                    TIMEOUT[:1] + [entry] + handler + TIMEOUT[1:])
+        events += [te("enable", 0x80004, 0x6000007, 1, 0, 0)]
         # The waiter runs on CPU 2. A handler on CPU 3 may span its compare.
         lines = stream(events).splitlines(keepends=True)
         start = next(i for i, line in enumerate(lines) if "irq_handler_entry:" in line)
@@ -178,18 +186,39 @@ def exercise_te(run, rejection):
         # Make room on the mono clock without changing any other time.
         lines = [re.sub(r"51\.(\d{6}):", lambda m: f"51.{int(m[1])*10:06d}:", line)
                  for line in lines]
-        if placement == "before":
+        if placement in ("before", "tie"):
             stamp = int(re.search(r"51\.(\d{6}):", lines[start-1])[1])
-            lines[start] = re.sub(r"51\.\d{6}:", f"51.{stamp-1:06d}:", lines[start])
+            delta = 0 if placement == "tie" else 1
+            lines[start] = re.sub(r"51\.\d{6}:", f"51.{stamp-delta:06d}:", lines[start])
             lines[start-1], lines[start] = lines[start], lines[start-1]
+        elif isinstance(placement, int):
+            # Put the final comparison between adjacent handler steps.
+            compare = lines.pop(start-1)
+            index = start-1 + placement
+            stamp = int(re.search(r"51\.(\d{6}):", lines[index])[1])
+            lines.insert(index, re.sub(r"51\.\d{6}:", f"51.{stamp-1:06d}:", compare))
         return run("".join(lines))
 
     after = around_expiry("after")
-    assert after == around_expiry("before") == around_expiry("after", 441)
-    assert "joined=1" in after and " b=0000001b72" in after
+    before = around_expiry("before")
+    falling = around_expiry("after", 441)
+    # The entire v100 evidence set is still identical.
+    assert after.split(" p=")[0] == before.split(" p=")[0] == falling.split(" p=")[0]
+    assert token(after) == token(before) == token(falling)
+    assert progress(before)["wait"]["open"] == dict(route="rising", stage="entry")
+    assert progress(before)["wait"]["entries"] == ["rising"]
+    assert progress(after)["wait"]["entries"] == []
+    assert progress(after)["after_until_enable"]["entries"] == ["rising"]
+    assert progress(falling)["after_until_enable"]["entries"] == ["falling"]
+    assert "joined=1" in after and token(after).startswith("0000001b72")
     assert unpack(after.splitlines()[0].split(" te=")[1])["reads"] == 0
+    assert progress(around_expiry("tie"))["wait"]["tied"]
+    for i, stage in enumerate(("entry", "helper", "read", "ack", "dispatch"), 1):
+        phased = progress(around_expiry(i))
+        assert phased["wait"]["open"] == dict(route="rising", stage=stage)
+        assert not phased["wait"]["tied"] and not phased["after_until_enable"]["open"]
     early = around_expiry("inside")
-    assert " b=01b8b01b72" in early and "joined=1" in early
+    assert token(early).startswith("01b8b01b72") and "joined=1" in early
     assert unpack(early.splitlines()[0].split(" te=")[1])["reads"] == 1
 
     # A sampled zero is observable even when no TE-bearing read is retained.
@@ -197,7 +226,37 @@ def exercise_te(run, rejection):
     sampled = run(stream(PANEL + zero + TIMEOUT))
     row = unpack(sampled.splitlines()[0].split(" te=")[1])
     assert row["reads"] == 1 and row["first_te_read_us"] == 0
-    assert " b=0000001b72" in sampled and "joined=1" in sampled
+    assert token(sampled).startswith("0000001b72") and "joined=1" in sampled
+
+    def leaf(n):
+        return [(tid, line.replace("439", str(n))) for tid, line in (IRQ[0], IRQ[-1])]
+
+    clear = [te("clear", 0x80008, 0x2000000)]
+    rearm = [te("enable", 0x80004, 0x6000007, 1, 0, 0)]
+    series = PANEL[:1] + leaf(440)*2 + clear + leaf(441) + PANEL[1:]
+    series += leaf(442) + TIMEOUT[:1] + leaf(440) + TIMEOUT + leaf(441) + rearm
+    phases = progress(run(packet(series)))
+    assert phases["panel_to_clear"]["entries"] == ["rising"]
+    assert phases["panel_to_clear"]["repeated"]
+    assert phases["clear_to_base"]["entries"] == ["falling"]
+    assert phases["wait"]["entries"] == ["rising", "other"]
+    assert phases["after_until_enable"]["entries"] == ["falling"]
+    assert not phases["after_until_enable"]["repeated"]
+    assert progress(run(packet(silent)))["panel_to_clear"] == {"unavailable": "missing"}
+    # Two distinct CPUs inside handlers at the cutoff must not be reduced
+    # to either one, nor conflated with no active handler.
+    pair = [leaf(440)[0], leaf(441)[0], *TIMEOUT[:1], leaf(441)[1], leaf(440)[1]]
+    lines = packet(PANEL + pair + TIMEOUT[1:] + rearm).splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        for irq_id, cpu in ((440, 3), (441, 4)):
+            if f"irq={irq_id} " in line:
+                lines[i] = line.replace("[002]", f"[{cpu:03d}]")
+    concurrent = progress(run("".join(lines)))["wait"]
+    assert concurrent["entries"] == ["rising", "falling"] and concurrent["overlap"]
+    assert concurrent["open"] == {"unavailable": "multiple"}
+
+    broken = [leaf(440)[0], (0, "grc_I: (vs_drm)"), (0, "grc_I: (vs_drm)"), leaf(440)[1]]
+    assert progress(run(packet(PANEL + broken + TIMEOUT)))["wait"] == {"unavailable": "invalid"}
 
     raw = packet(silent)
     for bad in ["gte_base 0 0", "gte_base 1 1", "gte_base 1 0\ngte_base 1 0"]:

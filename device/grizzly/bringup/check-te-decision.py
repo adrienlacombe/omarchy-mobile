@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Report observations from one tagged v99 or v100 ramoops console, direct or relayed.
+"""Report observations from one tagged v99 through v101 ramoops console, direct or relayed.
 
 Pass --require-tag PATH pointing to the independent private build tag file.
 Replay the production retention checks, including CRC on re-entry. Direct
 console records have no stored CRC. Neither format authenticates the device.
 """
 import argparse
+import base64
 import json
 import re
 import runpy
@@ -56,11 +57,45 @@ def verified(data, tag, *, be_only=False):
     return row, details
 
 
-def observation(frame, row):
-    """Report handler overlap only. Never feed an unjoined sample to classify."""
-    match = re.search(r" b=([0-9a-f]{5})([0-9a-f]{5})([0-9a-f]{8})$", frame[3])
+def unpack_irq(line):
+    """Return original v100 fence fields and optional v101 checkpoints."""
+    old = re.search(r" b=([0-9a-f]{18})$", line)
+    if old:
+        return old[1], None
+    match = re.search(r" p=([A-Za-z0-9_-]{20})$", line)
     if not match:
         raise ValueError("missing BE evidence")
+    raw = base64.urlsafe_b64decode(match[1]).hex()
+    routes = ("frame-start", "rising", "falling", "other")
+    stages = ("entry", "helper", "read", "ack", "dispatch")
+    phases = ("panel_to_clear", "clear_to_base", "wait", "after_until_enable")
+    progress = {}
+    for i, phase in enumerate(phases):
+        value = int(raw[18+3*i:21+3*i], 16)
+        stage = value >> 7
+        if stage in (30, 31) and not value & 127:
+            progress[phase] = {"unavailable": "missing" if stage == 30 else "invalid"}
+            continue
+        if stage > 21 or (stage == 21 and not value & 32) or (value & 16 and not value & 15):
+            raise ValueError("invalid BE checkpoint")
+        active = None
+        if stage == 21:
+            active = {"unavailable": "multiple"}
+        elif stage:
+            leaf, step = divmod(stage - 1, 5)
+            active = dict(route=routes[leaf], stage=stages[step])
+        progress[phase] = dict(entries=[r for j, r in enumerate(routes) if value & (1 << j)],
+                               open=active, repeated=bool(value & 16),
+                               overlap=bool(value & 32), tied=bool(value & 64))
+    invalid = [item.get("unavailable") == "invalid" for item in progress.values()]
+    if any(invalid) and not all(invalid):
+        raise ValueError("partial invalid BE record")
+    return raw[:18], progress
+
+
+def observation(frame, row):
+    """Report handler overlap only. Never feed an unjoined sample to classify."""
+    token, progress = unpack_irq(frame[3])
     selected = int(frame[3].split()[2].split("=")[1])
     names = ("absent", "outside", "frame-start", "rising", "falling", "other")
     def leaf(token):
@@ -71,9 +106,9 @@ def observation(frame, row):
             raise ValueError("inconsistent BE route")
         return {"irq": irq, "route": names[kind]}, bool(flags & 8)
 
-    edge, dispatch = leaf(match[1])
-    signal, same = leaf(match[2])
-    us = int(match[3], 16)
+    edge, dispatch = leaf(token[:5])
+    signal, same = leaf(token[5:10])
+    us = int(token[10:], 16)
     init = int(frame[2].split(" init=")[1].replace(".", ""))
     qualified = int(frame[3].split(" signal=")[1].split()[0].replace(".", ""))
     first = row.get("first_te_read_us", 0)
@@ -83,7 +118,7 @@ def observation(frame, row):
             or (edge["irq"] and edge["irq"] == signal["irq"] and edge != signal)
             or (edge["route"] in names[2:5] and edge["route"] == signal["route"] and edge != signal)):
         raise ValueError("inconsistent BE observation")
-    return dict(first_te_read_us=first, edge=edge, dispatch_after_ack=dispatch,
+    return dict(progress=progress, first_te_read_us=first, edge=edge, dispatch_after_ack=dispatch,
                 signal_us=us, signal=signal, same_invocation=same,
                 te_status=row.get("unavailable", "recorded"), te_flags=row.get("flags"))
 
@@ -125,7 +160,7 @@ if __name__ == "__main__":
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--require-tag", type=Path)
     parser.add_argument("--be-only", action="store_true",
-                        help="report v100 observations without deciding frame completion")
+                        help="report v100 and v101 observations without deciding frame completion")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("console", type=Path, nargs="?")
     args = parser.parse_args()

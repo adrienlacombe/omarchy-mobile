@@ -49,13 +49,26 @@ struct attempt {
 
 #include "stock-composer-te.h"
 
+/* Four 12-bit intervals. A mask records entry, even without a read.
+ * Open stage at the boundary is independent of when the handler entered. */
+enum { BE_REPEAT = 16, BE_OVERLAP = 32, BE_TIE = 64,
+       BE_MISSING = 30 << 7, BE_INVALID = 31 << 7 };
+enum { BE_ENTRY = 1, BE_HELPER, BE_READ, BE_ACK, BE_DISPATCH };
+struct progress {
+    unsigned part[4], current, tail;
+    enum { BEFORE_PANEL, BEFORE_CLEAR, BEFORE_BASE, IN_WAIT, REENABLED } phase;
+    unsigned stamp, cpu, boundary[4];
+    bool bad;
+};
+
 struct window {
+    struct progress progress;
     struct te_state te;
     int routes[22];
     unsigned invocations;
     struct observation edge;
     struct {
-        unsigned irq, route, invocation;
+        unsigned irq, route, invocation, step;
         int tid;
         bool isr, ack;
     } be[MAX_CPUS];
@@ -74,6 +87,144 @@ struct window {
         double enter, pending;
     } cpu[MAX_CPUS];
 };
+
+static unsigned checkpoint(const struct window *w, unsigned flags)
+{
+    unsigned stage = 0;
+    for (size_t i = 0; i < MAX_CPUS; ++i) {
+        const typeof(w->be[0]) *b = &w->be[i];
+        if (!b->irq)
+            continue;
+        if (!b->step)
+            return BE_INVALID;
+        if (stage)
+            return flags | BE_OVERLAP | (21u << 7);
+        stage = (b->route - 2) * 5 + b->step;
+    }
+    return flags | (stage << 7);
+}
+
+/* Called after a validated event. Never use these diagnostics in the join.
+ * Until the final comparison is known, maintain both the entire wait and
+ * the speculative tail since the most recent comparison. */
+static void track(struct window *w, const struct record *r)
+{
+    struct progress *p = &w->progress;
+    typeof(w->be[0]) *b = &w->be[r->cpu];
+    const char *e = r->event;
+    bool entry = !strcmp(e, "irq_handler_entry");
+    bool change = entry || !strcmp(e, "irq_handler_exit");
+    if (entry) {
+        b->step = BE_ENTRY;
+    } else if (b->irq) {
+        unsigned next = !strcmp(e, "grc_I") ? BE_HELPER :
+                        !strcmp(e, "grc_pending") ? BE_READ :
+                        !strcmp(e, "grc_A") ? BE_ACK :
+                        !strcmp(e, "gte_be") ? BE_DISPATCH : 0;
+        if (next) {
+            if (next != b->step + 1 && !(next == BE_DISPATCH && b->step == BE_READ))
+                b->step = 0;
+            else if (b->step)
+                b->step = next;
+            change = true;
+        }
+    }
+    int probe = te_index(e);
+    bool waiter = w->te.tid == r->tid;
+    bool panel = probe == TE_panel;
+    bool clear = probe == TE_clear && waiter && w->te.phase == 1;
+    bool base = probe == TE_base && waiter;
+    bool compare = probe == TE_compare && waiter;
+    bool enable = probe == TE_enable && w->te.output_enable && w->te.phase >= 6;
+    if (!change && !panel && !clear && !base && !compare && !enable)
+        return;
+
+    unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    bool tie = p->stamp && p->stamp == us && p->cpu != (unsigned)r->cpu;
+    p->stamp = us;
+    p->cpu = r->cpu;
+    if (panel) {
+        p->phase = BEFORE_CLEAR;
+        p->current = 0;
+        for (size_t i = 0; i < MAX_CPUS; i++)
+            if (w->be[i].irq) {
+                p->current |= BE_OVERLAP;
+                if (!w->be[i].step)
+                    p->bad = true;
+            }
+    }
+    if (tie)
+        for (size_t i = 0; i < COUNT(p->part); ++i)
+            if (p->boundary[i] == us && p->part[i] != BE_MISSING)
+                p->part[i] |= BE_TIE;
+    if (p->phase == BEFORE_PANEL || p->phase == REENABLED)
+        return;
+    if (tie) {
+        p->current |= BE_TIE;
+        p->tail |= BE_TIE;
+    }
+    if (change && b->irq && !b->step)
+        p->bad = true;
+    if (entry) {
+        unsigned bit = 1u << (b->route - 2);
+        unsigned flags = checkpoint(w, 0) & BE_OVERLAP;
+        p->current |= bit | flags | ((p->current & bit) ? BE_REPEAT : 0);
+        p->tail |= bit | flags | ((p->tail & bit) ? BE_REPEAT : 0);
+    }
+    if (clear) {
+        if (p->phase != BEFORE_CLEAR)
+            p->bad = true;
+        p->boundary[0] = us;
+        p->part[0] = checkpoint(w, p->current);
+        p->phase = BEFORE_BASE;
+        p->current = tie ? BE_TIE : 0;
+    }
+    if (base) {
+        p->boundary[1] = us;
+        if (p->phase == BEFORE_BASE)
+            p->part[1] = checkpoint(w, p->current);
+        p->phase = IN_WAIT;
+        p->current = tie ? BE_TIE : 0;
+    }
+    if (base || compare) {
+        p->boundary[2] = us;
+        p->part[2] = checkpoint(w, p->current);
+        p->tail = tie ? BE_TIE : 0;
+    }
+    if (enable && p->phase == IN_WAIT) {
+        p->boundary[3] = us;
+        p->part[3] = checkpoint(w, p->tail);
+        p->phase = REENABLED;
+    }
+}
+
+/* Preserve the nine original BE bytes. Six additional bytes fit in
+ * 20 base64url characters total without padding or another relay row. */
+static void pack_progress(const struct window *w, struct observation q,
+                          struct observation f, char out[21])
+{
+    static const char alphabet[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    unsigned char data[15] = {
+        q.irq >> 8, q.irq, (q.route << 4) | (f.irq >> 12), f.irq >> 4,
+        (f.irq << 4) | f.route, f.us >> 24, f.us >> 16, f.us >> 8, f.us
+    };
+    for (int i = 0; i < 4; i += 2) {
+        unsigned a = w->progress.part[i], b = w->progress.part[i+1];
+        if (w->progress.phase != BEFORE_PANEL && (w->progress.bad || w->te.invalid))
+            a = b = BE_INVALID;
+        int j = 9 + i * 3 / 2;
+        data[j] = a >> 4;
+        data[j+1] = (a << 4) | (b >> 8);
+        data[j+2] = b;
+    }
+    for (int i = 0; i < 15; i += 3) {
+        unsigned word = (data[i] << 16) | (data[i+1] << 8) | data[i+2];
+        for (int j = 0; j < 4; ++j)
+            *out++ = alphabet[(word >> (18 - 6*j)) & 63];
+    }
+    *out = 0;
+}
 
 static bool same(const struct fence *a, const struct fence *b)
 {
@@ -539,6 +690,7 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
             return "time";
         if (!consume(w, &r))
             return event_failure(&r);
+        track(w, &r);
         last = r.time;
         w->events++;
     }
@@ -587,6 +739,8 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
 static const char *report(FILE *trace, FILE *profile, const char *map, void (*emit)(const char *))
 {
     struct window w = {0};
+    for (size_t i = 0; i < COUNT(w.progress.part); ++i)
+        w.progress.part[i] = BE_MISSING;
     char line[232];
     if (!trace)
         return "trace-open";
@@ -631,9 +785,10 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
      * invocation, even if a later entry reuses the IRQ, CPU and TID. */
     if (f.invocation && f.invocation == q.invocation)
         f.route |= 8;
-    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f ov=%s b=%04x%x%04x%x%08x",
-             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit, ov,
-             q.irq, q.route, f.irq, f.route, f.us);
+    char progress[21];
+    pack_progress(&w, q, f, progress);
+    snprintf(line, sizeof(line), "frame irq number=%d cpu=%d enter=%.6f pending=%.6f bits=%u signal=%.6f exit=%.6f ov=%s p=%s",
+             irq, a->cpu, a->enter, a->pending, a->bits, a->signal, a->exit, ov, progress);
     emit(line);
     report_ops(&w, a, emit, summary);
     char idle[24] = "";
