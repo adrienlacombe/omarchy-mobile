@@ -11870,3 +11870,39 @@ inconclusive USB sequence. Fastboot recorded Volume Down and one B
 attempt (three tries to two). Stock A was selected and verified.
 Android completed boot with the original D1 fingerprint, VBMeta
 digest, enforcing verity and enforcing SELinux.
+
+###### Attended v100 retry with independent BE and fence observations
+
+One approved retry used unchanged images and a fresh rescue. All nine
+read-only, unmounted partitions verified on the phone and independently
+on the host. Shared-store and standalone checksums matched. Both vendor
+boot readbacks matched. The guard covered five parents and nine targets.
+The fixture verified 131,027,802 payload bytes.
+
+The direct console matched the build tag with a different boot identity
+from the failed attempt. The new DropBox entry omitted the tag but
+matched all eight frame rows, 32 TE detail rows and both Binder profile
+counts. Client creation succeeded. The operation list was uncut.
+
+**Panel wait.** The first direct START at 55.689328 s preceded the
+rising clear at 55.689336 s. The baseline at 55.689356 s and final
+comparison at 55.792023 s span 102.667 ms. The wait timed out.
+No BE pending read or TE dispatch was recorded inside that interval.
+Supplementary detail clipped at 32 rows, so the TE verdict remains
+ambiguous. No rising or falling handler can be attributed to the wait.
+This does not prove the absence of an electrical edge.
+
+**Frame.** A second direct START at 55.914384 s preceded the shadow
+changes and trigger. CPU 0 entered frame-start IRQ 387 at 55.918774 s.
+Pending status was 0x06000001 at 55.918782 s, followed by acknowledgment
+and a zero overflow sample. The independent timeline, context and
+sequence match signaled at 55.918850 s in that invocation. The strict
+join also passed. Handled exit followed at 55.918852 s and the modeset
+returned at 55.918911 s. The two TE bits sampled later cannot date
+an earlier edge. Neither the fence nor the IRQ identifies which shadow
+update latched or proves visible scanout.
+
+Warm return was requested at 120.005805 s with outer binds verified.
+The host observed one fixture attachment and one B attempt. Stock A
+was selected and verified. Android completed boot with the original D1
+fingerprint, VBMeta digest, enforcing verity and enforcing SELinux.
