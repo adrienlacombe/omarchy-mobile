@@ -11692,12 +11692,14 @@ backup before an attended trial.
 
 ###### Attended v99 panel wait and TE observations
 
-One approved trial used the rebuilt v99. All nine fresh NV images
-verified on the phone and independently on the host. Shared-store
-and standalone manifests matched. Both vendor boot readbacks matched.
-The NV guard covered five parents and nine targets. The fixture
-verified 131,027,802 payload bytes. Composer published at 50.098221 s
-and the client succeeded at 55.337237 s.
+Adrien Lacombe approved a fresh NV rescue and one rebuilt v99 boot.
+The host recorded the slot B boot start at 2026-12-25 07:00:47 UTC.
+
+All nine fresh NV images verified on the phone and independently on
+the host. Shared-store and standalone manifests matched. Both vendor
+boot readbacks matched. The NV guard covered five parents and nine
+targets. The fixture verified 131,027,802 payload bytes. Composer
+published at 50.098221 s and the client succeeded at 55.337237 s.
 
 **Evidence.** The direct console matched the trial tag. The new
 DropBox entry omitted the tag but matched all eight frame rows and
@@ -11845,10 +11847,12 @@ remain untested.
 
 ###### Attended v100 UFS startup timeout before BE capture
 
-One approved attempt used the signed v100 images. Both vendor boot
-readbacks matched. The fresh rescue verified all nine read-only,
-unmounted partitions on the phone and independently on the Mac.
-The shared-store and standalone checksum lists matched.
+Adrien Lacombe approved a fresh NV rescue and one signed v100 boot.
+The host recorded the slot B boot start at 2026-12-25 12:35:01 UTC.
+
+Both vendor boot readbacks matched. The fresh rescue verified all nine
+read-only, unmounted partitions on the phone and independently on the
+Mac. The shared-store and standalone checksum lists matched.
 
 The direct console and one new SYSTEM_LAST_KMSG entry matched the
 trial tag and all 18 UIC, inventory and timed return records. Count
@@ -11873,11 +11877,15 @@ digest, enforcing verity and enforcing SELinux.
 
 ###### Attended v100 retry with independent BE and fence observations
 
-One approved retry used unchanged images and a fresh rescue. All nine
-read-only, unmounted partitions verified on the phone and independently
-on the host. Shared-store and standalone checksums matched. Both vendor
-boot readbacks matched. The guard covered five parents and nine targets.
-The fixture verified 131,027,802 payload bytes.
+Adrien Lacombe approved a fresh NV rescue and one v100 retry with
+unchanged images. The host recorded the slot B boot start at
+2026-12-25 12:47:12 UTC.
+
+All nine read-only, unmounted partitions verified on the phone and
+independently on the host. Shared-store and standalone checksums
+matched. Both vendor boot readbacks matched. The guard covered five
+parents and nine targets. The fixture verified 131,027,802 payload
+bytes.
 
 The direct console matched the build tag with a different boot identity
 from the failed attempt. The new DropBox entry omitted the tag but
@@ -11998,6 +12006,22 @@ and dispatch probes. Only the collector changed among the 46 packed
 archive entries relative to v100. No new probe or MMIO read. Keep
 mainline frame-start masked. The NV guard, recovery gate, payload,
 120-second return and other four images are unchanged.
+
+**When to stop tracing.** The v100 retry already places the matching
+fence signal inside the frame-start handler. Only spend a B boot if
+offline replay distinguishes an entry before the final comparison
+with a pending read afterward from an entry after that comparison.
+Require separate approval and a fresh verified nine-partition backup.
+
+End this series when a complete, unambiguous timeout trace distinguishes
+those cases. If a handler spans the deadline, check the last stage
+reached and keep the mainline timeout path safe against an in-flight
+handler. If entry comes later, check when the driver arms the TE route
+and clears stale status relative to START. If the record is ambiguous
+or the wait succeeds, stop and reassess offline before any retry.
+Neither outcome identifies the latched update. Keep mainline frame-start
+masked and require [independent latch evidence](#offline-v95-latch-evidence)
+before using it to complete a frame.
 
 Run both checks from bringup against a tagged console.
 
