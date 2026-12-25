@@ -3,6 +3,7 @@
 """Replay D1 worker, modeset, frame-start and out-fence evidence without hardware."""
 import base64
 import os
+import re
 import runpy
 from pathlib import Path
 import subprocess
@@ -156,6 +157,47 @@ def exercise_te(run, rejection):
     # A subsequent independent, qualified frame IRQ still joins.
     later = outside_result(overflow_irq())
     assert "calls=1 reads=2" in later and "joined=1" in later and "cut=0" in later
+
+    # v100 retains the first TE-bearing read through the last comparison,
+    # not the first non-frame IRQ entry. Move only that entry across the
+    # final comparison, keeping the later read, ACK and joined fence fixed.
+    def around_expiry(placement, leaf=440):
+        entry, leave = [(tid, line.replace("439", str(leaf)))
+                        for tid, line in (IRQ[0], IRQ[-1])]
+        handler = [(0, "grc_I: (vs_drm)"), *read, te("be", tid=0), leave]
+        arm = [te("enable", 0x80004, 0x6000007, 1, 0, 0),
+               *vblank(115, "F"), te("clear", 0x80008, 0x2000000)]
+        events = PANEL[:1] + arm + PANEL[1:]
+        events += ([entry] + handler + TIMEOUT if placement == "inside" else
+                   TIMEOUT[:1] + [entry] + handler + TIMEOUT[1:])
+        # The waiter runs on CPU 2. A handler on CPU 3 may span its compare.
+        lines = stream(events).splitlines(keepends=True)
+        start = next(i for i, line in enumerate(lines) if "irq_handler_entry:" in line)
+        for i in range(start, start + 1 + len(handler)):
+            lines[i] = lines[i].replace("[002]", "[003]")
+        # Make room on the mono clock without changing any other time.
+        lines = [re.sub(r"51\.(\d{6}):", lambda m: f"51.{int(m[1])*10:06d}:", line)
+                 for line in lines]
+        if placement == "before":
+            stamp = int(re.search(r"51\.(\d{6}):", lines[start-1])[1])
+            lines[start] = re.sub(r"51\.\d{6}:", f"51.{stamp-1:06d}:", lines[start])
+            lines[start-1], lines[start] = lines[start], lines[start-1]
+        return run("".join(lines))
+
+    after = around_expiry("after")
+    assert after == around_expiry("before") == around_expiry("after", 441)
+    assert "joined=1" in after and " b=0000001b72" in after
+    assert unpack(after.splitlines()[0].split(" te=")[1])["reads"] == 0
+    early = around_expiry("inside")
+    assert " b=01b8b01b72" in early and "joined=1" in early
+    assert unpack(early.splitlines()[0].split(" te=")[1])["reads"] == 1
+
+    # A sampled zero is observable even when no TE-bearing read is retained.
+    zero = [(0, "grc_pending: (vs_drm) value=0x0 bank=0x80008")]
+    sampled = run(stream(PANEL + zero + TIMEOUT))
+    row = unpack(sampled.splitlines()[0].split(" te=")[1])
+    assert row["reads"] == 1 and row["first_te_read_us"] == 0
+    assert " b=0000001b72" in sampled and "joined=1" in sampled
 
     raw = packet(silent)
     for bad in ["gte_base 0 0", "gte_base 1 1", "gte_base 1 0\ngte_base 1 0"]:

@@ -11906,3 +11906,83 @@ Warm return was requested at 120.005805 s with outer binds verified.
 The host observed one fixture attachment and one B attempt. Stock A
 was selected and verified. Android completed boot with the original D1
 fingerprint, VBMeta digest, enforcing verity and enforcing SELinux.
+
+###### Offline v100 first START, TE clear and IRQ delivery
+
+**Same setup interval, different outcomes.** Compared the direct
+console and fresh DropBox rows from the [v99 wake](#attended-v99-panel-wait-and-te-observations)
+and [v100 retry](#attended-v100-retry-with-independent-be-and-fence-observations).
+Both copies agree within each boot. Times below are differences of
+mono trace timestamps in microseconds, without mixing printk times.
+The v99 operation list was cut, so use its observed sites only.
+
+| First panel get | Enable to direct START | START to rising clear | Clear to baseline | Baseline to finish |
+| --- | ---: | ---: | ---: | ---: |
+| v99 | 7 | 6 | 22 | 6,019 |
+| v100 retry | 7 | 8 | 20 | 102,672 |
+
+Both runs reached count 1 exactly 28 µs after START. In v99 the
+first rising sample followed baseline by 5,961 µs and the count
+increment followed START by 6,033 µs. Its IRQ leaf remains unknown.
+In v100 the last comparison still saw 1 after 102,667 µs. The warning
+registers agree with the [earlier timeouts](#offline-d1-panel-wait-and-te-delivery).
+The 32-row detail cap makes the overall verdict ambiguous. The compact
+comparison snapshot still distinguishes zero pending reads from a
+read that returned zero. It recorded no read, dispatch, count add,
+wake, reset, enable or clear in that interval.
+
+Rechecking the saved D1 vs_drm.ko shows that the read used to
+prepare the enable write samples the enable bank. It cannot say
+whether rising status was already pending at the subsequent clear.
+On this direct path another write intervenes between START and the
+clear. The probes timestamp calls, not completion at the peripheral.
+A lost early edge remains possible. The same ordering in the wake
+case rules out that ordering alone as a sufficient explanation.
+There is no basis here to move the clear or extend the wait.
+
+**Later delivery.** The retry disabled the TE bits after the wait,
+then enabled them again during flush. The second direct START was
+122,361 µs after the final comparison. Its rising clear followed
+5 µs later. The commit's frame-start clear is a separate operation.
+The only selected frame-start entry followed the final comparison
+by 126,751 µs. Compare the joined paths with the same pending bits.
+
+| Capture | READY to frame IRQ entry (µs) | Entry to pending read (µs) | Read to matching signal (µs) |
+| --- | ---: | ---: | ---: |
+| v95 | 4,362 | 9 | 34 |
+| v98 | 4,234 | 14 | 45 |
+| v100 retry | 4,320 | 8 | 68 |
+
+The later IRQ and matching signal follow a similar sequence across
+all three boots. These intervals include controller work. They do
+not measure delivery from hardware assertion. The later combined
+status cannot date TE during the earlier wait or identify a latch.
+
+**What v100 misses.** In vs_drm.ko the BE handler takes a lock
+before calling the status helper. A route check precedes the bank-0
+read. The [collector](bringup/stock-composer-frame.c) brackets BE
+actions but retains a non-frame leaf only with the first in-window
+TE-bearing read or the matching fence. The selected call count is
+frame-start only. Of 13 pending reads across the capture, none is
+counted inside the wait. That does not exclude IRQ entry there.
+
+The [replay](bringup/test-stock-composer-frame.py) moves an IRQ
+entry on another CPU across the final comparison while keeping its
+read after that comparison. All eight summary rows stay identical,
+even when the late leaf changes from rising to falling. Moving the
+read and dispatch inside the wait retains the rising leaf. A zero
+sample increments reads without supplying a TE time. The later
+frame join survives each control. These are synthetic alternatives,
+not a reconstruction of the physical edge.
+
+**Next passive test.** Use the existing IRQ entry, locked helper
+call, read, ACK, dispatch and exit events. Track rising, falling and
+other BE entries separately before the clear, through baseline,
+through the last comparison and up to the second enable. Snapshot
+open invocations at each boundary, including the stage reached.
+Flag cross-CPU time ties, overlaps, loss and saturation. Preserve
+the first matching signal and strict frame join. Repack the current
+nine-byte observation before adding fields, since the repeated
+relay had only four bytes spare. Test old and new formats and the
+full relay before staging. Keep mainline frame-start masked. No new
+MMIO read, change to IRQ routing or hardware operation.
