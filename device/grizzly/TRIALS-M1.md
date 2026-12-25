@@ -11689,3 +11689,40 @@ v95 console used 7,655 of 7,680 budgeted bytes. CRC and second
 relay passed. Longer records can still exhaust the budget.
 Require separate approval and a fresh verified nine-partition
 backup before an attended trial.
+
+###### Attended v99 panel wait and TE observations
+
+One approved trial used the rebuilt v99. All nine fresh NV images
+verified on the phone and independently on the host. Shared-store
+and standalone manifests matched. Both vendor boot readbacks matched.
+The NV guard covered five parents and nine targets. The fixture
+verified 131,027,802 payload bytes. Composer published at 50.098221 s
+and the client succeeded at 55.337237 s.
+
+**Evidence.** The direct console matched the trial tag. The new
+DropBox entry omitted the tag but matched all eight frame rows and
+32 TE detail rows exactly. Binder profiles were intact. The frame
+gate refused classification (joined=0, cut=1). The following are
+individual console observations only.
+
+**Panel.** The baseline was 55.383179 s. At 55.389140 s CPU 0
+sampled bit 25 outside the selected frame-start IRQ. Rising selection
+and a DRM call followed, with a count addition at 55.389184 s,
+a wake at 55.389187 s and a positive return at 55.389195 s.
+CPU 3 recorded a nonzero wait result at 55.389198 s, 6,019 us
+after baseline. A CPU 0 falling check has the same timestamp.
+Do not order the two. No CRTC vblank timeout warning was present.
+The bounded detail clipped. Neither the interrupt source nor an
+electrical edge is established.
+
+**Fence.** One mode blob and CRTC:32-Out_ctrl0 context 1 sequence 1
+were recorded. The selected frame-start IRQ 387 had zero entries
+across 130 events and seven pending reads. No matching in-handler
+signal and handled exit were captured. Missing signal attribution
+alone sets cut=1 even with only 17 operation tokens. This cannot
+establish an unsignaled fence, a latched generation or visible
+scanout. Keep mainline frame-start masked.
+
+**Return.** Warm return was requested at 120.005516 s. Fastboot
+reported Volume Down and one B attempt. No re-entry was observed.
+Stock A passed the D1 baseline postflight with SELinux enforcing.
