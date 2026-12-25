@@ -12069,3 +12069,33 @@ from before entry through after exit produced identical host and
 arm64 summaries for each pair. The saved v100 console still decoded
 its original frame-start match. Signed readback, image checksums and
 the saved layout passed. No device operation or live v101 result.
+
+###### Attended v101 UFS startup timeout before panel capture
+
+Adrien Lacombe approved a fresh NV rescue and one v101 boot.
+The host recorded the slot B boot start at 2026-12-25 20:17:28 UTC.
+All nine read-only, unmounted partitions passed phone and independent
+host verification. Shared-store and standalone manifests matched.
+Both vendor boot readbacks matched.
+
+The direct console and one fresh DropBox entry matched the trial tag
+and 19 UIC, inventory and timed return records including probe arming.
+The first captured `0x1560=2` write at 2.762231 s returned `-110` at
+3.292026 s (529.795 ms). Link startup failed. At 3.548127 s, 256.101 ms
+after the result, the IRQ probe saw status `0x400` with enable `0x470`
+and no active command. All four trace entries were present with no
+probe misses. As on the first v100 boot, the time of interrupt
+assertion remains unknown.
+
+All nine labels were unavailable. Inventory stopped before the
+fixture NV guard. No verified USB endpoint appeared during the
+45-second discovery window. No payload transferred. There was no
+panel wait, BE handler observation or fence result. This counts as
+one startup failure and leaves the panel question open.
+
+The fixture requested warm return at 120.006230 s with outer binds
+unverified. USB observation was inconclusive without an attachment.
+Fastboot recorded Volume Down and one B attempt (three tries to two).
+Stock A was selected and verified. Android completed boot with the
+original D1 fingerprint, VBMeta digest, enforcing verity and enforcing
+SELinux.
