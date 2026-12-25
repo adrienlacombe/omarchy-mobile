@@ -11726,3 +11726,67 @@ scanout. Keep mainline frame-start masked.
 **Return.** Warm return was requested at 120.005516 s. Fastboot
 reported Volume Down and one B attempt. No re-entry was observed.
 Stock A passed the D1 baseline postflight with SELinux enforcing.
+
+###### Offline v99 panel wake outside the frame-start IRQ
+
+**Scope.** The selected IRQ filter covers output-0 frame-start only.
+In both packed D1 vendor kernel DTBs and the saved merged tree,
+the BE has 22 interrupt resources. Output-0 frame-start uses GIA
+input 4 at f46e020. Output-0 TE rising uses input 9 there, while
+TE falling uses input 9 at f46e040. Parent identity matters.
+These are hardware routes. Linux IRQ 387 was local to the v99 boot.
+
+**Common handler.** In D1 `vs_drm.ko`, `dc_be_probe` passes
+`dc_be_isr` to `dc_component_parse_irqs` at 0x42138. The loop
+gets each platform IRQ and requests the same primary handler for
+each (0x28ff8 and 0x29024). The handler reads common BE status
+under the lock at 0x4349c and can dispatch at 0x43500 regardless
+of which leaf brought it in. The separate general DC path calls
+the BE helper at 0x32df0 and per-display dispatch at 0x279e8.
+The v99 filter in [the writer](bringup/stock-composer-frame.sh)
+omits other leaves' entry and exit events. The [collector](bringup/stock-composer-frame.c)
+therefore labels a sample outside that bracket `other-Q`, even
+inside another BE interrupt. TID zero does not identify a leaf.
+
+**Wait evidence.** The direct console and fresh DropBox agree on
+all 32 detail rows. At 55.389140 s on CPU 0 the bank-0 sample
+was 0x02000000 (TE rising alone). An acknowledgment followed
+5 µs later. The BE dispatch marker followed the sample by 23 µs,
+the count addition by 44 µs, wake by 47 µs and positive DRM
+return by 55 µs. The rising call site was observed. No general
+dispatch or locked check marker intervened. This supports a BE
+interrupt handling the vblank update, with the rising leaf the
+leading candidate. Shared status cannot establish the triggering
+leaf. Keep the CPU 0 falling check and CPU 3 wait finish unordered.
+The detail cap was reached and the frame gate remains closed.
+
+**Frame evidence.** v94, v95 and v98 each captured a vblank
+timeout, then one selected IRQ with 0x06000001 and a joined fence.
+v99 had no such timeout, zero selected entries, seven reads and
+five retained bank-0 acknowledgments, all with bit 0 clear.
+The compact acknowledgment tokens retain only bit 0. No selected
+frame-start signal can be attributed. In the [host replay](bringup/test-stock-composer-frame.py),
+a matching signal outside the selected IRQ and an unrelated signal
+produce byte-identical summaries at equal event counts. Omitting
+the signal also leaves the join closed. A later qualified IRQ
+still joins independently. This gives no evidence that TE itself
+completed the CRTC fence or latched a shadow update.
+
+**Different panel sequence.** Both v99 copies show a boot mode
+change, DSI0 peripheral timeout and protocol violation reports,
+then a panel disable and enable. The v94, v95, v97 and v98 consoles
+lack those boot mode change and error reports. DSI0 has a separate
+interrupt at f46e060 input 20. The printk and trace clocks have
+no measured alignment here. Do not infer cross-clock ordering,
+a causal link or a fix for the earlier waits.
+
+**Next passive test.** Resolve the BE IRQs by parent and input at
+runtime. Capture the IRQ argument at `dc_be_isr` entry before reuse
+and bracket the existing read, acknowledgment and dispatch per CPU
+and invocation. Record the first matching fence signal independently
+of its qualification, including whether it fell inside any BE handler.
+Keep the original frame-start join strict. Reject unknown routes,
+loss, overlapping brackets and ambiguous ordering. Reserve bounded
+summary space and test repeated relay before staging. No new MMIO
+reads, routing changes or unmasking mainline frame-start. No device
+operation in this investigation.

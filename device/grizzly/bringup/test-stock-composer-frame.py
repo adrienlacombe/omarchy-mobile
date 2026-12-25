@@ -117,6 +117,34 @@ def exercise_te(run, rejection):
                    PANEL + [te("clear", 0x80008, 1)] + TIMEOUT,
                    PANEL + [te("call_f", 0)] + TIMEOUT]:
         assert decode(events) == "invalid"
+    # v99 filters IRQ boundaries to frame-start. A different BE leaf can
+    # still enter the common handler and advance the panel wait.
+    outside = [(0, "grc_I: (vs_drm)"),
+               (0, "grc_pending: (vs_drm) value=0x2000000 bank=0x80008"),
+               (0, "grc_A: (vs_drm) arg=0x80008 val=0x2000000"),
+               te("be", tid=0), te("rise", 0, 1, 1, tid=0),
+               te("select_r", 1, tid=0), te("call_r", 0, tid=0),
+               te("update", 0, tid=0), te("add", 0, 1, tid=0),
+               te("wake", 0, tid=0), te("ret_r", 1, tid=0)]
+
+    def outside_result(tail):
+        return run(idle_trace(START + MODE + PANEL + outside + changed + tail + RETURN))
+
+    # Hold the event count fixed. A matching signal outside the selected
+    # IRQ and an unrelated signal produce identical retained evidence.
+    match = outside_result([IRQ[2]])
+    other = outside_result([(0, IRQ[2][1].replace("seqno=12", "seqno=13"))])
+    assert match == other
+    for report in (match, outside_result([])):
+        assert "calls=0 reads=1" in report and "joined=0" in report and "cut=1" in report
+        assert "signal=0.000000" in report
+        obs = unpack(report.splitlines()[0].split(" te=")[1])
+        assert obs["result"] == "queued-change" and obs["outside_te_mask"] == 1
+        assert obs["irq_reads"] == 0 and obs["count_adds"] == obs["wakes"] == 1
+    # A subsequent independent, qualified frame IRQ still joins.
+    later = outside_result(overflow_irq())
+    assert "calls=1 reads=2" in later and "joined=1" in later and "cut=0" in later
+
     raw = packet(silent)
     for bad in ["gte_base 0 0", "gte_base 1 1", "gte_base 1 0\ngte_base 1 0"]:
         rejection(raw.replace("gte_base 40 0", bad), "profile-te")
