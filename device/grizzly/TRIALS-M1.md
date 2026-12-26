@@ -12382,3 +12382,61 @@ and layout passed with saved slot observations. The initrd including
 bootconfig allowance ends at 0x891b9365 below the FDT at 0x8a000000.
 Registration on the running kernel and the actual sequence remain
 untested. No device operation was part of this build.
+
+###### Attended v102 panel handoff and resume with a rising TE wake
+
+Adrien Lacombe approved one v102 trial with a fresh NV rescue.
+The host recorded slot B boot start at 2026-12-26 10:14:22 UTC.
+The host corrected the private socket path before connecting the
+reader on the same rescue boot. All nine partitions verified on
+the phone and independently on the Mac. The shared-store and
+standalone checksum lists matched. Both vendor boot readbacks
+matched. The NV guard covered five parents and nine targets.
+The fixture verified 131,027,802 payload bytes.
+
+The direct console matched the trial tag. The new DropBox entry
+lacked the tag but matched all eight frame rows, 32 TE rows and
+the PH header and 41 observations. PH held nine before vblank-on
+and 32 after, with no reported loss. Client creation succeeded.
+The strict frame check refused the cut operation list and absent
+frame-start join. The following observations are diagnostic only.
+
+**Runtime power.** Relative to vblank-on at 55.380814 s, a BE
+interrupt reset on a different task preceded the call by 4,744 µs.
+The modeset task requested BE power at −4,373 µs. Resume began
+at −2,005 µs, passed the isolation helper at −1,944 µs and reached
+the successful epilogue at −1,937 µs. The request returned zero
+at −1,881 µs. Its 2,492 µs span includes only 68 µs between those
+resume probes. A prior BE reset and a fresh resume are therefore
+compatible with a successful panel wait.
+
+**Panel handoff.** The panel reported enabled at boot and a mode
+change. DSI errors were also present. Pre-enable saw state 1 and
+skipped preparation. No panel power or reset helper was observed
+in this path. Bridge enable saw state 2. First initialization
+returned zero, followed by disable and enable in saved state 6.
+The panel helper found initialization complete, took the fast
+path and returned zero. The wait gate was 1. This confirms the
+handoff ordering proposed after v101. The interval from vblank-on
+return to panel get was 2,280 µs, close to v99's 2,249 µs.
+The preparation and reset branch still needs a contrasting capture.
+
+**Wake and fence.** The active reference returned 1 before the
+first TE enable. From baseline to last comparison the count changed
+in 7,756 µs. Rising IRQ 405 contained the pending sample at
+55.390851 s with both TE bits set. Dispatch followed acknowledgement.
+One count addition and wake preceded the last comparison. The
+rising handler was still at dispatch at that boundary. The later
+queued worker belongs to a different request. The compact TE flags
+include clipped detail. The matching CRTC fence signaled at
+55.392856 s outside the tracked BE handlers, 2,005 µs after the
+pending sample. No IRQ 387 frame-start join or overflow result
+was established. Keep frame-start masked. Neither the electrical
+edge, shadow latch nor visible scanout is proven.
+
+The timed warm return was requested at 120.005821 s with outer
+binds verified. Fastboot recorded Volume Down and one B attempt
+with retries falling from three to two. The host saw no B re-entry.
+Stock A was selected and verified. Android completed boot with
+the original D1 fingerprint, VBMeta digest, enforcing verity and
+enforcing SELinux.
