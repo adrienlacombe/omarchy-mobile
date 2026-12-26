@@ -25,9 +25,11 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(["cc", "-DRETAIN_REPLAY", "-DFRAME_CAPTURE", f'-DRETAIN_TRIAL="{tag}"',
                     HERE / "stock-composer-retain.c", "-o", validator], check=True)
 
-    def packet(events, irq=None):
+    def packet(events, irq=None, *, separate_irq=False):
         trace = suite["trace"](suite["START"] + suite["MODE"] + events +
                                (suite["overflow_irq"]() if irq is None else irq) + suite["RETURN"])
+        if separate_irq:
+            trace = trace.replace("worker-0 ( 0) [002]", "worker-0 ( 0) [000]")
         rows = subprocess.check_output([binary], input=trace, text=True).splitlines()
         return console(relay["fixture_rows"]() + [relay["EXEC"] + line for line in rows] +
                        [relay["EXEC"] + f"{name} hits=1 written=1 reported=1 complete=1"
@@ -80,6 +82,24 @@ with tempfile.TemporaryDirectory() as tmp:
     assert obs["progress"]["wait"]["entries"] == ["rising"]
     assert obs["progress"]["wait"]["open"] is None
     assert obs["progress"]["after_until_enable"] == {"unavailable": "missing"}
+
+    # v102 shape. The count changes during rising dispatch, but the
+    # matching fence signals after IRQ exit. Producer identity is lost.
+    wake = suite["PANEL"] + rising[:5] + [
+        te("rise", 0, 1, 1, tid=0), te("select_r", 1, tid=0),
+        te("call_r", 0, tid=0), te("update", 0, tid=0),
+        te("add", 0, 1, tid=0), te("wake", 0, tid=0),
+        te("compare", 1, 2), te("ret_r", 1, tid=0), rising[-1],
+        te("finish", 1), *suite["TIMEOUT"][2:]]
+    late = packet(wake, [(115, rising[-2][1])], separate_irq=True)
+    assert late == packet(wake, [(116, rising[-2][1])], separate_irq=True)
+    check(late)
+    outside = be(late)
+    assert outside["te_result"] == "queued-change"
+    assert outside["progress"]["wait"]["open"] == {"route": "rising", "stage": "dispatch"}
+    assert outside["signal"] == {"irq": 0, "route": "outside"}
+    assert not outside["same_invocation"] and outside["signal_us"] > outside["first_te_read_us"]
+    assert be(packet(wake, [], separate_irq=True))["signal"]["route"] == "absent"
     for bad in (saved[:-4], saved.replace(packed, b"A"*20),
                 legacy.replace(b"01b8b01b8b", b"01b8b01b9b"),
                 legacy.replace(b"01b8b", b"01b8f"), sample.replace(b"complete=1", b"complete=0"),

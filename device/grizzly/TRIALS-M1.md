@@ -12440,3 +12440,82 @@ with retries falling from three to two. The host saw no B re-entry.
 Stock A was selected and verified. Android completed boot with
 the original D1 fingerprint, VBMeta digest, enforcing verity and
 enforcing SELinux.
+
+###### Offline v102 handoff and CRTC fence delivery
+
+**Why there was no preparation.** In the saved D1 `gs-panel.ko`,
+bridge pre-enable tests the panel state before bridge enable handles
+the boot mode change. Only states 0 and 3 take the prepare call.
+The v102 modeset task saw state 1, then the end of pre-enable 3 µs
+later. The stock driver had recognized an enabled panel at boot.
+This bypasses the prepare-with-reset callback selected by
+`panel-gs-pkcgda.ko`. It does not show a failed reset or tell us
+what happened to the rails before capture.
+
+The subsequent mode change took the bridge to state 2. First
+initialization ran for 1,062 µs between ph_init and ph_result.
+The successful change path set state 6 and called disable then
+enable directly. There is no second pre-enable in between. The
+panel saw state 6 and the helper flag had changed from zero to one.
+The second call took ph_fast. This explains the earlier revision
+messages and short lead-in without attributing either to BE resume.
+A cold start still needs its own evidence.
+
+**Where the fence could have come from.** Compared matching direct
+and DropBox frame and TE rows for v99, v100 retry, v101 retry and
+v102. The flush probe covers the vblank-get call inside flush,
+not entry to the whole function. Both wakes lack that call in the
+retained lead-in and have a cut operation list. Both timeouts show
+the call and a later frame-start join. v99 lacks the independent
+signal probe, so its signaling route is unknown.
+
+In v102 the count comparison at 55.390913 s preceded the matching
+signal by 1,943 µs. The ioctl returned 77 µs after the signal.
+The compact observation matches the fence identity outside any
+tracked BE invocation on the signaling CPU. The frame IRQ line's zero
+signal field belongs to the stricter join. Missing that join sets
+cut even without filling the operation buffer. The zero cannot be
+read as a missing fence, and outside cannot identify a task.
+
+**Leading hypothesis to test.** In the saved D1 `vs_drm.ko`,
+`vs_crtc_atomic_check` can set no_vblank on a skip-update path.
+These are separate decisions. With an event present, the branch
+at 0x3e90 also tests active change. In flush, no_vblank bypasses
+the reference request and normal vblank arm. Skip-update bypasses
+the display commit callback and can also bypass the flip wait.
+On the normal commit path the driver can instead move the event
+from atomic state to its private pending slot before triggering.
+
+The commit tail calls `drm_atomic_helper_fake_vblank` at 0x7828
+before the flip wait at 0x78a4 and hardware-done bookkeeping at
+0x78e0. In the saved D1 kernel `Image` the helper checks no_vblank
+and requires an event still present under the event lock. Its send
+at helper +0x80 reaches vblank delivery and the timestamped event
+wrapper. Both event wrappers reach `drm_send_event_helper`, which
+can signal an attached fence. This software path fits the missing
+flush get and late signal. Neither the flag nor this send was
+observed. Calling the helper alone would prove neither.
+
+Other sends matter. The private event can be consumed by frame-start
+or by flip timeout recovery, which can mark the fence timed out
+before sending. The disable and power-off sends require an inactive
+CRTC, distinct from the panel disable above. A check of pending
+interrupts can also run outside the tracked IRQ bracket. No fence
+error field or sender call site was retained. A successful wait
+does not establish which path delivered the fence.
+
+**Replay and next discriminator.** Run
+`python3 test-stock-composer-decision.py` from bringup. A synthetic
+rising handler on another CPU spans the count comparison. Moving
+the subsequent matching signal from the submitting task to another
+task gives identical output, while omitting it yields absent. Both
+outside cases fail the strict join.
+
+For a future passive collector, distinguish actual event sends
+from helper entry. Record the skip and no_vblank decisions, private
+event transfer, normal arm, fake send, frame-start send, recovery
+and inactive sends. Bracket delivery through the matched signal on
+the same task, accounting for nested IRQs and migration. Withhold
+attribution on overlap, missing boundaries or clipping. Keep the
+frame-start join independent and mainline frame-start masked.
+No new MMIO reads or device operations.
