@@ -12571,3 +12571,49 @@ The 46-member archive differs from v102 only in collector and probe
 script. The other four images and 131,027,802-byte payload match.
 AVB, saved layout, NV guard and 120-second return checks passed.
 Live registration and the actual sender remain untested.
+
+###### Attended v103 frame-start send and later software delivery
+
+Adrien Lacombe approved one v103 trial. The rescue reader disconnected
+after backup. The reconnected reader matched the guarded partition
+inventory before the return request. Rescue retries fell from three
+to one. Only the read-only rescue was staged during those attempts.
+Both fresh backups passed phone and independent host checks for all
+nine partitions and matched again before staging. Both vendor boot
+readbacks matched. The v103 B boot started at 2026-12-26 15:26:19 UTC.
+The guard covered five parents and nine targets. The fixture verified
+131,027,802 payload bytes.
+
+The direct console matched the trial tag. The new DropBox entry
+lacked the tag but matched all eight frame rows, 32 TE rows, 42 PH
+rows and 46 FS rows. PH lost five trailing events. The CRTC 0 vblank
+wait timed out at 55.732849 s. The TE detail clipped and the verdict
+was ambiguous. No electrical conclusion follows from that wait.
+
+**Selected fence.** Client creation succeeded. The first modeset
+had one blob and one CRTC fence. Flush recorded no_vblank and
+skip-update both clear. The private transfer site ran at 55.850460 s.
+IRQ 387 entered at 55.854957 s. Pending status included frame-start
+at 55.854971 s, followed by acknowledgement and zero overflow.
+FS orders 109 through 113 bracketed the matching signal at 55.855062 s
+inside the frame-start send and plain fence call on CPU 0 in BE
+invocation two. IRQ exit followed at 55.855071 s and the ioctl
+returned at 55.855111 s. The strict frame join passed without
+operation or FS clipping. This identifies the sender for this boot.
+It cannot establish the v102 sender, which update latched or visible
+scanout. Keep mainline frame-start masked.
+
+**Classifier limitation.** A later fake send enclosed a plain call
+and a distinct signal at 56.112784 s outside tracked BE handlers.
+The v103 classifier requires a timestamped call for fake delivery
+and would withhold that attribution. Earlier disable delivery also
+reached the plain return site after the timestamped return. Check
+the shared continuation and replay both shapes before changing
+classification. Neither later sequence overlaps the selected signal.
+
+The timed return was requested at 120.006393 s with outer binds
+verified. Fastboot reported Volume Down and one v103 attempt with
+retries falling from three to two. The monitor saw no B re-entry.
+Stock A was selected and restarted. After USB reconnection Android
+matched the preflight and saved D1 baseline, including boot completion,
+fingerprint, VBMeta digest, enforcing verity and enforcing SELinux.
