@@ -12163,3 +12163,85 @@ recorded Volume Down and the B retry count fell from three to two.
 Stock A was selected and verified. Android completed boot with the
 original D1 fingerprint, VBMeta digest, enforcing verity and enforcing
 SELinux.
+
+###### Offline v101 TE arming and pending clears around START
+
+**Decision.** Leave the rising clear in place and keep mainline
+frame-start masked. The [v101 retry](#attended-v101-retry-with-no-be-entry-through-re-enable)
+shows no tracked handler spanning the deadline. The first START has
+the same software ordering in the wake and both timeouts. Nothing
+samples rising status immediately before the clear. Moving it earlier
+would change which stale or new transitions can contribute to the
+next count without showing that a transition was lost.
+
+**First arm.** The eight frame rows and 32 detail rows match between
+the direct console and fresh DropBox copy for each run. Times below
+are mono probe offsets in microseconds from the first observed direct
+START. Keep printk ordering separate. Use only the observed sites in
+the cut v99 list. All three detail lists clipped.
+
+| Run | BE reset | Vblank on | TE enable | Rising clear | Baseline | Last comparison |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v99 | unseen before arm | −2,284 | −7 | +6 | +28 | +6,045 |
+| v100 retry | −41,255 | −24,723 | −7 | +8 | +28 | +102,695 |
+| v101 retry | −42,035 | −24,814 | −7 | +7 | +28 | +101,917 |
+
+In saved D1 `vs_drm.ko`, the runtime suspend site at 0x2a8c4 calls
+the BE interrupt reset helper. It disables sources and requests a
+bank-0 pending clear covering both TE bits. This is separate from
+the later per-output arm. The [collector](bringup/stock-composer-te.h)
+remembers earlier reset history across enable. Flags 0x85 on both
+timeouts mean clipped detail, earlier reset and enable at baseline.
+The in-wait reset warning (0x10) is absent. The wake has 0x81.
+
+At the first arm all three enable operands set bits 25 and 26 and
+preserve the same low bits. The stock read used to compose the write
+is of enable state. The direct START is followed by a clock write
+and a clear of rising alone. The helper can also clear without START.
+These are call sites, not hardware completion times. The recorded
+zero pending samples preceded START by 34,358, 74,798 and 76,492 µs
+respectively. None covers the short START-to-clear interval.
+
+**What a clear could hide.** Even assuming an effective write-one
+clear, no early rise and one rise cleared before servicing can leave
+the same empty wait. A single clear cannot by itself erase subsequent
+rises throughout a 100 ms wait. The panel mode alone does not establish
+a periodic signal. In v99 the rising sample came 5,989 µs after START,
+well after the clear, and the count advanced. In both retries the
+compact wait recorded zero reads, not a read returning zero.
+
+**Re-arm.** In v101 the last comparison preceded the disable by
+4,000 µs and the flush enable by 122,354 µs. The second START came
+4 µs after that enable. The rising clear followed START by 5 µs in
+both retries. In v101 the separate trigger-side frame clear followed
+that rising clear by 47 µs. The frame record retains bit 0 of that
+operand, not all sibling bits. The later combined pending sample
+cannot date a TE edge in the first wait. The matching fence remains
+independent of panel wake and shadow attribution.
+
+**Panel state is a better comparison to pursue.** Checked the direct
+consoles for v94, v95, v96 retry 2, v97, v98, v99 and the v100 and
+v101 retries. All eight show the same DSI host handoff flags (both
+zero). Only v99 reports an enabled panel at boot and a boot mode
+change. The other seven show a CRTC 0 timeout with the same panel
+wait stack. The fresh DropBox copies confirm the later mode change
+or timeout but omit the early host handoff lines. These are selected
+boots with one wake, not a failure rate or a controlled comparison.
+
+The saved `gs-panel.ko` common init makes the panel decision after GPIO
+and regulator checks, separately from host probe. The boot mode change
+path in bridge enable changes panel state. In `panel-gs-pkcgda.ko`
+the wait is conditional and precedes DSC configuration. The v99
+mode change, DSI errors and disable before enable also distinguish
+that run. Missing messages alone cannot identify rail state. Compare
+the existing panel state transitions, first-enable path and runtime
+resume ordering offline before considering another B boot. Keep the
+[frame latch gate](#offline-v95-latch-evidence) closed.
+
+**Replay.** Run `python3 test-stock-composer-frame.py` from bringup.
+Cross prior reset present or absent with a synthetic rising handler
+or silent wait while keeping both arm sequences and the later fence
+fixed. Earlier reset changes the history flag independently of the
+wait result. An injected in-wait reset sets the separate warning.
+This tests collector semantics only. No new probes, MMIO reads,
+device operations or changes to IRQ routing.

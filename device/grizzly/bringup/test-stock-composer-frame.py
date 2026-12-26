@@ -233,6 +233,27 @@ def exercise_te(run, rejection):
 
     clear = [te("clear", 0x80008, 0x2000000)]
     rearm = [te("enable", 0x80004, 0x6000007, 1, 0, 0)]
+    # The observed enable / direct START / rising clear sequence can precede
+    # either outcome. Vary prior suspend independently of later delivery.
+    arm = rearm + vblank(115, "F") + clear
+    disable = [te("enable", 0x80004, 7, 0, 0, 0)]
+    for prior in ([], [te("reset")]):
+        setup = prior + PANEL[:1] + arm + PANEL[1:]
+        for delivered in (False, True):
+            wait = [leaf(440)[0], *outside, leaf(440)[1], *changed] if delivered else TIMEOUT
+            report = run(stream(setup + wait + disable + arm))
+            summary = unpack(report.splitlines()[0].split(" te=")[1])
+            assert summary["flags"] == (5 if prior else 1)
+            assert summary["result"] == ("queued-change" if delivered else "timeout")
+            assert summary["reads"] == summary["count_adds"] == int(delivered)
+            assert summary["clears"] == summary["enables"] == 0
+            phases = progress(report)
+            assert phases["wait"]["entries"] == (["rising"] if delivered else [])
+            assert all(item["open"] is None for item in phases.values())
+            assert "joined=1" in report and "vb=0,0,0/2,0,0" in report
+    # A reset inside the wait carries a separate warning from pre-arm history.
+    assert unpack(decode(PANEL + [te("reset")] + TIMEOUT))["flags"] & 16
+
     series = PANEL[:1] + leaf(440)*2 + clear + leaf(441) + PANEL[1:]
     series += leaf(442) + TIMEOUT[:1] + leaf(440) + TIMEOUT + leaf(441) + rearm
     phases = progress(run(packet(series)))
