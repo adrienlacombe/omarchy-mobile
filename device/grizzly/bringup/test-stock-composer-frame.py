@@ -242,6 +242,8 @@ def exercise_te(run, rejection):
     assert phases["wait"]["entries"] == ["rising", "other"]
     assert phases["after_until_enable"]["entries"] == ["falling"]
     assert not phases["after_until_enable"]["repeated"]
+    # A subsequent output enable and its clear cannot rewrite the first wait.
+    assert progress(run(packet(series + leaf(442) + clear + rearm))) == phases
     assert progress(run(packet(silent)))["panel_to_clear"] == {"unavailable": "missing"}
     # Two distinct CPUs inside handlers at the cutoff must not be reduced
     # to either one, nor conflated with no active handler.

@@ -91,6 +91,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "clear" in check(direct, "unobserved")["sites"]
     check(packet(suite["PANEL"][:-1] + [suite["te"]("base", 1, 2)] +
                  suite["TIMEOUT"][2:]), "count-changed")
+    # Corrupt only the direct detail site, leaving the frame and tag intact.
+    assert b" clear " in direct
+    for name in (b"Clear", b"unknown", b"9lear", b"clear_extra_long"):
+        check(direct.replace(b" clear ", b" " + name + b" ", 1))
+    failed = packet([te("panel"), te("outer", 1)] +
+                    [te("clear", 0x80008, 0x2000000)] * 40)
+    clipped = check(failed, "panel-get-error")
+    assert clipped["row"]["flags"] & 128 and len(clipped["sites"]) == 32
+    assert be(failed)["te_result"] == "panel-get-error"
+    for status in ("missing", "limit", "invalid"):
+        token = b"" if status == "missing" else b" te=" + status.encode()
+        degraded, count = re.subn(rb" te=[A-Za-z0-9_-]{40}", token, direct)
+        assert count == 1
+        diag = be(degraded)
+        assert diag["te_result"] is None and diag["te_status"] == status
+        assert diag["progress"] == be(direct)["progress"]
+        check(degraded, "unavailable")
     p = subprocess.run([validator], input=direct, capture_output=True)
     assert p.returncode == 2
     copy = console([relay["BOOT"] + "c"*32] +

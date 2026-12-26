@@ -164,6 +164,7 @@ def boundary(validator, lines, relay):
                           for line in lines[:8]]
     base += [prefix + f"{name} hits=1 written=1 reported=1 complete=1"
              for name in ("Binder", "BinderRetry")]
+    short = base.copy()
     detail = [prefix + line for line in lines[8:]]
     extra = prefix + "Binder tid=101 mono=50.100000 sm_wait_done"
     while cost(base + [extra]) <= BUDGET:
@@ -183,8 +184,20 @@ def boundary(validator, lines, relay):
         assert p.returncode == status, (status, p.returncode, p.stderr)
         return p.stdout
 
-    for size in (7655, 7680):
+    assert max(map(len, lines[8:])) < 136  # include the terminating NUL
+    # Exercise the actual per-row cap separately from the total budget.
+    # Zero-pad prior within its 20-digit grammar on the full ops row.
+    index = next(i for i, line in enumerate(short) if "frame ops0 prior=0 " in line)
+    for size, status in ((232, 2), (233, 1)):
+        rows = short.copy()
+        width = 1 + size - len(rows[index])
+        assert 1 <= width <= 20
+        rows[index] = rows[index].replace("prior=0 ", "prior=" + "0" * width + " ")
+        assert len(rows[index]) == size and cost(rows) <= BUDGET
+        replay(initial[:1] + rows, status)
+    for size in (7655, 7678, 7680):
         rows = fill(size)
+        assert max(map(len, rows)) <= 232
         output = replay(initial[:1] + rows + detail, 2)
         assert output == replay(initial[:1] + rows, 2)
         copy = [line.removeprefix("<6>") for line in output.decode().splitlines()]
@@ -209,4 +222,4 @@ if __name__ == "__main__":
                         Path(__file__).with_name("stock-composer-retain.c"),
                         "-o", validator], check=True)
         boundary(validator, exercise(binary), relay)
-        print("Full relay passed at 7655 and 7680 bytes, rejected at 7681")
+        print("Full relay passed at 7655, 7678 and 7680 bytes, rejected at 7681")

@@ -105,3 +105,24 @@ decision, trial-record shape, initramfs delta and the frame/exec replays
 They prove wiring, counts and decode invariants only — not an electrical edge,
 a latched shadow update or visible scanout — so the attended trial and its
 fresh verified nine-partition backup remain the real gate.
+
+### Offline v101 comparison
+
+Run `python3 check-v101-build.py V100_DIR V101_DIR` with the two private
+bundle roots. Each must contain `images/SHA256SUMS`, the five images
+and `inventory.cpio`. The check hashes the images and requires the only
+changed image to be `init_boot.img`. The two inventories must have 46
+entries including the trailer, with only the collector contents changed.
+Use a trusted v100 reference. This comparison alone cannot authenticate
+the images or establish that a supplied inventory is inside a signed
+image. Verify AVB, packed contents and boot layout separately.
+
+The existing v101 collector keeps the last comparison as the wait
+boundary. A later output enable and clear cannot replace the first
+post-wait snapshot. The host checks direct TE site names against the
+producer vocabulary. For `--be-only`, missing, invalid and limited TE
+summaries retain their status with a null `te_result` when the remaining
+evidence passes validation. A failed reference acquisition has no wait
+sample, so clipped detail alone preserves that error. Warning flags
+and cross-CPU ties still take precedence. Clipped sampled waits remain
+ambiguous. These diagnostics cannot establish a latched frame.

@@ -20,6 +20,13 @@ HERE = Path(__file__).resolve().parent
 decode = runpy.run_path(str(HERE / "decode-stock-composer-te.py"))["decode"]
 
 
+# Exact producer vocabulary, including the two pending-read sites.
+SITES = frozenset("""on on_end flush flush_ret tail tail_ret tail_put panel outer wait done put
+put_end inner base compare finish drop enable clear reset check other read
+dispatch be rise fall select_r select_f call_r ret_r call_f ret_f call_v ret_v
+update wake add irq-Q other-Q""".split())
+
+
 def verified(data, tag, *, be_only=False):
     if not re.fullmatch("[0-9a-f]{32}", tag) or tag == "0" * 32:
         raise ValueError("invalid expected trial tag")
@@ -47,7 +54,7 @@ def verified(data, tag, *, be_only=False):
     for line in raw:
         if line.startswith(b"TE "):
             match = re.fullmatch(rb"TE (\d+\.\d{6}) cpu=(\d+) tid=\d+ (\w+|(?:other|irq)-Q) [0-9a-f]+ [0-9a-f]+", line)
-            if not match or len(details) >= 32:
+            if not match or match[3].decode() not in SITES or len(details) >= 32:
                 raise ValueError("invalid TE detail")
             details.append(tuple(x.decode() for x in match.groups()))
     field = frame[0].partition(" te=")[2]
@@ -120,7 +127,7 @@ def observation(frame, row):
         raise ValueError("inconsistent BE observation")
     return dict(progress=progress, first_te_read_us=first, edge=edge, dispatch_after_ack=dispatch,
                 signal_us=us, signal=signal, same_invocation=same,
-                te_status=row.get("unavailable", "recorded"), te_flags=row.get("flags"))
+                te_result=row.get("result"), te_status=row.get("unavailable", "recorded"), te_flags=row.get("flags"))
 
 
 def classify(row, details):
@@ -130,10 +137,13 @@ def classify(row, details):
     for time, cpu, _ in details:
         if cpus.setdefault(time, cpu) != cpu:
             return "ambiguous"
-    if row["flags"] & 0xf8:
+    if row["flags"] & 0x78:
         return "ambiguous"
     if row["result"].endswith("get-error"):
         return row["result"]
+    # A failed reference has no wait sample to lose to detail clipping.
+    if row["flags"] & 0x80:
+        return "ambiguous"
     if row["result"] in ("immediate-change", "queued-change"):
         return "count-changed"
     if not row["reads"]:
@@ -146,11 +156,19 @@ def classify(row, details):
 
 
 def self_test():
+    producer = (HERE / "stock-composer-te.h").read_text()
+    assert SITES == set(re.findall(r"^    X\((\w+),", producer, re.M)) | {"irq-Q", "other-Q"}
     assert "flags" in runpy.run_path(str(HERE / "decode-stock-composer-te.py"))["FIELDS"]
     row = dict(result="queued-change", flags=0, reads=1, irq_reads=0)
     assert classify(row, []) == "count-changed"
     for flag in (8, 16, 32, 64, 128):
         assert classify(dict(row, flags=flag), []) == "ambiguous"
+    for result in ("panel-get-error", "core-get-error"):
+        failed = dict(row, result=result, flags=128)
+        assert classify(failed, []) == result
+        for warning in (8, 16, 32, 64):
+            assert classify(dict(failed, flags=128 | warning), []) == "ambiguous"
+        assert classify(failed, [("1", "0", "read"), ("1", "1", "clear")]) == "ambiguous"
     assert classify(row, [("1", "0", "read"), ("1", "1", "clear")]) == "ambiguous"
     assert classify(dict(row, result="timeout"), [("1", "0", "clear")]) == "outside-sample-only"
 

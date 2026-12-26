@@ -119,8 +119,37 @@ sed -i.bak 's/if cpus.setdefault(time, cpu) != cpu:/if False:/' check-te-decisio
 expect_fail "tie rule removed"            python3 check-te-decision.py --self-test
 cp "$dev/bringup/check-te-decision.py" .
 
+# Establish that all decision inputs pass before changing any checker.
+python3 test-stock-composer-decision.py
 sed -i.bak 's/"cut=0" not in frame\[4\].split()/False/' check-te-decision.py
 expect_fail "clipped frame accepted"      python3 test-stock-composer-decision.py
+
+cp "$dev/bringup/check-te-decision.py" .
+
+# Isolate each mutation. A missing target or broken copy cannot count as a catch.
+mutate_decision() {
+    python3 - "$1" "$2" <<'PYM'
+import pathlib, sys
+p = pathlib.Path("check-te-decision.py")
+s = p.read_text()
+old, new = sys.argv[1:]
+assert s.count(old) == 1 and old != new, old
+compile(s.replace(old, new), str(p), "exec")
+p.write_text(s.replace(old, new))
+PYM
+    expect_fail "$3" python3 "$4" ${5:+"$5"}
+    cp "$dev/bringup/check-te-decision.py" .
+}
+mutate_decision '0x78' '0xf8' 'clipping hides failed get' check-te-decision.py --self-test
+mutate_decision 'match[3].decode() not in SITES' 'False' 'invented site accepted' test-stock-composer-decision.py
+mutate_decision 'line.split(" ", 3)[3]' 'line' 'retain row prefix kept' test-stock-composer-decision.py
+mutate_decision 'row.get("result")' 'row["result"]' 'missing TE result crashes' test-stock-composer-decision.py
+
+python3 test-stock-composer-budget.py
+sed -i.bak 's/strlen(line) > 232/strlen(line) > 233/' stock-composer-retain.c
+grep -q 'strlen(line) > 233' stock-composer-retain.c
+expect_fail "oversize retention row accepted" python3 test-stock-composer-budget.py
+cp "$dev/bringup/stock-composer-retain.c" .
 
 if [ "$fails" -ne 0 ]; then
     printf '%d mutation(s) not caught\n' "$fails"

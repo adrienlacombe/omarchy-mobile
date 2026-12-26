@@ -12099,3 +12099,23 @@ Fastboot recorded Volume Down and one B attempt (three tries to two).
 Stock A was selected and verified. Android completed boot with the
 original D1 fingerprint, VBMeta digest, enforcing verity and enforcing
 SELinux.
+
+###### Offline v101 validation after the startup timeout
+
+The [build comparison](bringup/README.md#offline-v101-comparison)
+verified both sets of five images and the 46-entry inventories.
+The signed v101 init boot image, collector, trace script, payload,
+NV guard and 120-second return are unchanged from the attended attempt.
+Only host validation and tests changed. No rebuild or device operation.
+
+Seven host and arm64 replays agreed across the final comparison.
+The tagged v100 retry console still reports the matching frame-start
+signal at 55.918850 s and an ambiguous TE verdict. The shorter DropBox
+copy matches eight frame and 32 detail rows but lacks the tag and is
+rejected on its own.
+
+The 45-row recovery example used 7,678 of 7,680 bytes and survived CRC
+verification and a second relay. This is a fixture with two bytes spare,
+not a worst-case bound. Separate tests accepted 232 bytes per row and
+7,680 bytes overall, and refused one extra byte at either limit.
+The panel timeout question remains open.

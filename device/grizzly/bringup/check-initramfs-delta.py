@@ -41,8 +41,10 @@ def inventory(blob):
             return result
 
 
-def compare(old, new):
+def compare(old, new, *, expected=ALLOWED, count=None):
     a, b = inventory(old), inventory(new)
+    if count is not None and len(a) != count:
+        raise ValueError("unexpected archive entry count")
     if list(a) != list(b):
         raise ValueError("member order or names changed")
     changed = set()
@@ -51,8 +53,8 @@ def compare(old, new):
             raise ValueError("metadata changed: " + name)
         if a[name][1] != b[name][1]:
             changed.add(name)
-    if changed != ALLOWED:
-        raise ValueError("expected only the trace script and collector to change")
+    if changed != expected:
+        raise ValueError(f"unexpected archive delta: {sorted(changed)}")
 
 
 def self_test():
