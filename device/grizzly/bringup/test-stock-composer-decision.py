@@ -51,7 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     def delivery(path, leaf, tid=115):
         return [te("fs_" + path, tid=tid), te("fs_" + leaf, tid=tid),
-                (tid, suite["IRQ"][2][1]), te("fs_" + leaf + "_end", tid=tid),
+                (tid, suite["IRQ"][2][1]), *([te("fs_stamp_end", tid=tid)] if leaf == "stamp" else []),
+                te("fs_plain_end", tid=tid),
                 te("fs_" + path + "_end", tid=tid)]
 
     def route(events, want, joined=0, change=lambda x: x, reject=False):
@@ -73,7 +74,9 @@ with tempfile.TemporaryDirectory() as tmp:
     route(irq[:-2] + hardware[:-1] + irq[-1:], "unknown", 1)
     for path in ("fake", "disable", "off"):
         route(delivery(path, "stamp"), path)
+        route(delivery(path, "plain"), path)
     for path in ("frame", "timeout"):
+        route(delivery(path, "stamp"), "unknown")
         route(delivery(path, "plain"), path)  # frame callback alone cannot join
     context = [te("fs_flags", 0xffffffbf), te("fs_skip", 1), te("fs_tail"),
                te("fs_test", 0xffffffff)]
@@ -82,10 +85,20 @@ with tempfile.TemporaryDirectory() as tmp:
     for extra in (suite["MODE"][2], suite["MODE"][3]):
         assert "FS path=unknown order=0" in route(fake + [extra], "unknown")
     route(context + fake[2:3], "unknown")
-    route(delivery("fake", "plain"), "unknown")
-    for j in range(5):
-        route(fake[:j] + fake[j+1:], "absent" if j == 2 else "unknown")
-        route(fake[:j] + [(116, fake[j][1])] + fake[j+1:], "unknown")
+    # The v103 disable return branches through plain_end. A complete
+    # unrelated send must not poison the subsequent IRQ attribution.
+    prefix = delivery("disable", "stamp")
+    prefix[2] = (115, prefix[2][1].replace("seqno=12", "seqno=13"))
+    route(prefix + wrapped, "frame", 1)
+    route(prefix + fake, "fake")
+    route(prefix[:1] + prefix[-1:] + fake, "fake")
+    route(prefix[:-2] + prefix[-1:] + wrapped, "unknown", 1)
+    route(prefix[:4] + prefix[3:] + wrapped, "unknown", 1)
+    for shape in (fake, delivery("fake", "plain")):
+        for j in range(len(shape)):
+            route(shape[:j] + shape[j+1:], "absent" if j == 2 else "unknown")
+            route(shape[:j] + [(116, shape[j][1])] + shape[j+1:], "unknown")
+
     def migrate(data):
         lines = data.splitlines(keepends=True)
         for i, line in enumerate(lines):
@@ -103,6 +116,25 @@ with tempfile.TemporaryDirectory() as tmp:
     route(fake, "profile-te", change=lambda x: x.replace("gte_fs_fake 40 0",
                                                          "gte_fs_fake 40 1"), reject=True)
     route(context, "event", change=lambda x: x.replace("a=0xffffffbf", "a=(fault)"), reject=True)
+    # Shared command-set calls before and after the normal init bracket
+    # consume no PH slots. Do not hide competing activity inside it.
+    writes = [te("ph_write", 0), te("ph_written", 2), te("ph_write", 120),
+              te("ph_written", 1), te("ph_sleep", 120000), te("ph_awake")]
+    wait = [te("ph_wait"), te("ph_wait_ret")]
+    init = [te("ph_cmd"), *writes, te("ph_cmd_end")]
+    out = route([te("on")] + writes + wait + init + writes + wrapped, "frame", 1)
+    assert "PH on=1 pre=0 post=10 lost=0/0" in out
+    assert re.findall(r"^PH .*tid=115 (ph_\w+) (\w+)$", out, re.M) == [
+        ("ph_wait", "0"), ("ph_wait_ret", "0"), ("ph_cmd", "0"),
+        ("ph_write", "0"), ("ph_written", "2"), ("ph_write", "78"),
+        ("ph_written", "1"), ("ph_sleep", "1d4c0"), ("ph_awake", "0"),
+        ("ph_cmd_end", "0")]
+    assert "tid=116 ph_written fffffffb" in route(
+        init[:1] + [te("ph_written", 0xfffffffb, tid=116)] + init[1:] + fake, "fake")
+    assert "PH on=1 pre=0 post=2 lost=0/0" in route([te("on")] + wait + writes + fake, "fake")
+    route(init + fake, "profile-te", change=lambda x: x.replace(
+        "gte_ph_write 40 0", "gte_ph_write 40 1"), reject=True)
+
     rising = [(tid, line.replace("439", "440").replace("value=0x1", "value=0x2000000")
                .replace("val=0x1", "val=0x2000000"))
               for tid, line in suite["overflow_irq"]()]

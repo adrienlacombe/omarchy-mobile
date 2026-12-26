@@ -96,6 +96,14 @@ stock_te_sites='
         ph_helper panel_gs_pkcgda:pkcgda_enable+0x94
         ph_return panel_gs_pkcgda:pkcgda_enable+0x98 a=%x0:x32
         ph_gate panel_gs_pkcgda:pkcgda_enable+0xb8 a=%x8:x32
+        ph_wait panel_gs_pkcgda:pkcgda_enable+0x10c
+        ph_wait_ret panel_gs_pkcgda:pkcgda_enable+0x110
+        ph_cmd panel_gs_pkcgda:pkcgda_enable+0x1a0
+        ph_cmd_end panel_gs_pkcgda:pkcgda_enable+0x1a4
+        ph_write gs_panel:gs_dsi_send_cmdset+0xbc a=%x24:x32
+        ph_written gs_panel:gs_dsi_send_cmdset+0xc0 a=%x0:x32
+        ph_sleep gs_panel:gs_dsi_send_cmdset+0xd0 a=%x0:x32
+        ph_awake gs_panel:gs_dsi_send_cmdset+0xd4
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124

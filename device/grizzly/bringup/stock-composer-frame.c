@@ -759,54 +759,60 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
 }
 
 #if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
-/* Require exactly one outer send and one inner fence call around the
- * selected signal. A tracked IRQ entering even on another CPU during
- * the call makes this conservative diagnostic inconclusive. */
+/* Parse a complete bracket, including preceding sends to other fences.
+ * D1 plain_end is a shared continuation after either fence call. An
+ * outer pair alone is balanced but cannot identify a signal. */
+static unsigned send_length(const struct window *w, unsigned start)
+{
+    const typeof(w->sends[0]) *n = w->sends + start;
+    unsigned left = w->send_count - start;
+    int outer = n->site;
+    if (left < 2 || (outer != TE_fs_fake && outer != TE_fs_frame &&
+                     outer != TE_fs_timeout && outer != TE_fs_disable && outer != TE_fs_off))
+        return 0;
+    unsigned len = 2;
+    if (n[1].site != outer + 1) {
+        bool stamp = n[1].site == TE_fs_stamp;
+        if (stamp ? (outer == TE_fs_frame || outer == TE_fs_timeout) : n[1].site != TE_fs_plain)
+            return 0;
+        len = stamp ? 6 : 5;
+        if (left < len || n[2].site != -1 || (stamp && n[3].site != TE_fs_stamp_end) ||
+            n[len - 2].site != TE_fs_plain_end || n[len - 1].site != outer + 1)
+            return 0;
+    }
+    for (unsigned j = 1; j < len; j++)
+        if (n[j].cpu != n->cpu || n[j].tid != n->tid ||
+            n[j].invocation != n->invocation || n[j].epoch != n->epoch)
+            return 0;
+    return len;
+}
+
 static const char *sender(const struct window *w, const struct attempt *a)
 {
     if (!a->sender_order)
         return "absent";
     if (w->send_count > COUNT(w->sends) || (!a->sender_tid && !a->observed.irq))
         return "unknown";
-    unsigned i = 0;
-    while (i < w->send_count && w->sends[i].order != a->sender_order)
-        i++;
-    if (i < 2 || i + 2 >= w->send_count)
-        return "unknown";
-    const typeof(w->sends[0]) *n = w->sends + i - 2;
-    int outer = n[0].site, inner = n[1].site;
-    if ((outer != TE_fs_fake && outer != TE_fs_frame && outer != TE_fs_timeout &&
-         outer != TE_fs_disable && outer != TE_fs_off) ||
-        (inner != TE_fs_plain && inner != TE_fs_stamp) ||
-        n[2].site != -1 || n[3].site != inner + 1 || n[4].site != outer + 1)
-        return "unknown";
-    if ((outer == TE_fs_frame || outer == TE_fs_timeout) != (inner == TE_fs_plain))
-        return "unknown";
-    for (unsigned j = 0; j < 5; j++)
-        if (n[j].cpu != a->sender_cpu || n[j].tid != a->sender_tid ||
-            n[j].invocation != a->observed.invocation || n[j].epoch != n[2].epoch)
-            return "unknown";
-    /* Refuse nested or interrupted brackets, including a prior unmatched
-     * entry. Pairs in the site table are call and fall-through, in order. */
-    int open = -1, leaf = -1;
-    for (unsigned j = 0; j < i - 2; j++) {
-        int k = w->sends[j].site;
-        if (k < TE_fs_fake)
+    for (unsigned i = 0; i < w->send_count;) {
+        const typeof(w->sends[0]) *n = w->sends + i;
+        if (n->order >= a->sender_order)
+            break;
+        if (n->site < TE_fs_fake) {
+            i++;
             continue;
-        int *slot = k >= TE_fs_plain ? &leaf : &open;
-        if (slot == &open && leaf != -1)
-            return "unknown";
-        if ((k - TE_fs_fake) % 2 == 0) {
-            if (*slot != -1)
-                return "unknown";
-            *slot = k;
-        } else {
-            if (k != *slot + 1)
-                return "unknown";
-            *slot = -1;
         }
+        unsigned len = send_length(w, i);
+        if (!len)
+            return "unknown";
+        if (len > 2 && n[2].order == a->sender_order) {
+            if (n->cpu != a->sender_cpu || n->tid != a->sender_tid ||
+                n->invocation != a->observed.invocation)
+                return "unknown";
+            return te_sites[n->site].name + 7;
+        }
+        i += len;
     }
-    return open == -1 && leaf == -1 ? te_sites[outer].name + 7 : "unknown";
+    return "unknown";
 }
 #endif
 

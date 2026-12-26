@@ -165,7 +165,7 @@ def main(argv):
         return 0
     te, frame = tables(SCRIPT.read_text())
     found, stats = audit(te, frame)
-    doc = DOC.read_text().split("###### Offline v103 fence sends", 1)[-1]
+    doc = DOC.read_text().split("###### Offline v104 panel initialization", 1)[-1]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:
         found.append("TE registration and parser fields differ")

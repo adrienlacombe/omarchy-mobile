@@ -72,6 +72,14 @@
     X(ph_helper, 0) \
     X(ph_return, 1) \
     X(ph_gate, 1) \
+    X(ph_wait, 0) \
+    X(ph_wait_ret, 0) \
+    X(ph_cmd, 0) \
+    X(ph_cmd_end, 0) \
+    X(ph_write, 1) \
+    X(ph_written, 1) \
+    X(ph_sleep, 1) \
+    X(ph_awake, 0) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -125,7 +133,7 @@ struct te_state {
     unsigned sender_value;
     struct panel_note before[16], after[32];
     unsigned pre_count, post_count;
-    bool on_seen;
+    bool on_seen, in_cmd;
     unsigned hits[TE_COUNT];
     bool seen[TE_COUNT], invalid, queued, output_enable;
     int tid, phase;
@@ -230,6 +238,13 @@ static bool te_event(struct te_state *t, struct record *r, int i)
         return true;
     }
     if (i >= TE_pm_begin) {
+        /* The shared sender also runs outside normal initialization.
+         * Charge every hit to the profile, but only spend PH rows on
+         * dispatch inside the bracket. Keep competing tasks visible. */
+        if (i == TE_ph_cmd || i == TE_ph_cmd_end)
+            t->in_cmd = i == TE_ph_cmd;
+        if (i >= TE_ph_write && i <= TE_ph_awake && !t->in_cmd)
+            return true;
         struct panel_note note = {us, (unsigned)v[0], r->cpu, r->tid, i};
         if (!t->on_seen) {
             t->before[t->pre_count++ % COUNT(t->before)] = note;

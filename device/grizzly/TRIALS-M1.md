@@ -12710,3 +12710,61 @@ initialization command set and delay, retaining the existing TE and
 fence evidence. Distinguish attempted dispatch from successful panel
 receipt. Do not extend the wait or infer a latch from a later fence.
 Mainline frame-start remains masked. No new MMIO reads or device work.
+
+###### Offline v104 panel initialization
+
+The D1 diagnostic adds 96 sites to the original 23 frame probes,
+including pending and mode. The mock writer emitted 119 unique frame kprobes.
+Eight are new since v103. Mainline frame-start remains masked.
+The probes follow existing calls and read scalar registers only.
+No pointers, command bytes, new MMIO reads or panel writes.
+
+**Fence attribution.** This supersedes the five-record rule in the
+v103 instructions. In the saved D1 kernel `Image`, both signaling
+paths pass the site named plain_end. Require outer, plain, signal,
+plain_end and matching outer return, or outer, stamp, signal,
+stamp_end, plain_end and matching outer return. Fake, disable and off
+may use either. Frame and timeout must use plain. Apply the same
+grammar to earlier brackets, including their CPU, task, invocation
+and IRQ history. A balanced outer pair alone cannot identify a send.
+The selected signal must still match the CRTC fence. Malformed or
+clipped evidence leaves the sender unknown. The independent
+frame-start join is unchanged.
+
+**Read the direct PH rows.** On D1, `panel-gs-pkcgda.ko` supplies
+the panel wait (ph_wait to ph_wait_ret) and normal initialization
+(ph_cmd to ph_cmd_end) brackets. The shared sender in `gs-panel.ko`
+is also used by other paths. Count all hits for profile checks, but
+only retain its write and delay observations inside the initialization
+bracket. Keep competing tasks visible. Site values are hexadecimal.
+
+1. Match the gate and wait task to the panel get, last comparison
+   and put. Locate the wait return relative to normal initialization.
+   A wait return alone does not distinguish timeout from wake.
+2. Within one complete normal initialization bracket, look for the
+   TE enable request followed by sleep exit. Require two ordered
+   ph_write and ph_written pairs on the same task. The first request
+   has no delay and the second has a 120 ms delay. ph_write reports
+   the configured milliseconds, ph_written the low 32 bits of the
+   write result. Check signed errors and short returns separately.
+   Confirm the sleep interval with ph_sleep (requested microseconds)
+   and ph_awake. Do not assign commands by delay alone.
+3. Reject attribution if the bracket is missing, nested, competing,
+   clipped or ambiguous. Later PH overflow cannot evict an already
+   complete post-on bracket. A handoff can skip the command set. Check
+   saved state and the complete window before interpreting absence.
+   Compare existing BE, TE and fence observations independently.
+   Dispatch and host return cannot prove panel receipt, an electrical
+   edge, a shadow latch or visible scanout. PH and FS detail remain
+   direct only. A compact relay cannot recover those rows.
+
+**Offline validation.** Replayed the v103 frame, disable and fake
+site sequences with synthetic fence matches under ASan and UBSan.
+The first still joins. The other two classify without an IRQ join.
+The decision tests cover incomplete and competing rows, profile
+misses and handoff without dispatch. Recovery passed at 7,680 bytes
+and refused 7,681. The 46-member archive differs from v103 only in
+the collector and probe script. AVB and saved layout checks passed.
+The other four images, 131,027,802-byte payload, NV guard and
+120-second return are unchanged. Live registration and dispatch
+ordering remain untested.
