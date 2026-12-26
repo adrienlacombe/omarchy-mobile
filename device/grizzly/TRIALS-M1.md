@@ -12245,3 +12245,80 @@ fixed. Earlier reset changes the history flag independently of the
 wait result. An injected in-wait reset sets the separate warning.
 This tests collector semantics only. No new probes, MMIO reads,
 device operations or changes to IRQ routing.
+
+###### Offline v101 panel handoff, first enable and runtime resume
+
+**Where the paths diverge.** Compared the same eight boots as the
+[START comparison](#offline-v101-te-arming-and-pending-clears-around-start).
+In each direct console and fresh DropBox copy, follow the first FHD
+enable and the revision, mode and FFC messages on the same task.
+Stop at the initial timeout or the enable following the boot mode
+change. A later teardown disable does not count.
+
+* On the v99 wake, the boot mode change preceded revision, mode and
+  FFC setup. Disable and FHD enable followed in that order.
+* On all seven timeout boots, FHD enable came first, followed by
+  revision, mode, FFC setup and the CRTC 0 warning.
+
+For the three boots with TE detail, match that task to the first
+on, on_end, panel and enable probes in order. Both copies agree.
+The vblank-on call took 12, 11 and 12 µs in v99, v100 retry and
+v101 retry respectively. From its return to the panel wait site
+took **2,249, 24,686 and 24,777 µs**. From there to TE enable took
+16, 19 and 18 µs. These are differences within the mono trace.
+The extra 22 ms falls before the wait and cannot consume its timeout.
+The interval includes other work and is not a measured reset duration.
+
+**Panel preparation.** In saved D1 `gs-panel.ko`, bridge pre-enable
+requests preparation in states 0 and 3. The cgyda binding in
+`panel-gs-pkcgda.ko` selects preparation with reset. This path
+requests power then runs the pre-enable reset helper. The saved
+descriptor and common reset path are consistent with a final 10 ms
+sleep if reached, insufficient alone to explain the gap. This helper
+is distinct from the reset variant that calls first-enable directly.
+There is no captured GPIO level or confirmation that preparation ran.
+
+**First enable.** In `gs-panel.ko`, a boot mode change can move state
+1 to 2. Bridge enable checks state again under the lock. In state 2
+a successful first-enable helper leads to state 6 and a disable
+before panel enable. Failure bypasses that disable. In state 1
+success can skip panel enable entirely. State 0 goes straight to
+panel enable without the bridge helper.
+
+In `panel-gs-pkcgda.ko`, the FHD enable message precedes another
+call to the same helper. An already set initialization flag permits
+a fast successful return. That explains how revision setup can
+appear only once even with two calls. The v99 order fits the
+mode-change path. The other order fits initialization inside panel
+enable but cannot distinguish a direct call from a bridge fallback.
+The wait has its own condition. DSC and the state-dependent command
+group follow the wait, so those later writes cannot explain the
+first missing wake. TE2 setup is separate from primary TE.
+
+**Runtime power.** In saved D1 `vs_drm.ko`, component probe can take
+a handoff vote based on a power domain's `google,boot-stay-on`
+property. Handoff work can defer or release votes. Neither the DSI
+host flags nor the panel boot message establish a live BE vote.
+The suspend callback resets BE interrupts before isolation. The
+normal resume path takes the lock, accesses the BE and removes
+isolation before returning, with no direct per-output TE arm.
+
+On the atomic enable path that acquires power, the synchronous BE
+request precedes the FE request and both precede vblank-on. Another
+branch bypasses the requests. Getting a reference need not run a
+resume callback. Later, the vblank enable path can program directly
+on a positive active reference or queue work otherwise. The observed
+same-task arm fits the direct path. The earlier reset on each retry
+was on another task, 16,532 and 17,221 µs before vblank-on. Neither
+interval measures resume latency. No callback pair was captured.
+
+**Next discriminator.** Before another trial, check passive sites
+for prepare and reset entry/return, both bridge helper outcomes,
+the panel helper fast path and the wait condition. Pair BE resume
+entry/return with the atomic power-request branch, active-reference
+result and deferred worker, retaining pre-on history separately
+from in-wait events. Require complete coverage before interpreting
+absence. A prepared panel and resumed BE can coexist. This single
+wake cannot isolate either cause or establish a latch. Keep
+frame-start masked and the existing clear sequence unchanged.
+No new MMIO reads or device operations.
