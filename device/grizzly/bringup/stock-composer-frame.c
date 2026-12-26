@@ -535,8 +535,11 @@ static bool consume(struct window *w, struct record *r)
         w->edge.route |= 8;
     int probe = te_index(e);
     if (probe >= 0) {
-        if (!te_event(&w->te, r, probe))
+        if (!te_event(&w->te, r, probe)) {
+            if (probe >= TE_pm_begin)
+                return false;
             w->te.invalid = true;
+        }
         return true;
     }
     if (!strcmp(e, "grc_pending")) {
@@ -803,6 +806,19 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
 #if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
     for (unsigned i = 0; i < w.te.detail_count; ++i)
         emit(w.te.detail[i]);
+    const struct te_state *t = &w.te;
+    unsigned skip = t->pre_count > COUNT(t->before) ? t->pre_count - COUNT(t->before) : 0;
+    unsigned end = t->post_count > COUNT(t->after) ? COUNT(t->after) : t->post_count;
+    snprintf(line, sizeof(line), "PH on=%d pre=%u post=%u lost=%u/%u",
+             t->on_seen, t->pre_count, t->post_count, skip, t->post_count - end);
+    emit(line);
+    for (unsigned i = skip; i < t->pre_count + end; i++) {
+        const struct panel_note *n = i < t->pre_count ?
+            &t->before[i % COUNT(t->before)] : &t->after[i - t->pre_count];
+        snprintf(line, sizeof(line), "PH %u us=%u cpu=%d tid=%d %s %x", i,
+                 n->us, n->cpu, n->tid, te_sites[n->site].name + 4, n->value);
+        emit(line);
+    }
 #endif
     return NULL;
 }

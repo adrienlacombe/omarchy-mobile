@@ -12322,3 +12322,63 @@ absence. A prepared panel and resumed BE can coexist. This single
 wake cannot isolate either cause or establish a latch. Keep
 frame-start masked and the existing clear sequence unchanged.
 No new MMIO reads or device operations.
+
+###### Offline v102 panel preparation and runtime resume
+
+The [D1 probe list](bringup/stock-composer-frame.sh) adds 68 sites
+to the original 23, including 29 new observations since v101.
+The mock writer emitted 91 unique frame kprobes. The new sites
+sample control flow and at most one existing 32-bit register.
+No pointer fetch, new MMIO read, power vote or IRQ change.
+Frame-start stays masked in the mainline driver.
+
+**Read the PH rows alongside TE.** The first vblank-on separates
+the last 16 earlier observations from the first 32 later ones.
+The header gives delimiter presence, total counts on each side and
+lost prefixes/suffixes. Indices start at zero before clipping.
+Times are mono microseconds. The final field is hex, zero on sites
+without an argument. Require a complete index sequence, no losses,
+one relevant modeset and unambiguous task and timestamp pairing
+before using absence. A missing header, missing on, ties across CPUs,
+overlap or unmatched returns leave ordering open. Like TE detail,
+PH is direct console only. B re-entry retains the existing compact
+frame evidence but cannot recover these extra rows.
+
+* In saved D1 `vs_drm.ko`, follow pm_vote (zero takes the get),
+  pm_get and pm_got around the BE request. Pair pm_begin with
+  pm_iso after the isolation helper and pm_end at the resume
+  epilogue. A reference can succeed without a fresh callback.
+  Compare pm_active with pm_queue and pm_worker to distinguish
+  immediate access from a queued attempt. A queue site alone
+  cannot establish that the worker ran.
+* In `gs-panel.ko`, compare ph_pre and ph_bridge states. Check
+  ph_prepare through ph_pre_end for the power call and return,
+  ph_reset through ph_reset_end and ph_prepared. These mark software
+  paths only. A return cannot confirm a rail or GPIO transition.
+  Match ph_init, ph_fast if taken and ph_result to the state-1
+  ph_keep or state-2 ph_change return. Look for ph_disabled before
+  ph_enable on the mode-change path.
+* In `panel-gs-pkcgda.ko`, ph_state is the incoming saved state.
+  Pair ph_helper and ph_return around the second possible helper
+  call. Compare ph_gate (1 or 3 takes the wait branch) with the
+  actual TE panel row. Interpret return codes as signed low words.
+  Keep panel wake, BE interrupt progress and the matching CRTC
+  fence separate. None establishes a shadow latch or visible pixels.
+
+**Offline verification.** The three saved module build IDs matched
+the v101 retry console. Checked all 29 offsets against their enclosing
+functions. Native and ASan/UBSan replay covered preparation, handoff,
+resume during a silent wait, missing profiles, missed hits and a bad
+register field. Overflow on both sides of the first on preserved
+the expected indices across a second on. The eight frame rows matched
+a control at equal event times. Recovery accepted 7,680 bytes and
+rejected 7,681 with the extra detail excluded from the relay.
+
+Compared both five-image manifests and all 46 inventory members
+against v101. Only the probe script and static arm64 collector changed
+inside init_boot. The 131,027,802-byte payload, NV guard, timer
+and 120-second return are unchanged. AVB, signed ramdisk readback
+and layout passed with saved slot observations. The initrd including
+bootconfig allowance ends at 0x891b9365 below the FDT at 0x8a000000.
+Registration on the running kernel and the actual sequence remain
+untested. No device operation was part of this build.

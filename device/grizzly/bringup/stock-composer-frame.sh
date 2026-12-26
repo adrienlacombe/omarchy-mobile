@@ -67,6 +67,35 @@ stock_te_sites='
         update drm_handle_vblank+0x74 a=%x22:x32
         wake drm_handle_vblank+0x90 a=%x22:x32
         add drm_update_vblank_count+0x1bc a=%x20:x32 b=%x23:x32
+        pm_begin vs_drm:vs_dc_pm_runtime_resume+0x18
+        pm_iso vs_drm:vs_dc_pm_runtime_resume+0x74
+        pm_end vs_drm:vs_dc_pm_runtime_resume+0x128 a=%x0:x32
+        pm_vote vs_drm:vs_crtc_atomic_enable+0x11c a=%x22:x32
+        pm_get vs_drm:vs_crtc_atomic_enable+0x1e8
+        pm_got vs_drm:vs_crtc_atomic_enable+0x1ec a=%x0:x32
+        pm_active vs_drm:vs_crtc_enable_vblank+0x38 a=%x0:x32
+        pm_queue vs_drm:vs_crtc_enable_vblank+0xa0
+        pm_worker vs_drm:vs_drm_vblank_enable_work_thread+0x28
+        ph_pre gs_panel:gs_panel_bridge_pre_enable+0x64 a=%x8:x32
+        ph_prepare gs_panel:gs_panel_bridge_pre_enable+0xbc
+        ph_pre_end gs_panel:gs_panel_bridge_pre_enable+0xc0
+        ph_power gs_panel:gs_panel_prepare_with_reset+0x14
+        ph_power_ret gs_panel:gs_panel_prepare_with_reset+0x18 a=%x0:x32
+        ph_reset gs_panel:gs_panel_reset_helper_pre_enable+0x14
+        ph_reset_end gs_panel:gs_panel_reset_helper_pre_enable+0x18
+        ph_prepared gs_panel:gs_panel_prepare_with_reset+0x20
+        ph_bridge gs_panel:gs_panel_bridge_enable+0x7a0 a=%x8:x32
+        ph_keep gs_panel:gs_panel_bridge_enable+0x7b8 a=%x0:x32
+        ph_change gs_panel:gs_panel_bridge_enable+0x7c8 a=%x0:x32
+        ph_disabled gs_panel:gs_panel_bridge_enable+0x7e8
+        ph_enable gs_panel:gs_panel_bridge_enable+0x80c
+        ph_init gs_panel:gs_panel_first_enable_helper+0x30 a=%x8:x32
+        ph_fast gs_panel:gs_panel_first_enable_helper+0x34
+        ph_result gs_panel:gs_panel_first_enable_helper+0x2b0 a=%x21:x32
+        ph_state panel_gs_pkcgda:pkcgda_enable+0x78 a=%x25:x32
+        ph_helper panel_gs_pkcgda:pkcgda_enable+0x94
+        ph_return panel_gs_pkcgda:pkcgda_enable+0x98 a=%x0:x32
+        ph_gate panel_gs_pkcgda:pkcgda_enable+0xb8 a=%x8:x32
 '
 
 # The restricted boot has busybox, not necessarily a PATH tool; tests run bare.

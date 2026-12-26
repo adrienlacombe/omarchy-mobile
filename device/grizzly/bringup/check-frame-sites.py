@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Static audit of the v99 frame/TE probe tables: uniqueness, address
+"""Static audit of the D1 frame/TE probe tables: uniqueness, address
 collisions, argument order against the decoder, and the supplemental cap.
 
 No device and no signed artifact: this reads only the two tables in
@@ -18,7 +18,7 @@ TE = HERE / "stock-composer-te.h"
 DOC = HERE.parent / "TRIALS-M1.md"
 DECODER = HERE / "decode-stock-composer-te.py"
 SUPPLEMENTAL_LIMIT = 32
-MODULES = {"", "vs_drm:", "gs_panel:"}
+MODULES = {"", "vs_drm:", "gs_panel:", "panel_gs_pkcgda:"}
 
 
 def tables(text):
@@ -102,7 +102,7 @@ def audit(te, frame):
         if ":" in spec[0]:
             fail(f"{name}: frame site carries a module the writer also adds")
 
-    supplemental = [n for n, _s, a in te if a]
+    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_"))]
     if len(supplemental) > SUPPLEMENTAL_LIMIT:
         fail(f"{len(supplemental)} supplemental rows exceed the {SUPPLEMENTAL_LIMIT} row cap")
 
@@ -165,7 +165,14 @@ def main(argv):
         return 0
     te, frame = tables(SCRIPT.read_text())
     found, stats = audit(te, frame)
-    doc = DOC.read_text()
+    doc = DOC.read_text().split("###### Offline v102 panel preparation", 1)[-1]
+    declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
+    if declared != [(name, str(len(args))) for name, _, args in te]:
+        found.append("TE registration and parser fields differ")
+    for name, _, args in te:
+        if name.startswith(("pm_", "ph_")) and (len(args) > 1 or
+                any(not re.fullmatch(r"a=%x(?:[0-9]|[12][0-9]|30):x32", arg) for arg in args)):
+            found.append(f"{name}: expected at most one scalar register")
     if not re.search(r"char detail\[32\]\[", TE.read_text()):
         found.append("unexpected TE detail cap")
     for pattern, have, label in ((r"adds (\d+) sites", len(te), "added sites"),

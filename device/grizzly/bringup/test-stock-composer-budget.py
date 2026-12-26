@@ -61,6 +61,8 @@ def exercise(binary):
             "decode-stock-composer-te.py")))["decode"](field)
 
     def inspect(lines, expect_details, clipped, tokens=10):
+        assert lines[-1] == "PH on=0 pre=0 post=0 lost=0/0"
+        lines = lines[:-1]
         assert len(lines) == expect_details + 8, (len(lines), expect_details)
         assert [line.split()[1] for line in lines[:8]] == [
             "client", "mode", "fence", "irq", "ops0", "ops1", "ops2", "end"]
@@ -153,7 +155,22 @@ def exercise(binary):
 
     # TE detail is direct console output only. Exercise a complete record,
     # including the prefixes, service metadata and profiles charged by retain.c.
-    return mixed_lines
+    # Pre-on rolls, post-on freezes. A second on must not restart either.
+    lead = rows([FRAME["te"]("pm_got", i) for i in range(18)])
+    later = rows([FRAME["te"]("ph_state", i) for i in range(34)])
+    on = rows([FRAME["te"]("on")])
+    full = run(binary, frame(lead + on + later + on + mixed))
+    assert full[40] == "PH on=1 pre=18 post=34 lost=2/2"
+    assert len(full) == 41 + 48
+    for i, line in enumerate(full[41:], 2):
+        assert line.startswith(f"PH {i} us=")
+        assert line.endswith(f" pm_got {i:x}" if i < 18 else f" ph_state {i-18:x}")
+    assert "joined=1" in full[7]
+    # Equal timestamps for both TE waits, including the on delimiters.
+    padding = rows([FRAME["te"]("on_end")])
+    control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 + on + mixed))
+    assert full[:8] == control[:8]
+    return full
 
 
 def boundary(validator, lines, relay):

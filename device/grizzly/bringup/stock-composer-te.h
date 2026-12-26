@@ -42,7 +42,36 @@
     X(ret_v, 1) \
     X(update, 1) \
     X(wake, 1) \
-    X(add, 2)
+    X(add, 2) \
+    X(pm_begin, 0) \
+    X(pm_iso, 0) \
+    X(pm_end, 1) \
+    X(pm_vote, 1) \
+    X(pm_get, 0) \
+    X(pm_got, 1) \
+    X(pm_active, 1) \
+    X(pm_queue, 0) \
+    X(pm_worker, 0) \
+    X(ph_pre, 1) \
+    X(ph_prepare, 0) \
+    X(ph_pre_end, 0) \
+    X(ph_power, 0) \
+    X(ph_power_ret, 1) \
+    X(ph_reset, 0) \
+    X(ph_reset_end, 0) \
+    X(ph_prepared, 0) \
+    X(ph_bridge, 1) \
+    X(ph_keep, 1) \
+    X(ph_change, 1) \
+    X(ph_disabled, 0) \
+    X(ph_enable, 0) \
+    X(ph_init, 1) \
+    X(ph_fast, 0) \
+    X(ph_result, 1) \
+    X(ph_state, 1) \
+    X(ph_helper, 0) \
+    X(ph_return, 1) \
+    X(ph_gate, 1)
 
 #define TE_ENUM(n, k) TE_##n,
 enum te_site { TE_SITES(TE_ENUM) TE_COUNT };
@@ -64,7 +93,18 @@ struct te_counts {
              rise, fall, calls, accepted, adds, wakes, clears, enables, first;
 };
 
+/* Direct console only. Keep the latest lead-in and the first subsequent
+ * events separately so neither a probe-time burst nor teardown can evict
+ * the preparation sequence. The first on is a delimiter, not attribution. */
+struct panel_note {
+    unsigned us, value;
+    int cpu, tid, site;
+};
+
 struct te_state {
+    struct panel_note before[16], after[32];
+    unsigned pre_count, post_count;
+    bool on_seen;
     unsigned hits[TE_COUNT];
     bool seen[TE_COUNT], invalid, queued, output_enable;
     int tid, phase;
@@ -146,7 +186,10 @@ static void te_ack(struct te_state *t, struct record *r)
 
 static bool te_event(struct te_state *t, struct record *r, int i)
 {
-    t->output_enable = false;
+    if (i == TE_on)
+        t->on_seen = true;
+    if (i < TE_pm_begin)
+        t->output_enable = false;
     unsigned long long v[5] = {0};
     const char *p = strstr(r->data, " a=");
     t->hits[i]++;
@@ -161,6 +204,17 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    if (i >= TE_pm_begin) {
+        struct panel_note note = {us, (unsigned)v[0], r->cpu, r->tid, i};
+        if (!t->on_seen) {
+            t->before[t->pre_count++ % COUNT(t->before)] = note;
+        } else {
+            if (t->post_count < COUNT(t->after))
+                t->after[t->post_count] = note;
+            t->post_count++;
+        }
+        return true;
+    }
     unsigned a = v[0], b = v[1];
     if (t->phase == 5 && i >= TE_enable) {
         t->last_activity = us;

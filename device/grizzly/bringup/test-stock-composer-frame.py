@@ -74,6 +74,26 @@ def exercise_te(run, rejection):
     unpack = runpy.run_path(str(Path(__file__).with_name("decode-stock-composer-te.py")))["decode"]
     silent = PANEL + TIMEOUT
     assert unpack(decode(silent))["result"] == "timeout"
+    # Exercise both setup paths and PM callbacks during a silent wait.
+    # Neither a helper return nor resume is a TE event.
+    resume = [te("pm_begin", tid=230), te("pm_iso", tid=230), te("pm_end", 0, tid=230)]
+    cold = [te("pm_vote", 0), te("pm_get"), *resume, te("pm_got", 0),
+            te("on"), te("on_end"), te("ph_pre", 0), te("ph_prepare"),
+            te("ph_power"), te("ph_power_ret", 0), te("ph_reset"), te("ph_reset_end"),
+            te("ph_prepared"), te("ph_pre_end"), te("ph_bridge", 0),
+            te("ph_enable"), te("ph_state", 0), te("ph_helper"), te("ph_init", 0)]
+    handoff = [te("pm_vote", 1), te("on"), te("on_end"), te("ph_pre", 1),
+               te("ph_pre_end"), te("ph_bridge", 2), te("ph_init", 0), te("ph_result", 0),
+               te("ph_change", 0), te("ph_disabled"), te("ph_enable"), te("ph_state", 6),
+               te("ph_helper"), te("ph_init", 1), te("ph_fast")]
+    for path in (cold, handoff):
+        events = path + [te("ph_result", 0), te("ph_return", 0), te("ph_gate", 3)]
+        events += PANEL[:1] + [te("pm_active", 1)] + PANEL[1:] + resume + TIMEOUT
+        assert unpack(decode(events))["result"] == "timeout"
+    bad = packet(cold + silent)
+    rejection(bad.replace("gte_ph_pre 40 0", "gte_ph_pre 40 1"), "profile-te")
+    rejection(bad.replace("gte_pm_begin 40 0\n", ""), "profile-missing")
+    rejection(bad.replace("gte_ph_pre: (probe) a=0x0", "gte_ph_pre: (probe) a=(fault)"), "event")
     assert unpack(decode([te("panel"), te("outer", 1)]))["result"] == "panel-get-error"
     for broken in ("A"*40, decode(silent)[:-1], decode(silent)+"A"):
         try:

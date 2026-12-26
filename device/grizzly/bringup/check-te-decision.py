@@ -157,6 +157,8 @@ def classify(row, details):
 
 def self_test():
     producer = (HERE / "stock-composer-te.h").read_text()
+    # PH rows have their own bounded channel, never TE decision inputs.
+    producer = producer.split("    X(pm_begin,", 1)[0]
     assert SITES == set(re.findall(r"^    X\((\w+),", producer, re.M)) | {"irq-Q", "other-Q"}
     assert "flags" in runpy.run_path(str(HERE / "decode-stock-composer-te.py"))["FIELDS"]
     row = dict(result="queued-change", flags=0, reads=1, irq_reads=0)
