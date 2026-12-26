@@ -12617,3 +12617,96 @@ retries falling from three to two. The monitor saw no B re-entry.
 Stock A was selected and restarted. After USB reconnection Android
 matched the preflight and saved D1 baseline, including boot completion,
 fingerprint, VBMeta digest, enforcing verity and enforcing SELinux.
+
+###### Offline v103 software delivery and panel wait ordering
+
+**The leaf does not identify the sender.** In the saved D1 kernel
+`Image`, `drm_send_event_locked` supplies zero to the event helper.
+The timestamped wrapper passes through its argument. With a fence
+present, `drm_send_event_helper` selects plain signaling on zero and
+timestamped signaling otherwise. A fake send uses the vblank event
+path, which can pass a zero timestamp. In particular, vblank-on
+configuration can reset the saved timestamp to zero when it lacks
+a precise sample. The v103 trace does not identify who last set it.
+
+Both leaves reach helper +0x80. The plain call returns there. The
+timestamped call returns at +0xc8 and branches there. Thus the
+[collector](bringup/stock-composer-frame.c) names a shared continuation
+plain_end. Treating every such hit as a plain return creates two
+distinct problems.
+
+* Orders 139–144 show disable, stamp, signal, stamp_end, plain_end
+  and disable_end. The five-record check misses the actual outer
+  return. The prefix scan also treats the continuation as an unmatched
+  close, which can suppress attribution of a later valid send.
+* Orders 179–183 show fake, plain, signal, plain_end and fake_end.
+  The wrapper restriction rejects this valid shape independently
+  of the earlier prefix. A later fake pair with no signal further
+  illustrates why helper entry alone is insufficient.
+
+Replayed each shape separately with the selected synthetic fence
+inside its bracket using FRAME_REPLAY and FRAME_DETAIL under ASan
+and UBSan. Both software shapes returned unknown. The five-record
+timestamped shape in [the test](bringup/test-stock-composer-decision.py)
+passes only with the continuation omitted. Prepending the complete
+disable shape with an unrelated fence to a valid IRQ frame changed
+the sender from frame to unknown while joined stayed one. The actual
+v103 selected signal preceded both sequences. Its frame attribution
+stands. No retrospective attribution of v102 is possible.
+
+**Correction to test.** Parse the shared continuation once in both
+the prefix and selected bracket. Require plain, signal, continuation
+or stamp, signal, stamp_end, continuation between matching outer
+sites. Permit either leaf for fake, disable and off. Keep frame and
+timeout plain only. Preserve the same task, CPU, BE invocation,
+interrupt history, complete profile and fence identity checks.
+Reject malformed, interrupted, nested or clipped sequences. Keep
+the frame-start join independent.
+
+**The panel wait precedes initialization on the reset path.** In
+saved D1 `panel-gs-pkcgda.ko`, the gate uses a live field distinct
+from the saved panel state. Values 1 and 3 both take the wait at
+`pkcgda_enable` +0x10c. The later decision uses the saved state.
+States 0 and 3 take the initialization command-set call at +0x1a0,
+after the wait and DSC setup. State 6 skips it. The earlier panel
+initialization callback references a different command set.
+The normal initialization sequence requests tearing-effect output
+and sleep exit. The latter carries a 120 ms delay. In `gs-panel.ko`
+the command-set sender applies the delay after dispatch. The delay
+can explain time **after** the timeout, never time inside it.
+
+Compared matching direct and new DropBox rows. Times are monotonic
+probe differences in microseconds. The last column starts at the
+panel reference release call and ends at the flush reference request.
+
+| Run | Vblank-on return to panel get | Baseline to last comparison | Panel put to flush get |
+| --- | ---: | ---: | ---: |
+| v99 | 2,249 | 6,017 | unseen |
+| v100 retry | 24,686 | 102,667 | 121,275 |
+| v101 retry | 24,777 | 101,889 | 121,269 |
+| v102 | 2,280 | 7,756 | unseen |
+| v103 | 25,456 | 101,392 | 121,292 |
+
+In v103 pre-enable took 23,055 µs, including 12,870 µs around power
+and 10,155 µs around reset. Saved state 0 and gate 3 preceded the
+wait. In v102 pre-enable took 3 µs, with saved state 6 and gate 1.
+Both reached panel get 4 µs after the gate. Both had a prior BE
+reset, successful runtime resume and an active reference. In v103
+no tracked BE handler entered during the wait and there was no
+pending sample. The later combined pending value at frame-start
+cannot date an earlier TE edge. Detail clipping leaves the TE verdict
+ambiguous.
+
+Across v94, v95, v96 retry 2, v97–99, the v100 and v101 retries,
+v102 and v103, only v99 and v102 reported a panel enabled at boot in
+the direct console. Both woke. The other eight logged the CRTC 0
+timeout. Only v102 and v103 have the preparation probes. This is a
+selected comparison, not proof of electrical state or a failure rate.
+
+The leading explanation is a wait for a signal the reset panel has
+yet to be asked to generate on its normal initialization path.
+Test with passive call and return markers around the panel wait,
+initialization command set and delay, retaining the existing TE and
+fence evidence. Distinguish attempted dispatch from successful panel
+receipt. Do not extend the wait or infer a latch from a later fence.
+Mainline frame-start remains masked. No new MMIO reads or device work.
