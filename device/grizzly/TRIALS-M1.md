@@ -12119,3 +12119,47 @@ verification and a second relay. This is a fixture with two bytes spare,
 not a worst-case bound. Separate tests accepted 232 bytes per row and
 7,680 bytes overall, and refused one extra byte at either limit.
 The panel timeout question remains open.
+
+###### Attended v101 retry with no BE entry through re-enable
+
+Adrien Lacombe approved a fresh NV rescue and one unchanged v101 retry.
+The host recorded the slot B boot start at 2026-12-26 09:37:21 UTC.
+All nine partitions verified on the phone and independently on the Mac.
+The shared-store and standalone checksum lists matched. Both vendor boot
+readbacks matched. The NV guard covered five parents and nine targets.
+The fixture verified 131,027,802 payload bytes.
+
+The direct console matched the trial tag. The new DropBox entry lacked
+the tag but matched all eight frame rows, 32 TE detail rows, the Binder
+profile and both Binder counts. Client creation succeeded. The operation
+list was uncut.
+
+**Panel wait.** Panel get at 55.702075 s preceded the first direct START
+at 55.702100 s and rising clear at 55.702107 s. The baseline at
+55.702128 s and last comparison at 55.804017 s span 101.889 ms.
+The wait timed out. The compact record showed no tracked BE entries
+in any of the four intervals through the next output-0 enable at
+55.926371 s. No handler was open at any boundary. No repeat, overlap
+or cross-CPU tie was flagged. There were no pending reads or dispatches
+in the wait. Supplementary detail clipped, so the strict TE verdict
+remains ambiguous.
+
+**Frame.** A second direct START at 55.926375 s preceded the next
+rising clear at 55.926380 s. CPU 0 entered IRQ 387 at 55.931113 s,
+read 0x06000001 at 55.931126 s and acknowledged at 55.931131 s.
+Overflow sampled zero. The matching CRTC fence signaled at 55.931211 s
+in that invocation before exit at 55.931215 s. The strict join passed.
+
+This capture gives no support for a tracked handler spanning the
+deadline. The later frame-start interrupt cannot be assigned to the
+earlier panel wait. Reassess TE arming and stale-status clearing around
+START offline before any further trial. Keep mainline frame-start
+masked. Electrical edge timing, latch identity and visible scanout
+remain unproven.
+
+Warm return was requested at 120.005056 s with outer binds verified.
+The host saw one fixture attachment and one B attempt. Fastboot
+recorded Volume Down and the B retry count fell from three to two.
+Stock A was selected and verified. Android completed boot with the
+original D1 fingerprint, VBMeta digest, enforcing verity and enforcing
+SELinux.
