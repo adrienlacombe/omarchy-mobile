@@ -48,6 +48,61 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # A TE leaf can enclose an exact fence match without proving scanout.
     te = suite["te"]
+
+    def delivery(path, leaf, tid=115):
+        return [te("fs_" + path, tid=tid), te("fs_" + leaf, tid=tid),
+                (tid, suite["IRQ"][2][1]), te("fs_" + leaf + "_end", tid=tid),
+                te("fs_" + path + "_end", tid=tid)]
+
+    def route(events, want, joined=0, change=lambda x: x, reject=False):
+        data = suite["trace"](suite["START"] + suite["MODE"] + events + suite["RETURN"])
+        proc = subprocess.run([binary], input=change(data), capture_output=True, text=True)
+        if reject:
+            assert proc.returncode == 1 and want in proc.stderr, proc
+            return
+        assert proc.returncode == 0, proc.stderr
+        assert f"FS path={want} " in proc.stdout, proc.stdout
+        assert f"joined={joined}" in proc.stdout
+        return proc.stdout
+
+    fake = delivery("fake", "stamp")
+    hardware = delivery("frame", "plain", 0)
+    irq = suite["overflow_irq"]()
+    wrapped = irq[:-2] + hardware + irq[-1:]
+    assert "tid=0 be=1" in route(wrapped, "frame", 1)
+    route(irq[:-2] + hardware[:-1] + irq[-1:], "unknown", 1)
+    for path in ("fake", "disable", "off"):
+        route(delivery(path, "stamp"), path)
+    for path in ("frame", "timeout"):
+        route(delivery(path, "plain"), path)  # frame callback alone cannot join
+    context = [te("fs_flags", 0xffffffbf), te("fs_skip", 1), te("fs_tail"),
+               te("fs_test", 0xffffffff)]
+    out = route(context + fake, "fake")
+    assert " flags 0" in out and " test 1" in out and " skip 1" in out
+    for extra in (suite["MODE"][2], suite["MODE"][3]):
+        assert "FS path=unknown order=0" in route(fake + [extra], "unknown")
+    route(context + fake[2:3], "unknown")
+    route(delivery("fake", "plain"), "unknown")
+    for j in range(5):
+        route(fake[:j] + fake[j+1:], "absent" if j == 2 else "unknown")
+        route(fake[:j] + [(116, fake[j][1])] + fake[j+1:], "unknown")
+    def migrate(data):
+        lines = data.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if "dma_fence_signaled:" in line:
+                lines[i] = line.replace("[002]", "[003]")
+        return "".join(lines)
+
+    route(fake, "unknown", change=migrate)
+    route(fake[:2] + irq[:-2] + irq[-1:] + fake[2:], "unknown")
+    route(hardware[:1] + fake + hardware[-1:], "unknown")
+    route(fake[:2] + [(115, fake[2][1].replace("seqno=12", "seqno=13"))] + fake[2:], "unknown")
+    route(fake, "absent", change=lambda x: x.replace("signaled: " + suite["FENCE"],
+                                                       "signaled: " + suite["FENCE"] + "3"))
+    assert "cut=1" in route(fake + context * 15, "unknown")
+    route(fake, "profile-te", change=lambda x: x.replace("gte_fs_fake 40 0",
+                                                         "gte_fs_fake 40 1"), reject=True)
+    route(context, "event", change=lambda x: x.replace("a=0xffffffbf", "a=(fault)"), reject=True)
     rising = [(tid, line.replace("439", "440").replace("value=0x1", "value=0x2000000")
                .replace("val=0x1", "val=0x2000000"))
               for tid, line in suite["overflow_irq"]()]
@@ -84,7 +139,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert obs["progress"]["after_until_enable"] == {"unavailable": "missing"}
 
     # v102 shape. The count changes during rising dispatch, but the
-    # matching fence signals after IRQ exit. Producer identity is lost.
+    # matching fence signals after IRQ exit. Only direct FS detail identifies the task.
     wake = suite["PANEL"] + rising[:5] + [
         te("rise", 0, 1, 1, tid=0), te("select_r", 1, tid=0),
         te("call_r", 0, tid=0), te("update", 0, tid=0),
@@ -92,7 +147,9 @@ with tempfile.TemporaryDirectory() as tmp:
         te("compare", 1, 2), te("ret_r", 1, tid=0), rising[-1],
         te("finish", 1), *suite["TIMEOUT"][2:]]
     late = packet(wake, [(115, rising[-2][1])], separate_irq=True)
-    assert late == packet(wake, [(116, rising[-2][1])], separate_irq=True)
+    other = packet(wake, [(116, rising[-2][1])], separate_irq=True)
+    assert late != other and be(late) == be(other)
+    assert b"cpu=2 tid=115 be=0" in late and b"cpu=2 tid=116 be=0" in other
     check(late)
     outside = be(late)
     assert outside["te_result"] == "queued-change"

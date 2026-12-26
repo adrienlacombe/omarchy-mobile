@@ -62,7 +62,8 @@ def exercise(binary):
 
     def inspect(lines, expect_details, clipped, tokens=10):
         assert lines[-1] == "PH on=0 pre=0 post=0 lost=0/0"
-        lines = lines[:-1]
+        assert lines[-3].startswith("FS path=unknown ") and " signal " in lines[-2]
+        lines = lines[:-3]
         assert len(lines) == expect_details + 8, (len(lines), expect_details)
         assert [line.split()[1] for line in lines[:8]] == [
             "client", "mode", "fence", "irq", "ops0", "ops1", "ops2", "end"]
@@ -159,7 +160,12 @@ def exercise(binary):
     lead = rows([FRAME["te"]("pm_got", i) for i in range(18)])
     later = rows([FRAME["te"]("ph_state", i) for i in range(34)])
     on = rows([FRAME["te"]("on")])
-    full = run(binary, frame(lead + on + later + on + mixed))
+    sends = rows([FRAME["te"]("fs_flags", 0xffffffff), FRAME["te"]("fs_skip", 1)] * 32)
+    full = run(binary, frame(lead + on + later + on + mixed + sends))
+    assert full[40].endswith("total=65 cut=1") and "path=unknown " in full[40]
+    assert all(line.startswith("FS ") for line in full[41:105])
+    detail = full[40:105]
+    full = full[:40] + full[105:]
     assert full[40] == "PH on=1 pre=18 post=34 lost=2/2"
     assert len(full) == 41 + 48
     for i, line in enumerate(full[41:], 2):
@@ -168,9 +174,11 @@ def exercise(binary):
     assert "joined=1" in full[7]
     # Equal timestamps for both TE waits, including the on delimiters.
     padding = rows([FRAME["te"]("on_end")])
-    control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 + on + mixed))
+    neutral = rows([FRAME["te"]("fs_tail"), FRAME["te"]("fs_arm")] * 32)
+    control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 +
+                                on + mixed + neutral))
     assert full[:8] == control[:8]
-    return full
+    return full[:40] + detail + full[40:]
 
 
 def boundary(validator, lines, relay):

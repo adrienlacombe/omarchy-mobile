@@ -12519,3 +12519,55 @@ the same task, accounting for nested IRQs and migration. Withhold
 attribution on overlap, missing boundaries or clipping. Keep the
 frame-start join independent and mainline frame-start masked.
 No new MMIO reads or device operations.
+
+###### Offline v103 fence sends
+
+The [D1 probe list](bringup/stock-composer-frame.sh) adds 88 sites
+to the original 23, including 20 new sites since v102. The mock
+writer emitted 111 unique frame kprobes. These follow branches
+and existing calls in the saved D1 `vs_drm.ko` and kernel `Image`.
+Three sites sample a scalar register. No pointer fetches, new MMIO
+reads, power changes or interrupt changes. Mainline frame-start
+remains masked.
+
+**Read the direct FS rows.** The header gives the candidate send path,
+one-based event order of the matching CRTC signal, CPU, TID, tracked
+BE invocation (zero outside), total records and clipping flag.
+Order zero means no signal selected. Multiple mode blobs or fences
+and earlier unresolved modesets suppress selection even if a signal
+was already observed. Each of the first 64 observations
+gives event order, monotonic microseconds, CPU, TID, BE invocation,
+site and hex argument. Signal rows include other vs-drm fences too.
+Use the header order to select the full timeline, context and sequence
+match from the frame report. Only the original eight frame rows
+survive B re-entry. Missing FS detail leaves the sender unknown.
+
+Read flags and test as no_vblank bit 6 normalized to zero or one
+at flush and in the fake-vblank helper. Skip gives the skip-update
+comparison operand. Arm, move and tail locate normal arming, private
+event transfer and the call into the fake helper. Other site values
+are zero. These markers provide context only. They cannot identify
+the event object or establish delivery.
+
+**Require both calls to enclose the signal.** Fake, disable and off
+require timestamped signaling. Frame and timeout require the plain
+signal call. Each pair ends at its call's fall-through. Require five
+consecutive FS records with both returns, one CPU, task and tracked
+invocation, no intervening BE entry and no conflicting open call.
+Clipped FS detail withholds attribution. A probe miss invalidates
+the capture. Check the original frame and IRQ rows independently.
+A frame callback outside the frame-start IRQ cannot establish that
+join. A fake send can explain software completion without that IRQ.
+Neither proves a physical edge, shadow latch, error-free fence or
+visible scanout. Untracked interrupts and activity between sites
+remain outside the observation.
+
+**Offline checks.** From bringup, run
+`python3 test-stock-composer-decision.py` for the five paths, wrong
+fence, missing returns, migration, overlap and profile rejection.
+`python3 test-stock-composer-budget.py` fills the direct detail and
+checks repeated recovery at 7,680 bytes and refusal at 7,681.
+The 46-member archive differs from v102 only in collector and probe
+script. The other four images and 131,027,802-byte payload match.
+AVB, saved layout, NV guard and 120-second return checks passed.
+Live registration and the actual sender remain untested.

@@ -102,7 +102,7 @@ def audit(te, frame):
         if ":" in spec[0]:
             fail(f"{name}: frame site carries a module the writer also adds")
 
-    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_"))]
+    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_", "fs_"))]
     if len(supplemental) > SUPPLEMENTAL_LIMIT:
         fail(f"{len(supplemental)} supplemental rows exceed the {SUPPLEMENTAL_LIMIT} row cap")
 
@@ -165,12 +165,12 @@ def main(argv):
         return 0
     te, frame = tables(SCRIPT.read_text())
     found, stats = audit(te, frame)
-    doc = DOC.read_text().split("###### Offline v102 panel preparation", 1)[-1]
+    doc = DOC.read_text().split("###### Offline v103 fence sends", 1)[-1]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:
         found.append("TE registration and parser fields differ")
     for name, _, args in te:
-        if name.startswith(("pm_", "ph_")) and (len(args) > 1 or
+        if name.startswith(("pm_", "ph_", "fs_")) and (len(args) > 1 or
                 any(not re.fullmatch(r"a=%x(?:[0-9]|[12][0-9]|30):x32", arg) for arg in args)):
             found.append(f"{name}: expected at most one scalar register")
     if not re.search(r"char detail\[32\]\[", TE.read_text()):

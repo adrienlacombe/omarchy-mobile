@@ -38,6 +38,7 @@ struct observation {
 
 struct attempt {
     struct observation observed;
+    int sender_order, sender_cpu, sender_tid;
     int tid, blobs, fences, submit_order, irq_order, signal_order;
     unsigned flags;
     double mode, submit, created, returned, enter, pending, signal, exit;
@@ -62,6 +63,13 @@ struct progress {
 };
 
 struct window {
+    /* Direct console only. Keep the filtered signals too, including
+     * unrelated timelines, so a second signal breaks the bracket. */
+    struct {
+        int site, cpu, tid, order;
+        unsigned us, invocation, epoch, value;
+    } sends[64];
+    unsigned send_count;
     struct progress progress;
     struct te_state te;
     int routes[22];
@@ -130,6 +138,14 @@ static void track(struct window *w, const struct record *r)
         }
     }
     int probe = te_index(e);
+    if (probe >= TE_fs_flags || !strcmp(e, "dma_fence_signaled")) {
+        unsigned n = w->send_count++;
+        if (n < COUNT(w->sends))
+            w->sends[n] = (typeof(w->sends[0])){
+                probe, r->cpu, r->tid, w->events + 1,
+                (unsigned)(r->time * 1000000 + 0.5), b->invocation, w->invocations,
+                probe < 0 ? 0 : w->te.sender_value};
+    }
     bool waiter = w->te.tid == r->tid;
     bool panel = probe == TE_panel;
     bool clear = probe == TE_clear && waiter && w->te.phase == 1;
@@ -319,6 +335,9 @@ static bool interrupt(struct window *w, struct record *r)
             if (a->observed.route)
                 return false;
             a->observed = observe(w, r);
+            a->sender_order = w->events + 1;
+            a->sender_cpu = r->cpu;
+            a->sender_tid = r->tid;
             if (cpu->tid == r->tid && cpu->pending && (cpu->bits & FRAME_START) &&
                 a->created <= cpu->enter) {
                 a->irq_order = cpu->order;
@@ -739,6 +758,58 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
     return seen == (4U << COUNT(w->hits)) - 1 ? NULL : "profile-missing";
 }
 
+#if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
+/* Require exactly one outer send and one inner fence call around the
+ * selected signal. A tracked IRQ entering even on another CPU during
+ * the call makes this conservative diagnostic inconclusive. */
+static const char *sender(const struct window *w, const struct attempt *a)
+{
+    if (!a->sender_order)
+        return "absent";
+    if (w->send_count > COUNT(w->sends) || (!a->sender_tid && !a->observed.irq))
+        return "unknown";
+    unsigned i = 0;
+    while (i < w->send_count && w->sends[i].order != a->sender_order)
+        i++;
+    if (i < 2 || i + 2 >= w->send_count)
+        return "unknown";
+    const typeof(w->sends[0]) *n = w->sends + i - 2;
+    int outer = n[0].site, inner = n[1].site;
+    if ((outer != TE_fs_fake && outer != TE_fs_frame && outer != TE_fs_timeout &&
+         outer != TE_fs_disable && outer != TE_fs_off) ||
+        (inner != TE_fs_plain && inner != TE_fs_stamp) ||
+        n[2].site != -1 || n[3].site != inner + 1 || n[4].site != outer + 1)
+        return "unknown";
+    if ((outer == TE_fs_frame || outer == TE_fs_timeout) != (inner == TE_fs_plain))
+        return "unknown";
+    for (unsigned j = 0; j < 5; j++)
+        if (n[j].cpu != a->sender_cpu || n[j].tid != a->sender_tid ||
+            n[j].invocation != a->observed.invocation || n[j].epoch != n[2].epoch)
+            return "unknown";
+    /* Refuse nested or interrupted brackets, including a prior unmatched
+     * entry. Pairs in the site table are call and fall-through, in order. */
+    int open = -1, leaf = -1;
+    for (unsigned j = 0; j < i - 2; j++) {
+        int k = w->sends[j].site;
+        if (k < TE_fs_fake)
+            continue;
+        int *slot = k >= TE_fs_plain ? &leaf : &open;
+        if (slot == &open && leaf != -1)
+            return "unknown";
+        if ((k - TE_fs_fake) % 2 == 0) {
+            if (*slot != -1)
+                return "unknown";
+            *slot = k;
+        } else {
+            if (k != *slot + 1)
+                return "unknown";
+            *slot = -1;
+        }
+    }
+    return open == -1 && leaf == -1 ? te_sites[outer].name + 7 : "unknown";
+}
+#endif
+
 static const char *report(FILE *trace, FILE *profile, const char *map, void (*emit)(const char *))
 {
     struct window w = {0};
@@ -759,12 +830,13 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
         if (w.be[i].irq)
             return "interrupt";
     struct attempt *a = &w.first;
-    bool joined = a->blobs == 1 && a->fences == 1 && a->exit;
+    bool unique = a->blobs == 1 && a->fences == 1;
     /* An earlier in-flight modeset could still succeed. Keep the
      * diagnostic rows but withhold the first-mode match in that case. */
     for (size_t i = 0; i < COUNT(w.threads); i++)
         if (candidate(&w.threads[i]) && w.threads[i].submit_order < a->submit_order)
-            joined = false;
+            unique = false;
+    bool joined = unique && a->exit;
     char te[45];
     te_summary(&w.te, te);
     snprintf(line, sizeof(line), "frame client pid=%d tid=%d start=%.6f end=%.6f path=%d%s",
@@ -806,6 +878,18 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
 #if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
     for (unsigned i = 0; i < w.te.detail_count; ++i)
         emit(w.te.detail[i]);
+    snprintf(line, sizeof(line), "FS path=%s order=%d cpu=%d tid=%d be=%u total=%u cut=%d",
+             unique ? sender(&w, a) : "unknown", unique ? a->sender_order : 0,
+             unique ? a->sender_cpu : 0, unique ? a->sender_tid : 0,
+             unique ? f.invocation : 0, w.send_count, w.send_count > COUNT(w.sends));
+    emit(line);
+    for (unsigned i = 0; i < w.send_count && i < COUNT(w.sends); i++) {
+        const typeof(w.sends[0]) *n = &w.sends[i];
+        snprintf(line, sizeof(line), "FS %d us=%u cpu=%d tid=%d be=%u %s %x",
+                 n->order, n->us, n->cpu, n->tid, n->invocation,
+                 n->site < 0 ? "signal" : te_sites[n->site].name + 7, n->value);
+        emit(line);
+    }
     const struct te_state *t = &w.te;
     unsigned skip = t->pre_count > COUNT(t->before) ? t->pre_count - COUNT(t->before) : 0;
     unsigned end = t->post_count > COUNT(t->after) ? COUNT(t->after) : t->post_count;

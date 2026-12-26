@@ -71,7 +71,27 @@
     X(ph_state, 1) \
     X(ph_helper, 0) \
     X(ph_return, 1) \
-    X(ph_gate, 1)
+    X(ph_gate, 1) \
+    X(fs_flags, 1) \
+    X(fs_skip, 1) \
+    X(fs_arm, 0) \
+    X(fs_move, 0) \
+    X(fs_tail, 0) \
+    X(fs_test, 1) \
+    X(fs_fake, 0) \
+    X(fs_fake_end, 0) \
+    X(fs_frame, 0) \
+    X(fs_frame_end, 0) \
+    X(fs_timeout, 0) \
+    X(fs_timeout_end, 0) \
+    X(fs_disable, 0) \
+    X(fs_disable_end, 0) \
+    X(fs_off, 0) \
+    X(fs_off_end, 0) \
+    X(fs_plain, 0) \
+    X(fs_plain_end, 0) \
+    X(fs_stamp, 0) \
+    X(fs_stamp_end, 0)
 
 #define TE_ENUM(n, k) TE_##n,
 enum te_site { TE_SITES(TE_ENUM) TE_COUNT };
@@ -102,6 +122,7 @@ struct panel_note {
 };
 
 struct te_state {
+    unsigned sender_value;
     struct panel_note before[16], after[32];
     unsigned pre_count, post_count;
     bool on_seen;
@@ -204,6 +225,10 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    if (i >= TE_fs_flags) {
+        t->sender_value = i == TE_fs_flags || i == TE_fs_test ? (v[0] >> 6) & 1 : v[0];
+        return true;
+    }
     if (i >= TE_pm_begin) {
         struct panel_note note = {us, (unsigned)v[0], r->cpu, r->tid, i};
         if (!t->on_seen) {

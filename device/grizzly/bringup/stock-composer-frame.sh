@@ -96,6 +96,26 @@ stock_te_sites='
         ph_helper panel_gs_pkcgda:pkcgda_enable+0x94
         ph_return panel_gs_pkcgda:pkcgda_enable+0x98 a=%x0:x32
         ph_gate panel_gs_pkcgda:pkcgda_enable+0xb8 a=%x8:x32
+        fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
+        fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
+        fs_arm vs_drm:vs_crtc_atomic_flush+0x124
+        fs_move vs_drm:vs_dc_commit+0x494
+        fs_tail vs_drm:vs_drm_atomic_commit_tail+0x11d0
+        fs_test drm_atomic_helper_fake_vblank+0x64 a=%x9:x32
+        fs_fake drm_atomic_helper_fake_vblank+0x80
+        fs_fake_end drm_atomic_helper_fake_vblank+0x84
+        fs_frame vs_drm:vs_crtc_handle_frm_start+0x5c
+        fs_frame_end vs_drm:vs_crtc_handle_frm_start+0x60
+        fs_timeout vs_drm:vs_crtc_wait_for_flip_done+0x2a4
+        fs_timeout_end vs_drm:vs_crtc_wait_for_flip_done+0x2a8
+        fs_disable vs_drm:vs_crtc_atomic_disable+0x1cc
+        fs_disable_end vs_drm:vs_crtc_atomic_disable+0x1d0
+        fs_off vs_drm:vs_crtc_enter_power_off+0x144
+        fs_off_end vs_drm:vs_crtc_enter_power_off+0x148
+        fs_plain drm_send_event_helper+0x7c
+        fs_plain_end drm_send_event_helper+0x80
+        fs_stamp drm_send_event_helper+0xc4
+        fs_stamp_end drm_send_event_helper+0xc8
 '
 
 # The restricted boot has busybox, not necessarily a PATH tool; tests run bare.
