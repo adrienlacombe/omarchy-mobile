@@ -596,8 +596,9 @@ DMA mapping, power, completion and stop guarantees remain unverified.
 work, waits and hardware drain outside the lock. Use the shared entry
 points for flip and teardown. Do not separately submit or finish the
 embedded flip. Before any possible START, including vblank acquisition,
-require independent proof of transfer timing, completion capability and
-a safe stop path. Actual D1 evidence fails this preflight. The tests
+require independent capabilities for transfer timing, completion, fetch
+retirement, backend idle and safe power release. Actual D1 evidence
+fails this preflight. The tests
 supply synthetic proofs. An idle cold start may omit the prior buffer.
 Handoff must reserve the inherited mapping and skip reset and TE wait.
 
@@ -625,13 +626,39 @@ A drain ticket identifies one recovery attempt. Collect evidence after
 ticket issue and never relabel an earlier sample. No identifier permits
 wrap or establishes hardware identity by itself.
 
+**Live retirement.** Require the matching latch plus a retirement record
+for the same flip cookie and exact prior mapping. The old mapping must
+be unreachable for future requests and all its reads complete. On an
+idle cold start the provider must positively establish the empty case.
+Neither the new pin nor power is released by this operation.
+
+**Shutdown evidence.** Each stage must carry the active drain ticket
+and a strictly increasing, nonzero observation order. Require all
+conditions to remain true until the locked release decision.
+
+1. Freeze all sources of new requests, including queued work.
+2. Establish that all reads and writes have drained. A path without
+   writers needs proof that writes are excluded.
+3. Establish backend idle after bus drain.
+4. Establish link idle and panel power safety, drain deferred work and
+   verify masking, IRQ synchronization, source shutdown, clear pending
+   status and no overflow.
+
+A failed report for the active attempt consumes its ticket. A stale
+worker cannot cancel a newer attempt. Order is an input assumption.
+Software counters, timestamps and ticket numbers alone cannot supply
+the hardware guarantees in the [retirement audit](#dc9400-fetch-retirement-and-shutdown).
+
 **Verification.** Run `python3 test-dc9x00-paths.py`. The [shared
 tests](test-dc9x00-scanout.c) check preflight rejection, callback failure,
 handoff, cancellation, observer outcomes, failed trigger, stale recovery
 and reuse. They enumerate 32,768 five-action schedules across retirement,
 timeout, disable, failed and successful drain, and invalid evidence.
-These schedules test serialized transitions. The separate threaded
-TE suite exercises the wait and cancellation interleavings.
+They also exercise all 4,096 subsets of the twelve shutdown checks,
+noncanonical values, mismatched mappings and cookies, mixed tickets,
+missing reports and invalid order. Only a complete ordered report
+allows shutdown. These schedules test serialized transitions. The separate
+threaded TE suite exercises the wait and cancellation interleavings.
 
 ### DC9400 fetch retirement and shutdown
 
@@ -695,8 +722,9 @@ handlers available through issue freeze and bus drain. Require independent
 BE, link and panel quiescence. Mask and synchronize remaining interrupt
 paths and deferred work, check pending and overflow state, then revalidate
 the ticket before release. On any unknown, retain resources and retry
-with a new ticket. Model these separate evidence requirements before
-adapting them to the synthetic stop and quiet inputs.
+with a new ticket.
+The [shared model](#shared-scanout-ownership) enforces these separate
+requirements with synthetic inputs. D1 still lacks qualified providers.
 
 Run `python3 test-dc9x00-retirement.py`. The bounded histories exercise
 late issue, independent counter offsets, wrap, unseen readers, buffer

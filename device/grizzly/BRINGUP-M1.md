@@ -22,8 +22,9 @@ immediately.** See [return risks](#return-risks) before staging.
    found no qualified issue stop, read drain or backend idle proof.
    Keep the driver unbound and frame-start masked. The
    [shared owner](bringup/README.md#shared-scanout-ownership) keeps
-   power and mappings pinned across panel teardown and flip recovery
-   in offline tests. The [first-transfer review](bringup/README.md#first-scanout-with-diagnostic-te)
+   power and mappings pinned through recovery until separate bus drain,
+   backend idle and power safety checks pass in offline tests.
+   The [first-transfer review](bringup/README.md#first-scanout-with-diagnostic-te)
    identifies the hardware evidence still needed. Block live
    submission until transfer timing, completion and fetch retirement
    are independently qualified. The [freshness audit](bringup/README.md#te-freshness-before-binding-d1)

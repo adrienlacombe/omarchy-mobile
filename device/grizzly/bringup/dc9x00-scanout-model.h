@@ -19,7 +19,41 @@ struct dc9_mapping {
 struct dc9_prereqs {
 	int timing;
 	int completion;
-	int stop;
+	int fetch_retirement;
+	int backend_idle;
+	int power_release;
+};
+
+/* Live retirement concerns only the prior mapping. No global stop. */
+struct dc9_retirement {
+	unsigned long long cookie;
+	const struct dc9_mapping *prior;
+	int unreachable;
+	int reads_drained;
+};
+
+/* One scanout instance, non-repeating drain tickets. Sequence numbers
+ * represent externally established order within a ticket, not IRQ times.
+ * All guarantees must remain valid through the locked release decision.
+ */
+struct dc9_sample_id {
+	unsigned long long ticket;
+	unsigned long long order;
+};
+
+struct dc9_shutdown {
+	struct dc9_sample_id freeze;
+	struct dc9_sample_id bus;
+	struct dc9_sample_id backend;
+	struct dc9_sample_id power;
+	int issue_frozen;
+	int all_reads_drained;
+	int writes_drained;
+	int backend_idle;
+	int link_idle;
+	int panel_safe;
+	int work_drained;
+	struct dc9_quiet quiet;
 };
 
 struct dc9_scanout {
@@ -48,7 +82,8 @@ static inline int dc9_acquire(struct dc9_scanout *s, enum dc9_update path,
 	int ret;
 
 	if (!proof || proof->timing != 1 || proof->completion != 1 ||
-	    proof->stop != 1 || !s->flip.ops || !s->flip.ops->trigger ||
+	    proof->fetch_retirement != 1 || proof->backend_idle != 1 ||
+	    proof->power_release != 1 || !s->flip.ops || !s->flip.ops->trigger ||
 	    !s->flip.ops->send)
 		return -ENODEV;
 	if ((path != DC9_COLD_ENABLE && path != DC9_ADOPT) ||
@@ -146,11 +181,13 @@ static inline int dc9_owner_done(struct dc9_scanout *s, unsigned long long gen,
  * Keep the displayed mapping pinned beyond successful event delivery.
  */
 static inline int dc9_retire(struct dc9_scanout *s, unsigned long long gen,
-			     unsigned long long latched, int old_fetch_retired)
+			     unsigned long long latched,
+			     const struct dc9_retirement *r)
 {
 	if (!dc9_owned(s, gen) || s->pipe.stopping || s->pipe.error ||
 	    s->flip.phase != DC9_PENDING || !latched || latched != s->cookie ||
-	    old_fetch_retired != 1)
+	    !r || r->cookie != latched || r->prior != s->old ||
+	    r->unreachable != 1 || r->reads_drained != 1)
 		return 0;
 	dc9_finish(&s->flip, DC9_PRESENTED);
 	if (s->old) {
@@ -173,12 +210,29 @@ dc9_drain_begin(struct dc9_scanout *s, unsigned long long gen)
 	return ++s->drain_id;
 }
 
+/* Require a stable freeze before observing drain. Sample backend idle
+ * again after drain, then establish link, panel and interrupt safety.
+ * Absent writers must be positively excluded to count as drained.
+ */
+static inline int dc9_shutdown_ready(const struct dc9_shutdown *p,
+				     unsigned long long ticket)
+{
+	return p && ticket && p->freeze.ticket == ticket &&
+	       p->bus.ticket == ticket && p->backend.ticket == ticket &&
+	       p->power.ticket == ticket && p->freeze.order &&
+	       p->freeze.order < p->bus.order && p->bus.order < p->backend.order &&
+	       p->backend.order < p->power.order &&
+	       p->issue_frozen == 1 && p->all_reads_drained == 1 &&
+	       p->writes_drained == 1 && p->backend_idle == 1 &&
+	       p->link_idle == 1 && p->panel_safe == 1 &&
+	       p->work_drained == 1 && dc9_quiescent(&p->quiet);
+}
+
 /* Recheck the ticket after external stop and drain. On failure retain
  * every remaining pin, power and any event indefinitely for a safe retry.
  */
 static inline int dc9_release(struct dc9_scanout *s, unsigned long long gen,
-			      unsigned long long ticket, const struct dc9_quiet *q,
-			      int fetch_stopped)
+			      unsigned long long ticket, const struct dc9_shutdown *p)
 {
 	struct dc9_pipeline *d = &s->pipe;
 
@@ -186,10 +240,10 @@ static inline int dc9_release(struct dc9_scanout *s, unsigned long long gen,
 	    !s->draining || ticket != s->drain_id)
 		return 0;
 	s->draining = 0;
-	if (!q || !dc9_quiescent(q) || fetch_stopped != 1)
+	if (!dc9_shutdown_ready(p, ticket))
 		return 0;
 	if (s->flip.phase == DC9_DRAINING &&
-	    !dc9_recover(&s->flip, s->cookie, q, fetch_stopped))
+	    !dc9_recover(&s->flip, s->cookie, &p->quiet, p->all_reads_drained))
 		return 0;
 	if (s->flip.phase != DC9_IDLE || s->flip.event)
 		return 0;

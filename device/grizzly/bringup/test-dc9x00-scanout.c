@@ -19,15 +19,44 @@ struct fixture {
 	int triggers, fail;
 };
 
-static const struct dc9_prereqs proven = { 1, 1, 1 };
+static const struct dc9_prereqs proven = { 1, 1, 1, 1, 1 };
 static const struct dc9_quiet quiet = { 1, 1, 1, 1, 1 };
+
+static int retire(struct dc9_scanout *s, unsigned long long gen,
+		  unsigned long long latch, int drained)
+{
+	struct dc9_retirement r = { s->cookie, s->old, 1, drained };
+
+	return dc9_retire(s, gen, latch, &r);
+}
+
+static struct dc9_shutdown evidence(unsigned long long ticket)
+{
+	return (struct dc9_shutdown){
+		.freeze = { ticket, 1 }, .bus = { ticket, 2 },
+		.backend = { ticket, 3 }, .power = { ticket, 4 },
+		.issue_frozen = 1, .all_reads_drained = 1, .writes_drained = 1,
+		.backend_idle = 1, .link_idle = 1, .panel_safe = 1,
+		.work_drained = 1, .quiet = quiet
+	};
+}
+
+static int release(struct dc9_scanout *s, unsigned long long gen,
+		   unsigned long long ticket, const struct dc9_quiet *q, int stopped)
+{
+	struct dc9_shutdown p = evidence(ticket);
+
+	p.quiet = *q;
+	p.issue_frozen = stopped;
+	return dc9_release(s, gen, ticket, &p);
+}
 
 static int drain(struct dc9_scanout *s, unsigned long long gen,
 		 const struct dc9_quiet *q, int stopped)
 {
 	unsigned long long ticket = dc9_drain_begin(s, gen);
 
-	return ticket && dc9_release(s, gen, ticket, q, stopped);
+	return ticket && release(s, gen, ticket, q, stopped);
 }
 
 static void held(struct fixture *t)
@@ -110,11 +139,12 @@ static void gates(void)
 	struct fixture t;
 	struct dc9_scanout *s = &t.s;
 	struct dc9_prereqs p = proven;
-	int *checks[] = { &p.timing, &p.completion, &p.stop };
+	int *checks[] = { &p.timing, &p.completion, &p.fetch_retirement,
+			  &p.backend_idle, &p.power_release };
 	struct drm_pending_vblank_event *e = &t.e;
 
 	setup(&t);
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 5; i++) {
 		for (int bad = -1; bad <= 0; bad++) {
 			*checks[i] = bad;
 			assert(dc9_acquire(s, DC9_COLD_ENABLE, &p, 0, &t.next) == -ENODEV);
@@ -163,7 +193,7 @@ static void failed_trigger(void)
 		*checks[i] = 1;
 	}
 	assert(!drain(&t.s, 1, &q, -1));
-	assert(!dc9_retire(&t.s, 1, 1, 1));
+	assert(!retire(&t.s, 1, 1, 1));
 	assert(!t.e.deliveries && t.old.pinned);
 	held(&t);
 	assert(drain(&t.s, 1, &q, 1));
@@ -184,15 +214,15 @@ static void stale_stop(void)
 	assert(dc9_owner_done(&t.s, 1, 0) == -ECANCELED);
 	first = dc9_drain_begin(&t.s, 1);
 	assert(first && !dc9_drain_begin(&t.s, 1));
-	assert(!dc9_release(&t.s, 1, first, &quiet, 0));
-	assert(!dc9_release(&t.s, 1, first, &quiet, 1));
+	assert(!release(&t.s, 1, first, &quiet, 0));
+	assert(!release(&t.s, 1, first, &quiet, 1));
 	retry = dc9_drain_begin(&t.s, 1);
-	assert(retry > first && !dc9_release(&t.s, 1, first, &quiet, 1));
-	assert(!dc9_release(&t.s, 2, retry, &quiet, 1));
+	assert(retry > first && !release(&t.s, 1, first, &quiet, 1));
+	assert(!release(&t.s, 2, retry, &quiet, 1));
 	assert(!t.e.deliveries && t.old.pinned);
 	held(&t);
-	assert(dc9_release(&t.s, 1, retry, &quiet, 1));
-	assert(!dc9_release(&t.s, 1, retry, &quiet, 1));
+	assert(release(&t.s, 1, retry, &quiet, 1));
+	assert(!release(&t.s, 1, retry, &quiet, 1));
 	assert(t.e.deliveries == 1 && t.e.result == DC9_TIMED_OUT);
 	released(&t);
 }
@@ -240,7 +270,7 @@ static void reuse(void)
 	assert(s->pipe.panel.phase == DC9_INHERITED && !s->pipe.consumed);
 	assert(dc9_no_observer(s, 1) < 0);
 	assert(!dc9_owner_done(s, 1, 0));
-	assert(dc9_retire(s, 1, 1, 1));
+	assert(retire(s, 1, 1, 1));
 	assert(!t.old.pinned && t.e.result == DC9_PRESENTED);
 	held(&t);
 	assert(!dc9_stop(s, 1, DC9_TIMED_OUT));
@@ -252,8 +282,8 @@ static void reuse(void)
 	t.e = (struct drm_pending_vblank_event){ 0 };
 	assert(start(&t, DC9_COLD_ENABLE) == 2);
 	assert(!dc9_stop(s, 1, DC9_DISABLED));
-	assert(!dc9_retire(s, 1, 2, 1));
-	assert(!dc9_retire(s, 2, 1, 1));
+	assert(!retire(s, 1, 2, 1));
+	assert(!retire(s, 2, 1, 1));
 	assert(dc9_owner_done(s, 1, 0) == -EBUSY);
 	assert(!dc9_no_observer(s, 2));
 	assert(dc9_no_observer(s, 2) < 0);
@@ -286,14 +316,14 @@ static void race(unsigned int order)
 			winner = op == 0 ? DC9_PRESENTED :
 				 op == 1 ? DC9_TIMED_OUT : DC9_DISABLED;
 		switch (op) {
-		case 0: dc9_retire(s, 1, 1, 1); break;
+		case 0: retire(s, 1, 1, 1); break;
 		case 1: dc9_stop(s, 1, DC9_TIMED_OUT); break;
 		case 2: dc9_stop(s, 1, DC9_DISABLED); break;
 		case 3: done += drain(s, 1, &quiet, 1); break;
 		case 4: assert(!drain(s, 1, &quiet, 0)); break;
-		case 5: assert(!dc9_retire(s, 1, 0, 1)); break;
-		case 6: assert(!dc9_retire(s, 1, 1, 0)); break;
-		case 7: assert(!dc9_retire(s, 1, 1, -1)); break;
+		case 5: assert(!retire(s, 1, 0, 1)); break;
+		case 6: assert(!retire(s, 1, 1, 0)); break;
+		case 7: assert(!retire(s, 1, 1, -1)); break;
 		}
 		assert(done <= 1);
 		if (!done) {
@@ -313,9 +343,110 @@ static void race(unsigned int order)
 	released(&t);
 }
 
+static void independent_proofs(void)
+{
+	struct fixture t;
+	struct dc9_scanout *s = &t.s;
+	struct dc9_retirement r = { 1, &t.old, 1, 1 };
+	struct dc9_shutdown p;
+	unsigned long long ticket;
+
+	setup(&t);
+	start(&t, DC9_ADOPT);
+	assert(!dc9_owner_done(s, 1, 0));
+	assert(!dc9_retire(s, 1, 1, 0));
+	r.prior = &t.next;
+	assert(!dc9_retire(s, 1, 1, &r));
+	r.prior = &t.old;
+	r.cookie = 2;
+	assert(!dc9_retire(s, 1, 1, &r));
+	r.cookie = 1;
+	r.unreachable = 0;
+	assert(!dc9_retire(s, 1, 1, &r));
+	assert(!t.e.deliveries && t.old.pinned);
+	held(&t);
+	r.unreachable = 1;
+	assert(dc9_retire(s, 1, 1, &r));
+	assert(!t.old.pinned && t.e.deliveries == 1);
+	assert(dc9_stop(s, 1, DC9_DISABLED));
+	ticket = dc9_drain_begin(s, 1);
+	p = evidence(ticket);
+	p.backend_idle = 0;
+	assert(!dc9_release(s, 1, ticket, &p));
+	held(&t);
+	assert(drain(s, 1, &quiet, 1));
+	assert(t.e.deliveries == 1 && t.e.result == DC9_PRESENTED);
+	released(&t);
+}
+
+static void shutdown_matrix(void)
+{
+	struct fixture t;
+	struct dc9_scanout *s = &t.s;
+	struct dc9_shutdown p;
+	int *checks[] = { &p.issue_frozen, &p.all_reads_drained, &p.writes_drained,
+			  &p.backend_idle, &p.link_idle, &p.panel_safe, &p.work_drained,
+			  &p.quiet.masked, &p.quiet.irq_drained, &p.quiet.source_off,
+			  &p.quiet.pending_clear, &p.quiet.overflow_clear };
+	struct dc9_sample_id *samples[] = { &p.freeze, &p.bus, &p.backend, &p.power };
+	unsigned long long ticket;
+
+	setup(&t);
+	start(&t, DC9_ADOPT);
+	assert(!dc9_owner_done(s, 1, 0));
+	assert(dc9_stop(s, 1, DC9_TIMED_OUT));
+	ticket = dc9_drain_begin(s, 1);
+	assert(ticket && !dc9_release(s, 1, ticket, 0));
+	for (int i = 0; i < 4; i++) {
+		for (int bad = 0; bad < 3; bad++) {
+			ticket = dc9_drain_begin(s, 1);
+			p = evidence(ticket);
+			if (!bad)
+				samples[i]->ticket--;
+			else if (bad == 1)
+				samples[i]->order--;
+			else
+				samples[i]->order = i ? 0 : 4;
+			assert(ticket && !dc9_release(s, 1, ticket, &p));
+			assert(!t.e.deliveries && t.old.pinned);
+			held(&t);
+		}
+	}
+	/* Every incomplete subset must preserve the timeout and both pins.
+	 * Exercise negative and noncanonical positive inputs independently. */
+	const unsigned int count = sizeof(checks) / sizeof(checks[0]);
+	const unsigned int full = (1U << count) - 1;
+
+	for (unsigned int mask = 0; mask <= full; mask++) {
+		ticket = dc9_drain_begin(s, 1);
+		assert(ticket);
+		p = evidence(ticket);
+		for (unsigned int i = 0; i < count; i++) {
+			if (mask == full) {
+				*checks[i] = -1;
+				assert(!dc9_shutdown_ready(&p, ticket));
+				*checks[i] = 2;
+				assert(!dc9_shutdown_ready(&p, ticket));
+				*checks[i] = 1;
+			} else {
+				*checks[i] = !!(mask & (1U << i));
+			}
+		}
+		assert(dc9_release(s, 1, ticket, &p) == (mask == full));
+		if (mask != full) {
+			assert(!t.e.deliveries && t.old.pinned && s->flip.event == &t.e);
+			held(&t);
+		}
+	}
+	assert(t.e.deliveries == 1 && t.e.result == DC9_TIMED_OUT);
+	released(&t);
+}
+
 int main(void)
 {
 	gates();
+	independent_proofs();
+	shutdown_matrix();
 	failed_trigger();
 	stale_stop();
 	reuse();
