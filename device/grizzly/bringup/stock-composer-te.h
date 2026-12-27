@@ -86,6 +86,19 @@
     X(sd_iso, 0) \
     X(sd_vote, 0) \
     X(sd_end, 0) \
+    X(dx_close, 0) \
+    X(dx_ioctl, 0) \
+    X(dx_pm, 0) \
+    X(dx_begin, 0) \
+    X(dx_end, 0) \
+    X(dx_poll, 0) \
+    X(dx_limit, 0) \
+    X(dx_read, 1) \
+    X(dx_status, 1) \
+    X(dx_off, 0) \
+    X(dx_first, 1) \
+    X(dx_second, 1) \
+    X(dx_return, 1) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -200,6 +213,9 @@ bad:
 
 struct te_state {
     struct suspend_log suspend;
+    /* Separate direct-console evidence. Never join these to a fence. */
+    struct panel_note dx[32];
+    unsigned dx_count;
     unsigned sender_value;
     struct panel_note before[16], after[32];
     unsigned pre_count, post_count;
@@ -303,6 +319,13 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    if (i >= TE_dx_close && i <= TE_dx_return) {
+        if (t->dx_count < COUNT(t->dx))
+            t->dx[t->dx_count] = (struct panel_note){
+                .us = us, .value = v[0], .cpu = r->cpu, .tid = r->tid, .site = i};
+        t->dx_count++;
+        return true;
+    }
     suspend_event(&t->suspend, i, r->tid, us, v);
     if (i >= TE_sd_begin && i <= TE_sd_end)
         return true;

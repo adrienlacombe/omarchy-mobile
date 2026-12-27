@@ -757,6 +757,66 @@ this model only. Physical stop remains a separate condition.
 [ll-wait]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L411-L430
 [ll-off]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L1997-L2108
 
+### Cold reset and physical link stop
+
+**Keep the output off.** The public [FE0][cold-fe0], [FE1][cold-fe1]
+and [backend][cold-be] descriptions give a useful starting state.
+All 16 shadow layer enables and the brightness, blur and RCD bits on
+panels 0 and 1 default to disabled. The two post-processing writeback
+enable bits default to zero. This covers selected controls only.
+Reset values say nothing about which reset reaches live banks, whether
+pending shadow work survives, or whether previously issued reads have
+drained. Do not reset a live handoff to try to manufacture this state.
+
+The [software reset helpers][cold-reset] can log a timeout and continue.
+The [full reset caller][cold-sw] reinitializes tracking state. Neither
+return establishes cold defaults. The v99, v101 retry and v102–v105
+direct consoles each showed an FE0, FE1 and BE reset request sequence,
+then the PHY power-off message, panel off report and another such reset
+sequence. The later FE0 request followed the PHY message by 27.108 to
+30.505 ms. In v105 the first BE request preceded the first suspend sweep,
+and the later FE0 request fell between sweeps four and five. These are
+logged requests, not reset acknowledgements. A late reset cannot justify
+the earlier power-off decision. The logs do not identify the callers.
+
+**Independent link evidence.** The [public PHY status fields][cold-fields]
+distinguish clock and data lanes, stop state and ultra-low-power state.
+The [host entry routine][cold-entry] checks the request interface and
+can advance with any nonnegative data-lane result. In an isolated replay
+with successful PHY calls and ready request interface, all 32 combinations
+of clock and data ULPS indications reached PLL disable. A busy result at
+any of three interface checks blocked that transition. The
+[suspend path][cold-suspend] can exit ULPS again before power-off.
+An earlier ULPS state cannot certify the final lane state.
+
+Static checks of the saved D1 modules support a narrower question.
+In `mipi-dsi2h.ko`, the entry path does not use the lane sample to veto
+the subsequent PHY operation. On disable the final core read return
+and the value used by the busy branch can be observed separately.
+In `mipi-cdphy.ko`, the G301 power-off message precedes two field
+updates. The callback can return success regardless of their individual
+results. In `vs_drm.ko`, postclose, an explicit reset ioctl and
+runtime suspend can each lead to the full reset helper. The
+[v106 check](../TRIALS-M1.md#offline-v106-reset-and-dsi-shutdown)
+distinguishes these software paths. Even successful field updates
+cannot certify physical lane stop, reader isolation or safe rollback.
+Do not promote any observation to a power-release condition.
+
+Run `python3 test-dc9x00-cold.py /path/to/dw-mipi-dsi2h.c /path/to/9x00`
+with the linked public files. It checks all four digests before using
+the respective inputs. The host test records mocked calls only.
+`python3 test-stock-stop.py` exercises the separate direct-console
+decoder and real frame parser with synthetic events.
+
+[cold-fe0]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h
+[cold-fe1]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe1.h
+[cold-be]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h
+[cold-reset]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L3042-L3193
+[cold-sw]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L634-L670
+[cold-fields]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L215-L225
+[cold-entry]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L531-L664
+[cold-suspend]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L2079-L2108
+
 ### One immutable reserved image
 
 **A reservation can defer reuse of one buffer during a powered session.

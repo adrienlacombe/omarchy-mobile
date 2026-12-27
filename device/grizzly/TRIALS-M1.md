@@ -12943,3 +12943,53 @@ bytes. It requested warm return at 120.005372 s. Fastboot recorded
 Volume Down and B retries fell from three to two. The observer saw
 one attempt. Stock A was selected and verified. Android completed
 boot with SELinux enforcing and matched the preflight D1 baseline.
+
+###### Offline v106 reset and DSI shutdown
+
+The [cold reset review](bringup/README.md#cold-reset-and-physical-link-stop)
+found two reset sequences around the saved display test. Identify their
+callers and check what stock software saw before requesting PHY power-off.
+Use the unchanged stock Composer workload. No pattern, forced reset,
+new register access, frame-start unmasking or driver binding.
+
+The combined table adds 115 sites to the frame capture. The mock writer
+emitted 138 unique frame kprobes including the two auxiliary sites.
+Thirteen new sites use only control flow and five 32-bit scalar results
+from the saved D1 modules. Require all registrations and the existing
+loss, profile, tag and frame checks. The eight frame rows and the
+recovery allowlist stay unchanged. Read DX only from a complete direct
+console. Require one consecutive set of at most 32 rows, with matching
+totals and strictly ordered times for each inference. A clipped set,
+DX unavailable, missing rows or a second boot without direct evidence
+leaves this question open. Every value is hexadecimal. A zero placeholder
+on a control-flow marker has no status meaning.
+
+* In `vs_drm.ko`, pair close (DRM postclose), ioctl (explicit reset)
+  or pm (runtime suspend full reset) with begin and end on the same
+  task. Begin is at the FE0 call, end follows backend cleanup. Do not
+  infer individual reset success or exclude partial resets.
+* In `mipi-dsi2h.ko`, require poll, optional limit (deadline branch),
+  read (last read return), status (saved core value), off and return
+  (PHY framework result). A failed read invalidates status even if
+  zero. Preserve the deadline marker even if the last read yields zero.
+* Inside off to return, look for first and second in `mipi-cdphy.ko`.
+  These are the two field-update return codes. A framework return
+  alone does not establish that the callback ran. Reject ambiguous
+  nesting, mixed tasks within a sequence or concurrent indistinguishable
+  instances. No row identifies a physical port or proves lane stop.
+
+Use the [v104 runbook](BRINGUP-M1.md#v104-runbook) with the private
+v106 bundle and tag only after separate approval. Require the 20 GB
+minimum, a fresh nine-partition backup with both copies verified,
+the NV guard and the 120-second return. One attempt, then stock A.
+
+**Offline verification.** Checked the new sites against all three
+modules in the unchanged vendor kernel ramdisk. The signed init_boot
+readback, AVB and five-image checks passed. Only the probe script and
+collector changed among 46 archive entries. The original 131,027,802
+payload bytes, NV guard and 120-second return are unchanged. The initrd
+allowance ends at 0x891b9ec7 below 0x8a000000 using the saved layout.
+Native and sanitized synthetic replays checked the deadline path,
+read errors, failed field updates, missing or overlapping rows, mixed
+tasks and overflow. Actual registration and observed results require
+the [attended check](BRINGUP-M1.md#v106-passive-reset-and-dsi-check).

@@ -909,6 +909,17 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
                  n->us, n->cpu, n->tid, te_sites[n->site].name + 4, n->value);
         emit(line);
     }
+    if (t->dx_count > COUNT(t->dx)) {
+        emit("DX unavailable");
+    } else {
+        for (unsigned i = 0; i < t->dx_count; ++i) {
+            const struct panel_note *n = &t->dx[i];
+            snprintf(line, sizeof(line), "DX %u/%u us=%u cpu=%d tid=%d %s %x",
+                     i + 1, t->dx_count, n->us, n->cpu, n->tid,
+                     te_sites[n->site].name + 7, n->value);
+            emit(line);
+        }
+    }
     const struct suspend_log *log = &t->suspend;
     if (!log->count && !log->bad)
         return NULL;

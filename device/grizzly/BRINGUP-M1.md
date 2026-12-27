@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v106](#v106-passive-reset-and-dsi-check) is verified offline only.
+It checks which stock path requested each full reset and whether
+DSI and PHY return codes agree with the power-off log.
+
 [v105](TRIALS-M1.md#attended-v105-suspend-layer-decisions) confirmed
 that stock accepted all-zero samples across all twelve layers before
 and after fence disable. Fetch retirement remains unproven. Stock A
@@ -72,6 +76,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v106 passive reset and DSI check
+
+[Question and evidence limits](TRIALS-M1.md#offline-v106-reset-and-dsi-shutdown).
+Keep the mainline driver unbound and frame-start masked. No new MMIO
+reads, synthetic shutdown, pattern programming or reset requests.
+
+1. Run `python3 check-v101-build.py --v106 V105_DIR V106_DIR` from
+   bringup and the [offline checks](bringup/README.md#offline-v104-comparison).
+   Check all sites, actual signed contents, tag, layout and payload.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of the
+   [v104 runbook](#v104-runbook) with the v106 bundle. Stop after one
+   separately approved attempt. Return to verified stock A.
+3. Require the exact direct trial tag and valid frame record first.
+   Feed only the complete ordered DX lines starting with `DX ` to
+   `python3 decode-stock-stop.py`. Compare with SD timing and the
+   second copy where available. Treat absence, ambiguity, conflicts,
+   or a read failure as unknown for the affected observation. A missing
+   pair of update results leaves PHY callback execution unconfirmed.
+   Preserve the earlier handoff and all release restrictions.
 
 ## v105 passive suspend check
 

@@ -19,7 +19,7 @@ TE = HERE / "stock-composer-te.h"
 DOC = HERE.parent / "TRIALS-M1.md"
 DECODER = HERE / "decode-stock-composer-te.py"
 SUPPLEMENTAL_LIMIT = 32
-MODULES = {"", "vs_drm:", "gs_panel:", "panel_gs_pkcgda:"}
+MODULES = {"", "vs_drm:", "gs_panel:", "panel_gs_pkcgda:", "mipi_cdphy:", "mipi_dsi2h:"}
 
 
 def tables(text):
@@ -103,7 +103,7 @@ def audit(te, frame):
         if ":" in spec[0]:
             fail(f"{name}: frame site carries a module the writer also adds")
 
-    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_", "fs_"))]
+    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_", "fs_", "dx_"))]
     if len(supplemental) > SUPPLEMENTAL_LIMIT:
         fail(f"{len(supplemental)} supplemental rows exceed the {SUPPLEMENTAL_LIMIT} row cap")
 
@@ -116,7 +116,7 @@ def audit(te, frame):
 
 # Pin the reviewed D1 names, order, symbols, offsets and fetch expressions.
 # A new build needs a fresh review against its own modules before repinning.
-D1_SITES = "001e76e6dbdeca331d2ba3024a9497d0bb8f569539cdf887e66baeeb2a59c528"
+D1_SITES = "91fcf9db71aed433c6f7d8c8c80d59f49a6b3469396d5ec7b10f0f8676aae506"
 
 
 def pinned(te, frame):
@@ -185,12 +185,13 @@ def main(argv):
     found, stats = audit(te, frame)
     if not pinned(te, frame):
         found.append("D1 probe declarations changed, review before updating the pin")
-    doc = DOC.read_text().split("###### Offline v105 suspend sweep", 1)[-1]
+    header = "###### Offline v106 reset and DSI shutdown"
+    doc = DOC.read_text().partition(header)[2].split("\n#", 1)[0]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:
         found.append("TE registration and parser fields differ")
     for name, _, args in te:
-        if name.startswith(("pm_", "ph_", "fs_")) and (len(args) > 1 or
+        if name.startswith(("pm_", "ph_", "fs_", "dx_")) and (len(args) > 1 or
                 any(not re.fullmatch(r"a=%x(?:[0-9]|[12][0-9]|30):x32", arg) for arg in args)):
             found.append(f"{name}: expected at most one scalar register")
     if not re.search(r"char detail\[32\]\[", TE.read_text()):

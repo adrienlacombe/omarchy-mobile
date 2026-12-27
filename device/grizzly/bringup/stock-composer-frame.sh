@@ -110,6 +110,19 @@ stock_te_sites='
         sd_iso vs_drm:vs_dc_pm_runtime_suspend+0x168
         sd_vote vs_drm:vs_dc_pm_runtime_suspend+0x170
         sd_end vs_drm:vs_dc_pm_runtime_suspend+0x174
+        dx_close vs_drm:vs_drm_postclose+0x28
+        dx_ioctl vs_drm:vs_sw_reset_ioctl+0xc
+        dx_pm vs_drm:vs_dc_pm_runtime_suspend+0x2b8
+        dx_begin vs_drm:dc_hw_do_reset+0x14
+        dx_end vs_drm:dc_hw_do_reset+0x30
+        dx_poll mipi_dsi2h:dw_mipi_dsi2h_disable+0x7c
+        dx_limit mipi_dsi2h:dw_mipi_dsi2h_disable+0xfc
+        dx_read mipi_dsi2h:dw_mipi_dsi2h_disable+0x10c a=%x0:x32
+        dx_status mipi_dsi2h:dw_mipi_dsi2h_disable+0x128 a=%x20:x32
+        dx_off mipi_dsi2h:dw_mipi_dsi2h_disable+0x130
+        dx_first mipi_cdphy:dw_dphy_power_off_g301+0x44 a=%x0:x32
+        dx_second mipi_cdphy:dw_dphy_power_off_g301+0x60 a=%x0:x32
+        dx_return mipi_dsi2h:dw_mipi_dsi2h_disable+0x134 a=%x0:x32
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124
