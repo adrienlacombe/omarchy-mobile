@@ -15,6 +15,13 @@ describes offline checks. Only attended entries report phone results.
 - [Single-frame offline tests](#offline-single-frame-interrupt-and-fence-handling) and [D1 trigger analysis](#offline-d1-trigger-and-shadow-transfer)
 - [v95 trigger trace](#offline-v95-trigger-and-shadow-trace), [attended result](#attended-v95-trigger-and-fence-result) and [latch evidence](#offline-v95-latch-evidence)
 - [DC9400 transfer contract](#offline-dc9400-transfer-contract), [vblank START and overflow](#offline-d1-vblank-start-and-overflow), [v96 build](#offline-v96-vblank-start-and-overflow), [v96 result](#attended-v96-ufs-lane-timeout), [retry](#attended-v96-retry) and [lane comparison](#offline-v94-through-v96-lane-comparison)
+- [v97 rejection](#attended-v97-frame-rejection), [v98 fence](#attended-v98-idle-closes-and-crtc-fence) and [panel wait](#offline-v98-start-ordering-and-panel-wait)
+- [v99 TE tracing](#offline-v99-panel-wait-and-te-tracing), [attended wake](#attended-v99-panel-wait-and-te-observations) and [IRQ boundary](#offline-v99-panel-wake-outside-the-frame-start-irq)
+- [v100 BE and signal](#offline-v100-be-interrupt-and-independent-crtc-signal), [timeout](#attended-v100-ufs-startup-timeout-before-be-capture) and [retry](#attended-v100-retry-with-independent-be-and-fence-observations)
+- [v101 BE entry](#offline-v101-be-entry-and-progress-across-the-panel-wait), [startup timeout](#attended-v101-ufs-startup-timeout-before-panel-capture) and [retry](#attended-v101-retry-with-no-be-entry-through-re-enable)
+- [v102 preparation](#offline-v102-panel-preparation-and-runtime-resume), [attended handoff](#attended-v102-panel-handoff-and-resume-with-a-rising-te-wake) and [fence delivery](#offline-v102-handoff-and-crtc-fence-delivery)
+- [v103 sends](#offline-v103-fence-sends), [attended result](#attended-v103-frame-start-send-and-later-software-delivery) and [panel ordering](#offline-v103-software-delivery-and-panel-wait-ordering)
+- [v104 initialization](#offline-v104-panel-initialization), [saved replay and stopping rule](#offline-v104-saved-replay-and-stopping-rule) and the [v104 runbook](BRINGUP-M1.md#v104-runbook)
 
 ###### Slot B feasibility for tracing the stock Composer ISR
 
@@ -12731,6 +12738,14 @@ The selected signal must still match the CRTC fence. Malformed or
 clipped evidence leaves the sender unknown. The independent
 frame-start join is unchanged.
 
+**Interpret the gate before the result.** In D1 `panel-gs-pkcgda.ko`,
+ph_gate samples the live field before bit 1 is set for comparison.
+Only incoming values 1 and 3 take the wait. Both outcomes have been
+seen on that branch. A skipped wait is not a wake. The caller does
+not branch on the wait return. Use the actual count comparisons.
+The earlier ph_state sample supplies the separate saved state used
+afterward to decide whether to issue normal initialization.
+
 **Read the direct PH rows.** On D1, `panel-gs-pkcgda.ko` supplies
 the panel wait (ph_wait to ph_wait_ret) and normal initialization
 (ph_cmd to ph_cmd_end) brackets. The shared sender in `gs-panel.ko`
@@ -12743,9 +12758,9 @@ bracket. Keep competing tasks visible. Site values are hexadecimal.
    A wait return alone does not distinguish timeout from wake.
 2. Within one complete normal initialization bracket, look for the
    TE enable request followed by sleep exit. Require two ordered
-   ph_write and ph_written pairs on the same task. The first request
-   has no delay and the second has a 120 ms delay. ph_write reports
-   the configured milliseconds, ph_written the low 32 bits of the
+   ph_write_ms and ph_write_ret pairs on the same task. The first request
+   has no delay and the second has a 120 ms delay. ph_write_ms reports
+   the configured milliseconds, ph_write_ret the low 32 bits of the
    write result. Check signed errors and short returns separately.
    Confirm the sleep interval with ph_sleep (requested microseconds)
    and ph_awake. Do not assign commands by delay alone.
@@ -12770,6 +12785,10 @@ The other four images, 131,027,802-byte payload, NV guard and
 ordering remain untested.
 
 ###### Offline v104 saved replay and stopping rule
+
+The [v104 runbook](BRINGUP-M1.md#v104-runbook) collects the gates.
+The synthetic replay tests every one-row loss, explicit clipping,
+bad times, repeated headers and malformed returns without a private log.
 
 The [v103 regression](bringup/test-v103-saved.c) consumes the frame
 IRQ row, FS header and all 45 FS rows from one private console.

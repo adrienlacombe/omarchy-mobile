@@ -94,6 +94,14 @@ with tempfile.TemporaryDirectory() as tmp:
     route(prefix[:1] + prefix[-1:] + fake, "fake")
     route(prefix[:-2] + prefix[-1:] + wrapped, "unknown", 1)
     route(prefix[:4] + prefix[3:] + wrapped, "unknown", 1)
+    route(prefix[:1] + fake, "unknown")  # an outer with no return yet
+    route(prefix[1:2] + fake, "unknown")  # a leaf with no caller
+    route(delivery("fake", "plain", 0), "unknown")  # task 0 and no tracked IRQ
+    # Sixteen earlier sends (80 rows) overrun the 64-entry side buffer alone.
+    overflow = sum(([te("fs_disable"), te("fs_plain"),
+                     (115, suite["IRQ"][2][1].replace("seqno=12", f"seqno={100 + k}")),
+                     te("fs_plain_end"), te("fs_disable_end")] for k in range(16)), [])
+    route(overflow + wrapped, "unknown", 1)
     for shape in (fake, delivery("fake", "plain")):
         for j in range(len(shape)):
             route(shape[:j] + shape[j+1:], "absent" if j == 2 else "unknown")
@@ -118,22 +126,22 @@ with tempfile.TemporaryDirectory() as tmp:
     route(context, "event", change=lambda x: x.replace("a=0xffffffbf", "a=(fault)"), reject=True)
     # Shared command-set calls before and after the normal init bracket
     # consume no PH slots. Do not hide competing activity inside it.
-    writes = [te("ph_write", 0), te("ph_written", 2), te("ph_write", 120),
-              te("ph_written", 1), te("ph_sleep", 120000), te("ph_awake")]
+    writes = [te("ph_write_ms", 0), te("ph_write_ret", 2), te("ph_write_ms", 120),
+              te("ph_write_ret", 1), te("ph_sleep", 120000), te("ph_awake")]
     wait = [te("ph_wait"), te("ph_wait_ret")]
     init = [te("ph_cmd"), *writes, te("ph_cmd_end")]
     out = route([te("on")] + writes + wait + init + writes + wrapped, "frame", 1)
     assert "PH on=1 pre=0 post=10 lost=0/0" in out
     assert re.findall(r"^PH .*tid=115 (ph_\w+) (\w+)$", out, re.M) == [
         ("ph_wait", "0"), ("ph_wait_ret", "0"), ("ph_cmd", "0"),
-        ("ph_write", "0"), ("ph_written", "2"), ("ph_write", "78"),
-        ("ph_written", "1"), ("ph_sleep", "1d4c0"), ("ph_awake", "0"),
+        ("ph_write_ms", "0"), ("ph_write_ret", "2"), ("ph_write_ms", "78"),
+        ("ph_write_ret", "1"), ("ph_sleep", "1d4c0"), ("ph_awake", "0"),
         ("ph_cmd_end", "0")]
-    assert "tid=116 ph_written fffffffb" in route(
-        init[:1] + [te("ph_written", 0xfffffffb, tid=116)] + init[1:] + fake, "fake")
+    assert "tid=116 ph_write_ret fffffffb" in route(
+        init[:1] + [te("ph_write_ret", 0xfffffffb, tid=116)] + init[1:] + fake, "fake")
     assert "PH on=1 pre=0 post=2 lost=0/0" in route([te("on")] + wait + writes + fake, "fake")
     route(init + fake, "profile-te", change=lambda x: x.replace(
-        "gte_ph_write 40 0", "gte_ph_write 40 1"), reject=True)
+        "gte_ph_write_ms 40 0", "gte_ph_write_ms 40 1"), reject=True)
 
     rising = [(tid, line.replace("439", "440").replace("value=0x1", "value=0x2000000")
                .replace("val=0x1", "val=0x2000000"))

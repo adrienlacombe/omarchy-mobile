@@ -5,33 +5,10 @@
 
 ## Where it stands
 
-**[v98](TRIALS-M1.md#attended-v98-idle-closes-and-crtc-fence) matched
-the output-0 fence after three isolated idle closes.** Two direct
-vblank START writes bracketed a CRTC 0 vblank wait timeout. The
-overflow sample was zero. Which shadow update latched remains open.
-Stock A passed postflight after one B attempt.
-
-**The [second v96 retry](TRIALS-M1.md#attended-v96-second-retry)
-reached Composer publication and client creation.** The CRTC 0 vblank
-wait timed out. Both logs reported `frame unavailable`. START, overflow
-and the matching fence remain unresolved. Stock A passed postflight.
-
-**[v96](TRIALS-M1.md#attended-v96-ufs-lane-timeout) and its
-[unchanged retry](TRIALS-M1.md#attended-v96-retry) stopped at UFS lane setup.**
-Both backups verified. Both fixtures timed out setting `0x1560=2`
-before payload transfer. Both vblank START paths, overflow and the
-matching fence remain unmeasured on v96. Stock A recovered.
-
-**[v94](TRIALS-M1.md#attended-v94-composer-frame-start-and-fence) and
-[v95](TRIALS-M1.md#attended-v95-trigger-and-fence-result) each recorded
-the first captured frame-start and its matching fence on stock D1.**
-Of the two traced callers, only commit triggered in the window. Shadow
-re-enable, trigger-side clear and software start preceded the first
-bit-0 sample. IRQ 387 acknowledged it and signaled the matching
-output-0 fence. The vblank warning recurred 122 ms before the signal.
-Hardware latch identity, panel contents and mainline scanout remain
-unverified. Stock A recovered after one B attempt.
-Dedicated UFS sessions remain closed.
+[v103](TRIALS-M1.md#attended-v103-frame-start-send-and-later-software-delivery)
+matched the output-0 fence to frame-start despite an earlier panel
+vblank timeout. Stock A recovered. The [v103 analysis](TRIALS-M1.md#offline-v103-software-delivery-and-panel-wait-ordering)
+separates the stock result from the remaining mainline work.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -39,31 +16,74 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Separate the panel wait from shadow attribution.** The
-   [v98 replay](TRIALS-M1.md#offline-v98-start-ordering-and-panel-wait)
-   places the warning before READY. The [passive trace plan](TRIALS-M1.md#offline-d1-panel-wait-and-te-delivery)
-   separates both successful gets from a stalled count. The
-   [v99 collector](TRIALS-M1.md#offline-v99-panel-wait-and-te-tracing)
-   passed offline replay. After separate approval and fresh backup,
-   compare panel wait boundaries with BE and outside status reads,
-   TE dispatch and DRM count updates. Verify the return to stock A.
-   Neither the fence nor zero overflow identifies the latched update.
+1. **Close the panel wait investigation.** Offline review of D1
+   `panel-gs-pkcgda.ko` and `gs-panel.ko` places the normal TE enable
+   and sleep exit requests after the wait on the reset path. The
+   120 ms sleep-exit delay follows dispatch and cannot explain the
+   earlier timeout. The [v104 collector](https://github.com/adrienlacombe/omarchy-mobile/commit/e355f8ae21295abcc6533a729f0d76f7a4185d11)
+   corrects software fence classification. [Saved replay](https://github.com/adrienlacombe/omarchy-mobile/commit/a2f635173ccc21d1c7e8ebcaffbaa237decdcff2)
+   preserved the v103 match. Earlier logs lack sender detail.
+
+   Allow at most one v104 attempt after separate approval and a fresh,
+   verified nine-partition backup. On one reset task, look for a stalled
+   vblank count, wait return, both successful host writes in order and
+   the sleep interval. If confirmed, test deferring the first mainline
+   TE wait until initialization and wake complete. Treat an already
+   enabled panel separately. An earlier count advance calls for review
+   of the wait condition. A write error calls for transport review.
+   Host success alone cannot establish panel receipt.
+
+   End this series after that attempt, including a failed boot, skipped
+   reset or incomplete trace. Record those as inconclusive. Verify
+   return to stock A. No automatic retry or timeout extension.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
-   fail-closed with unknown latch ID zero while that evidence is missing.
-   Qualify the BE interrupt bank separately before access.
-   Keep mainline frame-start masked and DSI0 host and PHY TX reads disabled.
+   fail-closed on unknown latch identity. Qualify the BE interrupt bank
+   separately before access. Keep mainline frame-start masked and DSI0
+   host and PHY TX reads disabled.
 2. **Observe startup failures during necessary backups if feasible.**
    The return-check and v93 rescues stopped at lane setup and the v82
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
 
+## v104 runbook
+
+This is a checklist for the [single remaining question](TRIALS-M1.md#offline-v104-saved-replay-and-stopping-rule).
+The offline build grants no device approval. Keep the mainline interrupt
+mask, guard and 120-second return unchanged.
+
+1. **Verify offline.** Use the [v104 comparison](bringup/README.md#offline-v104-comparison).
+   Check all five image hashes, AVB and the unpacked inventory, signed
+   ramdisk readback and boot layout. Check the original payload digest
+   and 131,027,802-byte length. Reject a stale tag or a mismatch.
+2. **Before staging.** Apply [every precondition](#before-every-trial),
+   including explicit approval and 20 GB free. Verify the fresh nine
+   partitions on the rescue and independently on the host in both
+   the shared-store and standalone backups. Catch Fastboot and verify
+   A before staging. Stop on any failure.
+3. **Observe one attempt.** Use the approved B-only staging procedure.
+   Verify readbacks with A selected. Save the checked slot dump and
+   arm `observe-stock-return.py` before selecting B. Send the unchanged
+   payload once with `send-stock-composer.py` only to the verified
+   endpoint after the NV guard. Never resend on B re-entry.
+4. **Recover first.** Follow [return risks](#return-risks). Hold Volume
+   Down through black screens to Fastboot. Record counters before
+   selecting and verifying A, then restore Android and check its health
+   against the baseline. Do not spend a last B try collecting evidence.
+5. **Read the evidence.** Match the direct console with the fresh
+   Android DropBox copy by trial identity. A prior-boot relay, if present,
+   carries only compact evidence. Require the complete [PH sequence](TRIALS-M1.md#offline-v104-panel-initialization)
+   on one reset task. Report any short or negative return, skipped
+   wait or missing observation. Assess the frame IRQ and fence separately.
+   End the series regardless of outcome. A later boot requires a new
+   decision and fresh backup.
+
 ## Before every trial
 
 - Stop before reboot or staging if the backup volume has less than
   20 GB free. Follow the [shared modem backup procedure](bringup/NV-STORE.md)
   when using a private store. Take a fresh standalone backup alongside
-  the first compact one. Keep an independently verified modem copy on
+  each compact one. Keep an independently verified modem copy on
   another disk before relying on compact backups alone. Obtain approval
   before copying to another disk. Recheck all nine images before staging.
 - Obtain approval for the specific operations. Check healthy stock A,
@@ -74,9 +94,9 @@ immediately.** See [return risks](#return-risks) before staging.
   verify each copy against its phone-side digest. Stop on any failure.
   Keep Android off between rescue and trial. See the [backup decision](https://github.com/omamobile/omamobile/pull/1002#issuecomment-7171826035).
 - Keep both returns attended. Record B counters before selecting A,
-  verify A before rebooting and check Android after recovery. Report
-  each rescue and trial on [PR #1002](https://github.com/omamobile/omamobile/pull/1002)
-  the same day. Update this summary and the appropriate log.
+  verify A before rebooting and check Android after recovery. Record
+  recovery and driver implications briefly upstream with a link to
+  the reviewed fork commit. Keep detailed tests and probes here.
 
 ## Return risks
 

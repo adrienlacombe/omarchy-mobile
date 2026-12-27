@@ -131,7 +131,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert marker.exists() and "wc -l" in marker.read_text(), marker
 
     # A silently lost registration must fail on the name check, not the count.
-    for name in ("gte_fs_fake", "gte_pm_begin", "gte_ph_gate", "gte_ph_write", "gte_clear", "grc_pending", "grc_mode"):
+    for name in ("gte_fs_fake", "gte_pm_begin", "gte_ph_gate", "gte_ph_write_ms", "gte_clear", "grc_pending", "grc_mode"):
         lost, text = render(tempfile.mkdtemp(), lose=name)
         assert lost.returncode == 1, lost.returncode
         assert len(text.splitlines()) == 119

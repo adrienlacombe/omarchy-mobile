@@ -8,6 +8,7 @@ stock-composer-frame.sh. It catches the wiring class of bug that a boot would
 otherwise be spent on (duplicate address, reordered args, over-cap row set).
 `--self-test` proves the checks still fire on synthetic breakage.
 """
+import hashlib
 import re
 import sys
 from pathlib import Path
@@ -113,6 +114,15 @@ def audit(te, frame):
     return failures, (len(te), len(frame), len(names), len(supplemental), len(exact))
 
 
+# Pin the reviewed D1 names, order, symbols, offsets and fetch expressions.
+# A new build needs a fresh review against its own modules before repinning.
+D1_SITES = "7f0cb09f10515e4178987e8d037f0be39afca52bf039570eb49da7e1d7078228"
+
+
+def pinned(te, frame):
+    return hashlib.sha256(repr((te, frame)).encode()).hexdigest() == D1_SITES
+
+
 def self_test():
     base_te = [("a", "f+0x10", ["a=%x0:x32"]), ("b", "f+0x20", [])]
     base_frame = [("C", ["g+0x10"], [])]
@@ -128,6 +138,14 @@ def self_test():
                       for i in range(SUPPLEMENTAL_LIMIT + 1)], [], 1),
     ]
     failures = 0
+    te, frame = tables(SCRIPT.read_text())
+    k = next(i for i, row in enumerate(te) if row[0] == "ph_write_ms")
+    name, symbol, args = te[k]
+    if (not pinned(te, frame) or pinned(te[:k] + te[k+1:], frame) or
+            pinned(te[:k] + [(name, symbol + "4", args)] + te[k+1:], frame) or
+            pinned(te[:k] + [(name, symbol, ["a=%x0:x32"])] + te[k+1:], frame)):
+        print("self-test FAIL D1 probe pin")
+        failures += 1
     real_enc, real_dec = field_orders()
     if orders_ok(real_enc, real_dec):
         print("self-test ok   field order")
@@ -165,6 +183,8 @@ def main(argv):
         return 0
     te, frame = tables(SCRIPT.read_text())
     found, stats = audit(te, frame)
+    if not pinned(te, frame):
+        found.append("D1 probe declarations changed, review before updating the pin")
     doc = DOC.read_text().split("###### Offline v104 panel initialization", 1)[-1]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:

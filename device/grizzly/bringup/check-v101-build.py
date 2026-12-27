@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Offline v100 to v101 comparison of two private fixture directories."""
+"""Offline v100 to v101 or v103 to v104 comparison of two private fixture directories."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -35,22 +35,24 @@ def verified_images(bundle):
     return hashes
 
 
-def check(old, new):
+def check(old, new, *, v104=False):
     before, after = verified_images(old), verified_images(new)
     if {name for name in before if before[name] != after[name]} != {"init_boot.img"}:
         raise ValueError("expected only init_boot.img to change")
     delta["compare"]((old / "inventory.cpio").read_bytes(),
                      (new / "inventory.cpio").read_bytes(),
-                     expected={delta["COLLECTOR"]}, count=46)
+                     expected=delta["ALLOWED"] if v104 else {delta["COLLECTOR"]}, count=46)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("v100", type=Path)
-    parser.add_argument("v101", type=Path)
+    parser.add_argument("--v104", action="store_true", help="require both collector and probe script changes from v103")
+    parser.add_argument("old", type=Path)
+    parser.add_argument("new", type=Path)
     args = parser.parse_args()
     try:
-        check(args.v100, args.v101)
+        check(args.old, args.new, v104=args.v104)
     except (ValueError, OSError) as exc:
-        parser.exit(1, f"v101 build rejected: {exc}\n")
-    print("Both five-image sets verified. Only init_boot and the collector changed.")
+        parser.exit(1, f"build rejected: {exc}\n")
+    changes = "collector and probe script" if args.v104 else "collector"
+    print(f"Both five-image sets verified. Only init_boot changed, with a new {changes}.")

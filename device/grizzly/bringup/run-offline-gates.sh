@@ -31,6 +31,7 @@ if command -v shellcheck >/dev/null 2>&1; then
 fi
 gate 'initramfs delta check'   python3 check-initramfs-delta.py --self-test
 gate 'v101 build validation' python3 test-v101-build.py
+gate 'probe mutations'        python3 check-frame-sites.py --self-test
 gate 'probe tables'            python3 check-frame-sites.py
 gate 'probe registration'      python3 test-stock-composer-sites.py
 gate 'transcript decision'     python3 check-te-decision.py --self-test
@@ -39,6 +40,7 @@ gate 'decision end-to-end'     python3 test-stock-composer-decision.py
 [ -n "$quick" ] || gate 'payload codec' python3 test-stock-composer-te-codec.py
 gate 'exec trace replay'       python3 test-stock-composer-exec-trace.py
 gate 'frame replay'            python3 test-stock-composer-frame.py
+gate 'v103 saved replay'       python3 test-v103-saved.py
 gate 'retention and relay'     python3 test-stock-composer-retain.py
 gate 'relay budget'            python3 test-stock-composer-budget.py
 

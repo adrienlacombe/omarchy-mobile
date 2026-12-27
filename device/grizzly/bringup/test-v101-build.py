@@ -37,14 +37,24 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture(new, b"new")
     check(old, new)
 
-    def rejected(reason):
+    def rejected(reason, *, v104=False):
         try:
-            check(old, new)
+            check(old, new, v104=v104)
         except ValueError as exc:
             assert reason in str(exc), exc
             return
         raise AssertionError(reason)
 
+    archive = new / "inventory.cpio"
+    raw = archive.read_bytes()
+    rejected("unexpected archive delta", v104=True)
+    both = raw.replace(b"script", b"probes")
+    archive.write_bytes(both)
+    check(old, new, v104=True)
+    rejected("unexpected archive delta")
+    archive.write_bytes(both.replace(b"guard", b"other"))
+    rejected("unexpected archive delta", v104=True)
+    archive.write_bytes(raw)
     manifest = new / "images/SHA256SUMS"
     clean = manifest.read_text()
     first = clean.splitlines(keepends=True)[0]
@@ -68,4 +78,4 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture(old, b"old", 41)
     fixture(new, b"new", 41)
     rejected("entry count")
-print("v101 manifest, image and archive controls passed")
+print("v101 and v104 manifest, image and archive controls passed")

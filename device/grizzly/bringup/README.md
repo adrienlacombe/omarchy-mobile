@@ -106,6 +106,39 @@ They prove wiring, counts and decode invariants only — not an electrical edge,
 a latched shadow update or visible scanout — so the attended trial and its
 fresh verified nine-partition backup remain the real gate.
 
+### Offline v104 comparison
+
+From bringup, create a fresh private output directory and build with
+a unique trial tag. Keep the test signing material outside the tree.
+
+```sh
+mkdir -m 700 "$out" &&
+tag=$(openssl rand -hex 16) &&
+cat stock-composer-frame.sh stock-composer-exec-trace.sh > "$out/stock-composer-trace.sh" &&
+zig cc -target aarch64-linux-musl -static -Os -s -Wall -Wextra -Werror \
+  "-DRETAIN_TRIAL=\"$tag\"" -DFRAME_CAPTURE -DVND_MANAGER_GATE \
+  stock-composer-retain.c stock-composer-frame.c stock-composer-exec-trace.c \
+  -o "$out/trace-collector"
+```
+
+After private packaging, run `sh run-offline-gates.sh` and
+`python3 check-v101-build.py --v104 V103_DIR V104_DIR`. The latter
+requires changes to **both** the collector and the packed trace script
+within 46 entries. Only init_boot may differ among the five images.
+Verify the actual signed contents and layout separately. The default
+v101 comparison still rejects a changed script.
+
+The site check pins the normalized D1 declarations including names,
+order, offsets and fetch registers. Use `python3 check-frame-sites.py --list`
+to inspect them. Before repinning, verify each changed symbol against
+the matching private module or kernel. Probe offsets are relative to
+the symbol start. Probes run before the indicated instruction. For
+`panel-gs-pkcgda.ko`, account for the four-byte section offset of
+`pkcgda_enable`. ph_wait and ph_cmd mark calls, not argument setup.
+In `gs-panel.ko`, ph_write_ms samples the delay before dispatch and
+ph_write_ret samples the low return word at the next instruction.
+See the [runbook](../BRINGUP-M1.md#v104-runbook) for interpretation.
+
 ### Offline v101 comparison
 
 Run `python3 check-v101-build.py V100_DIR V101_DIR` with the two private
