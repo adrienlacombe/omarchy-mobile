@@ -1353,3 +1353,36 @@ qualifies a live release. Keep mainline unbound and frame-start masked.
 [wrap-provider]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_icc_provider.c#L93-L124
 [wrap-commit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_irm_core.c#L224-L245
 [wrap-wait]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_irm_core.c#L297-L365
+
+### Platform isolation after v107
+
+**No independent shutdown confirmation.** The
+[v107 exit sample](../TRIALS-M1.md#attended-v107-lane-observations)
+predates power-off by 350.752 ms. A later platform event could
+replace it only with a documented guarantee covering the physical
+outputs, the correct power cycle and all relevant lanes. A vote
+cannot be used retrospectively to justify an earlier release.
+
+* The saved [D1 CPM audit](../TRIALS-M1-HARDWARE.md#exact-d1-dsi0-completion-and-status-paths)
+  distinguishes an AP vote from the hardware sequencer. The ON path
+  can acknowledge a cached state or lose a transition error. That
+  specific error behavior has **not** been established for OFF.
+* The [DSI0 OFF callbacks](../TRIALS-M1-HARDWARE.md#exact-d1-dsi0-psm3-transition-callbacks)
+  select different targets depending on DSI1. Even successful completion
+  of the internal PSM3 poll establishes a sequencer state. No retained
+  specification ties it to physical pad clamps, a settled PHY or a bus
+  drain. The [dashboard](../TRIALS-M1-HARDWARE.md#offline-dpu-psm3-power-dashboard-audit)
+  cannot supply that missing contract.
+* The clock crossing control in [vs_drm.ko](../TRIALS-M1-HARDWARE.md#offline-d1-be-clock-domain-isolation-and-pending-status)
+  has no observed acknowledgement. A wrapper release can affect other
+  clients. The [probe worker](../TRIALS-M1-HARDWARE.md#attended-stock-d1-dsi0-genpd-worker-trace)
+  also produced an OFF reply before host access. Taking the first or
+  last OFF from an unrelated trace would misattribute the power cycle.
+
+The remaining observable question is when the AP votes relative to
+the final host poll, PHY return and postclose reset on the **same**
+boot. The existing power_controller.ko request and result events can
+bound this ordering. They cannot certify effective rail state. Even a
+documented clamp would need separate evidence for reader retirement
+and panel safety. Keep the driver unbound, frame-start masked and
+resources pinned on uncertainty. Do not add status accesses.
