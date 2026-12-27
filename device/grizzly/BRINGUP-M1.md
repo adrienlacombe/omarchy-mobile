@@ -17,7 +17,7 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Integrate the deferred wait when the D1 driver is available.**
+1. **Model the [DRM integration](bringup/README.md#d1-drm-integration-plan) before binding D1.**
    On reset, complete initialization and the 120 ms wake delay before
    sampling a fresh TE baseline on an active CRTC. Preserve the existing
    already-enabled handoff. Verify a TE-backed source and balanced

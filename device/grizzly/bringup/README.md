@@ -185,3 +185,71 @@ that order. No D1 hardware provider is bound. Run
    The caller must unwind power and panel state before reinitializing
    the context. Neither wait outcome delivers a flip or proves latch
    identity or visible scanout. Frame-start stays masked.
+
+### D1 DRM integration plan
+
+Source audit against the local Omamobile kernel `228a3870510e`, under
+`drivers/gpu/drm/`. This snapshot lacks a PKCGDA driver and a Grizzly
+DC9x00 pipeline. The [separate IRQ scaffold](../TRIALS-M1-HARDWARE.md#offline-dc9x00-frame-start-irq-scaffold)
+reserves frame-start disabled. Leave it that way. The following is a
+binding proposal for a future driver, with no change to hardware access.
+
+**Ownership and call order.** Use one panel context per powered
+lifetime and a one-shot reset-ready indication for the associated
+output. Bind the panel as a DSI peripheral. Keep the TE source and
+wait in the display pipeline, where the active CRTC is known.
+
+| Point | Required behavior |
+| --- | --- |
+| Adoption | Establish inherited state from a trusted handoff contract. Keep existing synchronization. Reject unknown state. Never infer reset from an absent callback. |
+| Panel prepare | With host transfer readiness and power held, call the reset branch of `dc9_panel_enable` through wake and remaining pre-video init. Request `prepare_prev_first` if the host must reach LP-11 first. No wait here. |
+| Panel enable | Require successful preparation. Complete any video-dependent display-on step here. Publish reset-ready only after success, scoped to this output and enable generation. |
+| Display commit | After bridge enable and any required first plane submission, consume reset-ready once in sleepable context. Call `dc9_panel_first_te` only with a live independent TE source. Keep all required PM references through put. |
+| Disable or unwind | Invalidate readiness, cancel and wake a pending waiter, drain its reference before power-off, and clear the context only after complete teardown. A failed prepare must unwind its own partial changes. |
+
+The helper name `dc9_panel_enable` covers the reset sequence. Calling
+it again in the panel enable callback would duplicate preparation.
+Keep `finish` limited to pre-video work. If D1 needs a later step,
+gate the wait on that step as well. A failed enable must block wait
+and trigger recovery even if the helper still says `DC9_AWAKE`.
+
+**Why these boundaries matter.**
+
+- `drm_atomic_helper.c:1765` enables the CRTC before bridge pre-enable
+  and bridge enable. An early CRTC wait could prevent panel wake.
+  The RPM tail at line 2019 commits active planes after modeset enables.
+  For that ordering use a driver-owned tail after plane submission,
+  before releasing commit serialization. The ordinary tail at line
+  1989 submits planes first. Never block a producer needed by the wait.
+  Audit the tail's separate cleanup wait to avoid double waiting.
+  A TE observation cannot retire buffers or replace flip completion.
+- `bridge/panel.c:113–149` skips callbacks on self-refresh exit.
+  `drm_panel.c:141–161,243–263` also skips prepared or enabled panels,
+  holds the follower mutex during callbacks and returns no error to the
+  bridge. Share explicit readiness with the pipeline. Exclude handoff,
+  self-refresh exit and plane-only updates. Preserve the existing
+  [v102 handoff behavior](../TRIALS-M1.md#attended-v102-panel-handoff-and-resume-with-a-rising-te-wake).
+- `drm_mipi_dsi.c:1259,1377` normalizes successful transfers to zero.
+  The standard tear-on helper adds a parameter. Confirm the D1 packet
+  form and the host's raw byte-count contract independently before
+  using a raw DCS transfer. Never fabricate a one-byte return.
+
+**TE provider gate.** The DRM count can include reconstructed intervals
+(`drm_vblank.c:334–355,1584`). Prefer a per-output sequence advanced
+only by a qualified rising TE dispatch. Pin delivery, exclude stale
+pending work, snapshot after wake and acquisition, then use a bounded
+condition wait on sequence change or cancellation. Publish the sequence
+before waking. Recheck generation on wake and return a cancellation
+error on teardown. Keep the IRQ path independent of every lock held by
+the waiter. If stale dispatch cannot be excluded or the source depends
+on masked frame-start, leave the provider unbound. No polling or new
+register reads. Avoid nesting `drm_crtc_wait_one_vblank` inside the
+provider. It acquires another reference, takes another baseline and
+uses a one-second timeout here (`drm_vblank.c:1310–1333`).
+
+**Next offline gate.** Model the callback skips, swallowed errors,
+concurrent disable, stale generation and edge between snapshot and
+queueing. Verify exactly one wait per successful cold enable and zero
+on inherited or failed paths. Require balanced PM and source references
+and unchanged pending flip state in every case. The current helper
+tests cover sequencing only. They do not exercise a bound DRM pipeline.
