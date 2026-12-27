@@ -417,3 +417,88 @@ above. Keep frame-start masked. No new register access is implied.
 [te-decode]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2061-L2079
 [te-count]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2364-L2390
 [te-scan]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4039-L4055
+
+### Can start of frame date a TE rise?
+
+**Only with a proven event match and a time bound.** None of the saved
+D1 paths establishes both. Keep the provider unbound and frame-start
+masked. Retain the reset-only wait model and the separate panel handoff.
+
+**Which start?** The [BE status description][sof-status] separates
+output-0 frame-start (bit 0) from TE-SOF (bit 27). Neither bit contains
+time. The [SOF selector][sof-select] describes alternative generation
+points. The [interval descriptions][te-intervals] do not identify
+either interrupt as the exact endpoint of the fall-to-SOF measurement.
+The v95 merged device tree names 22 BE interrupts including output-0
+frame-start and both TE edges, with no separately named TE-SOF leaf.
+This does not exclude internal generation or shared routing.
+
+**Candidate clocks.**
+
+- In D1 `vs_drm.ko`, the optional `disp_sof` trace follows the
+  [software trigger path][sof-request] before the write. It timestamps
+  the request. The [frame-start trace][sof-handler] runs in software
+  after status handling begins. The [combined handler][sof-combined]
+  can reconstruct order when multiple events are pending. Even a
+  correct fence join supplies no hardware capture time.
+- The [stock timing study](../TRIALS-M1-HARDWARE.md#stock-d1-vblank-timing-and-tracing-policy)
+  traced `hwvsync_timestamp` in D1 `android.hardware.composer.drm-hwc3-service`
+  to the DRM vblank reply. The [driver][sof-vblank] can derive vblank
+  from TE itself or from frame-start depending on mode. The former
+  is circular and the latter lacks a counter-cycle identifier.
+- The [scanout getter][sof-position] samples current coordinates.
+  Linux `drm_vblank.c` at `228a3870510e` can estimate the start of
+  active scanout from position and mode timing. No saved D1 contract
+  equates that estimate with the TSTE endpoint in command mode.
+
+**Replay.** Matched all eight frame and 32 TE rows between each direct
+console and DropBox copy. For each complete join, subtracted the
+software trigger probe T from IRQ entry, then compared the pending
+sample and matching CRTC signal on the same monotonic time scale.
+
+| Run | T to IRQ entry (µs) | Entry to sample (µs) | Sample to fence (µs) |
+| --- | ---: | ---: | ---: |
+| v100 retry | 4,320 | 8 | 68 |
+| v101 retry | 4,669 | 13 | 85 |
+| v103 | 4,472 | 14 | 91 |
+| v104 | 4,475 | 12 | 89 |
+
+All four retained full pending words contained frame-start and
+both TE edges with TE-SOF clear. This describes one sample per join.
+It cannot exclude an earlier event. v99 and v102 had no matching
+frame IRQ join. The observed gaps include controller work and
+scheduling. They supply no guaranteed delivery bound.
+
+**Offline acceptance test.** In [synthetic histories](test-dc9x00-te-freshness.py),
+let S be the timestamp of the exact SOF endpoint, R the fall-to-rise
+interval and F the fall-to-SOF interval. Require the same output,
+same falling edge, same capture cycle and a coherent tuple with valid
+clock conversion and no loss, reset or ambiguous wrap. With all terms
+in one time domain, a sufficient test is
+
+```text
+earliest(S) + minimum(R) - maximum(F) - maximum(pin-to-rise-capture lag)
+    > latest(wait baseline)
+```
+
+Include quantization, synchronization and clock conversion errors in
+the bounds. Equality fails. The test shows that even a perfectly
+dated SOF from the next cycle can turn a stale rise into an apparent
+fresh one. An IRQ arrival gives at best an upper bound on the time
+of its cause. A request could give a lower bound only with proven
+causality and cycle identity. Neither is established here.
+
+**Decision for bring-up.** Do not spend another trial repeating these
+markers. Seek a documented capture clock, endpoint definition and
+cycle association with bounded error, or keep TE delivery diagnostic
+only. A calibrated external observation would need a common time
+reference with the wait baseline and a verified panel route. It would
+validate the measured trial only.
+
+[sof-status]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L153-L226
+[sof-select]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L38150-L38159
+[sof-request]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2984-L2998
+[sof-handler]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2301-L2323
+[sof-combined]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2440-L2487
+[sof-vblank]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2522-L2534
+[sof-position]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2399-L2404

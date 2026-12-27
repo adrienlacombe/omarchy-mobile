@@ -21,6 +21,8 @@ immediately.** See [return risks](#return-risks) before staging.
    found no edge timestamp or proven propagation bound in the six
    waits. The [DC9400 timing fields](bringup/README.md#dc9400-te-timing-evidence)
    need an independent time reference and a bound on capture uncertainty.
+   The [SOF audit](bringup/README.md#can-start-of-frame-date-a-te-rise)
+   found no matching hardware capture. Keep TE delivery diagnostic only.
    Leave the [offline model](bringup/README.md#offline-deferred-te-integration-model)
    unbound.
    On reset, complete initialization and the 120 ms wake delay before

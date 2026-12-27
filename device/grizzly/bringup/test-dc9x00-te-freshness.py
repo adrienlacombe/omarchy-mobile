@@ -44,8 +44,46 @@ def check_intervals():
     assert next(iter(observations.values())) == {False, True}
 
 
+def check_sof_anchor():
+    # Normalized synthetic ticks. Bounds include clock conversion and
+    # quantization. Only compare already validated, unwrapped observations.
+    def fresh(sof_low, rise_min, sof_max, pin_lag_max, base_high, *,
+              same_event=True, common_fall=True, intact=True):
+        if not (same_event and common_fall and intact):
+            return False
+        if None in (sof_low, rise_min, sof_max, pin_lag_max, base_high):
+            return False
+        if min(rise_min, sof_max, pin_lag_max) < 0:
+            return False
+        return sof_low + rise_min - sof_max - pin_lag_max > base_high
+
+    # Perfectly dated SOF, same cycle. The two possible rises are -1 and +1.
+    assert not fresh(2, 7, 10, 0, 0)
+    assert fresh(4, 7, 10, 0, 0)
+    # A one-tick uncertainty in any term erases the entire positive margin.
+    for bounds in [(3, 7, 10, 0, 0), (4, 6, 10, 0, 0), (4, 7, 11, 0, 0),
+                   (4, 7, 10, 1, 0), (4, 7, 10, 0, 1)]:
+        assert not fresh(*bounds)
+    assert not fresh(4, 7, 10, None, 0)
+    assert not fresh(None, 7, 10, 0, 0)
+    # Repeating waveform: borrowing the next cycle's SOF moves a stale
+    # rise from -1 to +12 with unchanged relative intervals.
+    next_sof = 2 + 13
+    assert next_sof + 7 - 10 == 12
+    assert not fresh(next_sof, 7, 10, 0, 0, same_event=False)
+    assert not fresh(4, 7, 10, 0, 0, common_fall=False)
+    assert not fresh(4, 7, 10, 0, 0, intact=False)
+    # Even granting one trigger and one corresponding IRQ, both SOFs
+    # fit the same request-to-service bracket. Service is an upper bound.
+    request, service = 1, 9
+    assert request < 2 < 4 < service
+    assert not fresh(request, 7, 10, 0, 0)
+    assert service + 7 - 10 > 0  # false positive for the first history
+
+
 def check():
     check_intervals()
+    check_sof_anchor()
     stock = set()
     posted = set()
     after_clear = set()
@@ -72,7 +110,7 @@ def check():
     # bounds propagation from the pin to the latch.
     assert after_clear == low_high == {(True, False), (True, True)}
     print("TE freshness: early clear and posted issue ambiguous; "
-          "relative intervals ambiguous; latch witnesses do not date the pin")
+          "relative intervals ambiguous; SOF identity and uncertainty checked")
 
 
 if __name__ == "__main__":
