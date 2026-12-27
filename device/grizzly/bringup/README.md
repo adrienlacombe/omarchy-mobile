@@ -632,3 +632,83 @@ and reuse. They enumerate 32,768 five-action schedules across retirement,
 timeout, disable, failed and successful drain, and invalid evidence.
 These schedules test serialized transitions. The separate threaded
 TE suite exercises the wait and cancellation interleavings.
+
+### DC9400 fetch retirement and shutdown
+
+**Keep D1 unbound and frame-start masked.** Neither release condition
+in the [shared owner](#shared-scanout-ownership) has a qualified hardware
+source. This offline review compared the saved D1 `vs_drm.ko` with
+the linked public driver revision. It adds no register accesses.
+
+**What stock disable establishes.** The online path can request
+[trigger stop][drain-trigger]. The [disable sequence][drain-disable]
+waits on software frame and transfer accounting. After timeout it can
+check for missed interrupts and clear the accounting anyway. Even a
+normal [frame-done callback][drain-done] updates display state without
+identifying the last read of a particular mapping. Neither a returned
+disable call nor empty software queues acknowledge that fetch has stopped.
+
+**Front end (FE).** The D1 layer helper and the [public sweep][drain-layer]
+accept zero DMA state plus zero coordinates as disabled. Otherwise they
+look for idle, request done and DMA done. The sweep skips RCD planes
+and missing hardware information can yield success. A zero sample needs
+valid powered hardware, and separate layer samples can become stale
+while another trigger or queued request can restart reads.
+
+A stronger candidate is the pair of 32-bit request and final read
+response (RLAST) totals for each ordinary layer, 0–5 on [FE0][drain-fe0]
+and 8–13 on [FE1][drain-fe1]. The headers disclaim a reset value despite
+the generated zero constants. Some comments point to layer 0 even for
+other layers. Confirm the pairing, units and precise counting point
+with a hardware contract before using them.
+
+1. Establish an independently empty baseline for each pair. Keep both
+   starting values in the same uninterrupted counting epoch. Reject
+   reset, lost power, saturation, invalid samples and uncertain ordering.
+2. Require an acknowledged issue freeze covering buffered requests,
+   both halves of a split path, automatic restarts and reprogramming.
+   Only then compare totals. Each accepted burst must increment one
+   request and each accepted final beat exactly one corresponding last.
+3. Under those assumptions, if counters wrap modulo 2^32 and outstanding
+   bursts are strictly below 2^32, `(delta_requests - delta_lasts) mod 2^32`
+   equals the remaining count. Zero proves drain only at that boundary.
+   Account for prefetch, compression metadata, auxiliary readers, RCD,
+   faults and retries or exclude them by construction. Exclude writeback
+   or prove its writes complete separately.
+
+**Backend (BE) and power.** The [recorded customer ID](../TRIALS-M1-HARDWARE.md#attended-stock-d1-dc-customer-id-result)
+selects layout 0x20000005. The D1 binary uses the 0x32a offsets for its
+[BE idle test][drain-be]. Under the [matched layout](../TRIALS-M1-HARDWARE.md#offline-d1-wrapper-q-channel-debug-selector)
+the sampled location is bypass control with only bit 0 readable. A low
+bit 14 cannot establish idle. The [suspend path][drain-suspend] can
+warn and proceed to resets and isolation. [Reset helpers][drain-reset]
+can also warn without propagating failure. There is no demonstrated
+guarantee that reset retires outstanding bus transactions. Do not copy
+this sequence as a shutdown acknowledgement.
+
+**Binding requirements.** For a live flip, require independent matching
+latch evidence and proof the old mapping is unreachable and drained.
+Aggregate totals cannot identify which buffer still has a read in flight.
+For recovery, drain diagnostic ownership, block submissions and obtain a
+fresh stop ticket. Keep power, mappings and necessary completion/error
+handlers available through issue freeze and bus drain. Require independent
+BE, link and panel quiescence. Mask and synchronize remaining interrupt
+paths and deferred work, check pending and overflow state, then revalidate
+the ticket before release. On any unknown, retain resources and retry
+with a new ticket. Model these separate evidence requirements before
+adapting them to the synthetic stop and quiet inputs.
+
+Run `python3 test-dc9x00-retirement.py`. The bounded histories exercise
+late issue, independent counter offsets, wrap, unseen readers, buffer
+ambiguity and delayed output drain. They test the assumptions without
+establishing silicon behavior.
+
+[drain-trigger]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2588-L2627
+[drain-disable]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L809-L921
+[drain-done]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2325-L2349
+[drain-layer]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L3195-L3273
+[drain-fe0]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h#L1054-L1215
+[drain-fe1]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe1.h#L1027-L1188
+[drain-be]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L6345-L6383
+[drain-suspend]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L105-L179
+[drain-reset]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L3042-L3129

@@ -18,6 +18,9 @@ immediately.** See [return risks](#return-risks) before staging.
 ## Next steps
 
 1. **Qualify stop and fetch retirement before binding D1.** The
+   [DC9400 retirement audit](bringup/README.md#dc9400-fetch-retirement-and-shutdown)
+   found no qualified issue stop, read drain or backend idle proof.
+   Keep the driver unbound and frame-start masked. The
    [shared owner](bringup/README.md#shared-scanout-ownership) keeps
    power and mappings pinned across panel teardown and flip recovery
    in offline tests. The [first-transfer review](bringup/README.md#first-scanout-with-diagnostic-te)
