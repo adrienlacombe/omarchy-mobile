@@ -13067,3 +13067,42 @@ software return codes were compatible with every synthetic combination.
 Native and sanitized tests covered missing samples, failed reads,
 transition ordering, mixed tasks, loss and overflow. Actual sampling
 and branch selection remain unknown until an attended run.
+
+###### Attended v107 lane observations
+
+One approved attempt at fork revision `bc10723` answered the
+[route question](#offline-v107-lane-observations). All 11 LP rows
+and 13 DX rows agreed on a direct disable from high speed. The
+two successful lane reads in `mipi-dsi2h.ko` belonged to earlier
+ULPS transitions, outside the final suspend interval.
+
+At 55.924805 s the entry sample had no stop bits and all five
+active-low ULPS indications asserted. At 56.070056 s the exit
+sample had all five stop bits and no ULPS indications asserted.
+That sample preceded the override change and settling delay.
+It was already 349.928 ms old at suspend entry and 350.752 ms old
+at the PHY power-off call. No frequency-change marker appeared.
+
+Suspend began at 56.419984 s. The host poll began at 56.419992 s
+and the read succeeded with idle core status. The deadline branch
+did not run. Power-off at 56.420808 s enclosed both successful
+`mipi-cdphy.ko` updates. The framework returned zero at 56.420879 s.
+As in v106, the next full reset followed DRM postclose in `vs_drm.ko`.
+There was no lane sample during disable or after power-off. Neither
+the earlier stop bits nor software success establish physical shutdown.
+Keep frame-start masked, resources pinned and the driver unbound.
+
+All five suspend sweeps accepted zero pairs across twelve layers.
+The matching CRTC fence signal fell inside IRQ 387 on the frame
+path. The panel wait timed out and TE attribution remained ambiguous.
+Fetch retirement and visible scanout remain unproven.
+
+The direct console matched the trial tag. The new Android DropBox
+entry omitted the early tag but matched the final 65,536 bytes
+including all 157 diagnostic rows. A fresh nine-partition backup
+verified in both standalone and shared-store form. Both vendor boot
+readbacks verified. The guard covered five parents
+and nine targets. All 131,027,802 payload bytes verified. Warm return
+was requested at 120.005067 s. Fastboot recorded Volume Down and
+one B attempt with retries falling from three to two. Stock A matched
+the enforcing D1 baseline. This closes the attended check.

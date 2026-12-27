@@ -5,11 +5,11 @@
 
 ## Where it stands
 
-[v107](#v107-passive-lane-check) is built offline. The
-[PHY audit](bringup/README.md#physical-stop-evidence-after-v106)
-found no independent final lane acknowledgement in stock power-off.
-Keep the output off. The remaining stock question is which low-power
-path ran and what it sampled before disable.
+[v107](TRIALS-M1.md#attended-v107-lane-observations) took the direct
+high-speed disable path. All five stop bits were set on ULPS exit
+350.752 ms before power-off. No fresh lane sample covered shutdown.
+The [PHY audit](bringup/README.md#physical-stop-evidence-after-v106)
+still applies. Keep output off and frame-start masked.
 
 [v106](TRIALS-M1.md#attended-v106-reset-and-dsi-shutdown) traced both
 full resets to DRM postclose. The last DSI read succeeded with idle
@@ -85,6 +85,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v107 passive lane check
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v107-lane-observations).
 
 [Scope and stopping rule](TRIALS-M1.md#offline-v107-lane-observations).
 Keep all power, guard, reset, trigger and interrupt settings unchanged.
