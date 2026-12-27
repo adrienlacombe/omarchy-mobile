@@ -5,10 +5,12 @@
 
 ## Where it stands
 
-[v103](TRIALS-M1.md#attended-v103-frame-start-send-and-later-software-delivery)
-matched the output-0 fence to frame-start despite an earlier panel
-vblank timeout. Stock A recovered. The [series summary](TRIALS-M1.md#what-the-series-established-for-mainline)
-separates the stock result from the remaining mainline work.
+[v104 and v105](TRIALS-M1.md#panel-and-suspend-results) closed the
+reset wait and suspend checks. Defer the first TE dependency on reset
+until the panel has initialized and woken. Preserve enabled handoff.
+Stock accepted zero layer readings during suspend. Mainline still
+needs proof that fetches stop and outstanding reads finish.
+Both trials returned to stock A.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -16,26 +18,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Close the panel wait investigation.** Offline review of D1
-   `panel-gs-pkcgda.ko` and `gs-panel.ko` places the normal TE enable
-   and sleep exit requests after the wait on the reset path. The
-   120 ms sleep-exit delay follows dispatch and cannot explain the
-   earlier timeout. The [v104 collector](https://github.com/adrienlacombe/omarchy-mobile/commit/e355f8ae21295abcc6533a729f0d76f7a4185d11)
-   corrects software fence classification. [Saved replay](https://github.com/adrienlacombe/omarchy-mobile/commit/a2f635173ccc21d1c7e8ebcaffbaa237decdcff2)
-   preserved the v103 match. Earlier logs lack sender detail.
-
-   Allow at most one v104 attempt after separate approval and a fresh,
-   verified nine-partition backup. On one reset task, look for a stalled
-   vblank count, wait return, both successful host writes in order and
-   the sleep interval. If confirmed, test deferring the first mainline
-   TE wait until initialization and wake complete. Treat an already
-   enabled panel separately. An earlier count advance calls for review
-   of the wait condition. A write error calls for transport review.
-   Host success alone cannot establish panel receipt.
-
-   End this series after that attempt, including a failed boot, skipped
-   reset or incomplete trace. Record those as inconclusive. Verify
-   return to stock A. No automatic retry or timeout extension.
+1. **Keep live scanout gated.** The panel series ended after one v104
+   attempt. The separate v105 suspend check also ended after one
+   attempt. No repeat is planned. Qualify transfer timing, latch
+   identity and safe shutdown offline. Keep buffers mapped and power
+   available until all readers have stopped and responses have drained.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed on unknown latch identity. Qualify the BE interrupt bank
    separately before access. Keep mainline frame-start masked and DSI0

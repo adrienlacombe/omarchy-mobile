@@ -12,7 +12,7 @@ identifies which shadow update latched or proves visible scanout.
 Keep mainline frame-start masked until the interrupt bank and update
 identity are independently established.
 
-Panel handoff and reset need separate tests. In ten saved boots the
+Panel handoff and reset need separate tests. In ten pre-v104 boots the
 two that reported an enabled panel at boot woke during the vblank
 wait. The other eight timed out. Only v102 and v103 traced preparation.
 On the stock reset path the wait precedes normal TE enablement and
@@ -23,10 +23,27 @@ Intermittent UFS startup failures can stop the fixture before Composer.
 Dedicated UFS trials ended without establishing a common cause.
 Keep the storage guard and timeouts unchanged.
 
-See the [final panel question and stopping rule](BRINGUP-M1.md#next-steps).
-Future entries here should give the result, driver implication and
-recovery outcome in a few paragraphs, linking to the exact fork commit
-for build-specific probes, replay tests and detailed analysis.
+## Panel and suspend results
+
+**v104.** After correcting the [software fence classifier](https://github.com/adrienlacombe/omarchy-mobile/commit/e355f8ae21295abcc6533a729f0d76f7a4185d11)
+and [replaying saved traces](https://github.com/adrienlacombe/omarchy-mobile/commit/a2f635173ccc21d1c7e8ebcaffbaa237decdcff2),
+the [single reset attempt](https://github.com/adrienlacombe/omarchy-mobile/commit/3c36d316ceb4f65167083a2223bc9ac1e3e4eaec)
+timed out waiting for vblank after about 102 ms. The host then
+reported success for TE enable and sleep exit, followed by the
+120 ms wake delay. Panel receipt remains unproven. This ends the
+panel series. On reset, finish initialization and wake before
+waiting for TE. Preserve the already-enabled handoff path.
+
+**v105.** A [separate suspend check](https://github.com/adrienlacombe/omarchy-mobile/commit/88ae22febdb98711c598dc98969d52f536f34c9a)
+found five sweeps in which stock accepted all-zero samples across
+all twelve layers. The first sweep after fence disable began 250 µs
+after its return. Neither those samples nor the [layer interrupts](https://github.com/adrienlacombe/omarchy-mobile/commit/42b612b2546c71832532df8bcf0858a6b8bead6f)
+establish safe buffer reuse. Require independent evidence for
+stopping new reads and draining outstanding ones.
+
+Each trial had separate approval, a fresh verified nine-partition
+backup and one B boot. Both returned to verified stock A. Keep
+[the remaining work](BRINGUP-M1.md#next-steps) offline.
 
 ## Trial index
 
