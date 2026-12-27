@@ -5,10 +5,11 @@
 
 ## Where it stands
 
-[v103](TRIALS-M1.md#attended-v103-frame-start-send-and-later-software-delivery)
-matched the output-0 fence to frame-start despite an earlier panel
-vblank timeout. Stock A recovered. The [v103 analysis](TRIALS-M1.md#offline-v103-software-delivery-and-panel-wait-ordering)
-separates the stock result from the remaining mainline work.
+[v104](TRIALS-M1.md#attended-v104-reset-wait-and-normal-initialization)
+confirmed that the stock reset path timed out before normal TE enable
+and sleep exit. Stock A recovered. The dedicated panel-wait series is
+closed. The [mainline sequence](bringup/README.md#deferred-panel-wait)
+has passed offline tests. Hardware integration remains open.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -16,26 +17,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Close the panel wait investigation.** Offline review of D1
-   `panel-gs-pkcgda.ko` and `gs-panel.ko` places the normal TE enable
-   and sleep exit requests after the wait on the reset path. The
-   120 ms sleep-exit delay follows dispatch and cannot explain the
-   earlier timeout. The [v104 collector](https://github.com/adrienlacombe/omarchy-mobile/commit/e355f8ae21295abcc6533a729f0d76f7a4185d11)
-   corrects software fence classification. [Saved replay](https://github.com/adrienlacombe/omarchy-mobile/commit/a2f635173ccc21d1c7e8ebcaffbaa237decdcff2)
-   preserved the v103 match. Earlier logs lack sender detail.
-
-   Allow at most one v104 attempt after separate approval and a fresh,
-   verified nine-partition backup. On one reset task, look for a stalled
-   vblank count, wait return, both successful host writes in order and
-   the sleep interval. If confirmed, test deferring the first mainline
-   TE wait until initialization and wake complete. Treat an already
-   enabled panel separately. An earlier count advance calls for review
-   of the wait condition. A write error calls for transport review.
-   Host success alone cannot establish panel receipt.
-
-   End this series after that attempt, including a failed boot, skipped
-   reset or incomplete trace. Record those as inconclusive. Verify
-   return to stock A. No automatic retry or timeout extension.
+1. **Integrate the deferred wait when the D1 driver is available.**
+   On reset, complete initialization and the 120 ms wake delay before
+   sampling a fresh TE baseline on an active CRTC. Preserve the existing
+   already-enabled handoff. Verify a TE-backed source and balanced
+   runtime power and vblank references before binding the helper.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed on unknown latch identity. Qualify the BE interrupt bank
    separately before access. Keep mainline frame-start masked and DSI0
@@ -48,7 +34,7 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v104 runbook
 
-This is a checklist for the [single remaining question](TRIALS-M1.md#offline-v104-saved-replay-and-stopping-rule).
+**Closed after one attempt.** Historical checklist for the [v104 question](TRIALS-M1.md#offline-v104-saved-replay-and-stopping-rule).
 The offline build grants no device approval. Keep the mainline interrupt
 mask, guard and 120-second return unchanged.
 

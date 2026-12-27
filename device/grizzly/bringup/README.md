@@ -159,3 +159,29 @@ evidence passes validation. A failed reference acquisition has no wait
 sample, so clipped detail alone preserves that error. Warning flags
 and cross-CPU ties still take precedence. Clipped sampled waits remain
 ambiguous. These diagnostics cannot establish a latched frame.
+
+## Deferred panel wait
+
+The [v104 reset trace](../TRIALS-M1.md#attended-v104-reset-wait-and-normal-initialization)
+places the wait before normal initialization in D1 `panel-gs-pkcgda.ko`
+and `gs-panel.ko`. The offline [panel helper](dc9x00-panel.h) changes
+that order. No D1 hardware provider is bound. Run
+`python3 test-dc9x00-paths.py` for the panel and flip simulations.
+
+1. Serialize the modeset in sleepable context with runtime power held.
+   Select the path from confirmed live panel state. An enabled panel
+   delegates to the existing handoff alone. Unknown state stops here.
+2. On reset, call `dc9_panel_enable` for preparation and reset, TE
+   enable, sleep exit, at least 120 ms of settling and remaining init.
+   Adapt the two writes to report raw D1 byte counts. A zero status
+   from a normalized DSI wrapper cannot verify the transfer length.
+3. After CRTC activation call `dc9_panel_first_te` outside the event
+   lock. Pin a TE-backed vblank source, sample a fresh count and wait
+   once for advancement. The provider must check the count when
+   entering its bounded wait to cover an edge before queueing.
+   Release the reference even on timeout or interruption.
+4. Record `DC9_TE_MISSED` as a diagnostic only. A failed transfer,
+   acquisition error or spurious wake without advance fails the path.
+   The caller must unwind power and panel state before reinitializing
+   the context. Neither wait outcome delivers a flip or proves latch
+   identity or visible scanout. Frame-start stays masked.

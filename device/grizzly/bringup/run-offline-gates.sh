@@ -29,6 +29,7 @@ gate() {
 if command -v shellcheck >/dev/null 2>&1; then
     gate 'shell syntax'        shellcheck -s sh stock-composer-frame.sh
 fi
+gate "mainline display paths" python3 test-dc9x00-paths.py
 gate 'initramfs delta check'   python3 check-initramfs-delta.py --self-test
 gate 'v101 build validation' python3 test-v101-build.py
 gate 'probe mutations'        python3 check-frame-sites.py --self-test
