@@ -24,6 +24,7 @@ enum dc9_panel_phase {
 	DC9_WAITING,
 	DC9_TE_SEEN,
 	DC9_TE_MISSED,
+	DC9_TE_UNAVAILABLE,
 	DC9_FAILED,
 };
 

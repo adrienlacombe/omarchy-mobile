@@ -17,9 +17,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Model shared scanout ownership before binding D1.** The
-   [first-transfer review](bringup/README.md#first-scanout-with-diagnostic-te)
-   found that panel teardown can outpace flip recovery. Block live
+1. **Qualify stop and fetch retirement before binding D1.** The
+   [shared owner](bringup/README.md#shared-scanout-ownership) keeps
+   power and mappings pinned across panel teardown and flip recovery
+   in offline tests. The [first-transfer review](bringup/README.md#first-scanout-with-diagnostic-te)
+   identifies the hardware evidence still needed. Block live
    submission until transfer timing, completion and fetch retirement
    are independently qualified. The [freshness audit](bringup/README.md#te-freshness-before-binding-d1)
    found no edge timestamp or proven propagation bound in the six

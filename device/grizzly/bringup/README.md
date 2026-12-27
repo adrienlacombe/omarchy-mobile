@@ -575,15 +575,60 @@ while the flip still owns its event. The panel helper checks its own
 owner and pin only. The test explicitly orders recovery before
 power-down. It does not implement a shared lifetime guard.
 
-**Next offline step.** Model one owner across panel, flip, runtime
-power and buffer pins. Check readiness before any possible START,
-including vblank acquisition. Keep missing diagnostic data distinct
-from panel or transport failure. On an uncertain trigger or timeout,
-block reuse and teardown until quiescence is proven. Exercise
-cancellation before and after submission, failed stop, late completion
-and duplicate cleanup. This work can proceed without another boot.
+The [shared owner](#shared-scanout-ownership) below closes this gap
+in the offline model. Use it for combined lifetime tests.
 
 [scan-arm]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1649-L1689
 [scan-mode]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4352-L4386
 [scan-submit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L1811-L1831
 [scan-done]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2325-L2349
+
+
+### Shared scanout ownership
+
+[dc9x00-scanout-model.h](dc9x00-scanout-model.h) models one output and
+one submission per powered lifetime. It has no hardware provider, IRQ
+enable or register operations. Frame-start remains masked. The pins
+represent exclusive reservations of already mapped buffers. Actual
+DMA mapping, power, completion and stop guarantees remain unverified.
+
+**Entry.** Serialize the shared transitions under one lock. Keep panel
+work, waits and hardware drain outside the lock. Use the shared entry
+points for flip and teardown. Do not separately submit or finish the
+embedded flip. Before any possible START, including vblank acquisition,
+require independent proof of transfer timing, completion capability and
+a safe stop path. Actual D1 evidence fails this preflight. The tests
+supply synthetic proofs. An idle cold start may omit the prior buffer.
+Handoff must reserve the inherited mapping and skip reset and TE wait.
+
+**Submission.** Acquire both mappings and a scanout power hold before
+panel setup. Publish the panel callback results and check active state
+and quiescence. A rejected submission leaves the event with its caller.
+A trigger error after event transfer enters recovery because fetch may
+have started. The caller must end panel work even after cancellation.
+A missing diagnostic observer can be recorded only on a submitted,
+ready cold path before any wait. It never substitutes for the
+independent preflight or converts a failed acquisition to success.
+
+| Transition | Event and resource ownership |
+| --- | --- |
+| TE absent, missed or observed | End diagnostic ownership only. Keep the pending flip, both mappings and power. |
+| Independent matching latch and old fetch retired | Complete once, release the prior pin and retain the displayed mapping and power. |
+| Timeout, trigger failure or disable | Cancel and wake the waiter. Reject late success and keep outstanding resources. |
+| Diagnostic owner and reference drained | Issue one stop ticket. Perform stop and drain outside the lock. |
+| Failed or unknown stop | Keep remaining pins, power and pending event. Retry with a new ticket. Without proof, stay blocked. |
+| Verified stop and quiescence | Recheck generation and ticket, deliver any pending error once, then release remaining pins and power. |
+
+A generation covers cancellation before submission as well as late
+callbacks after reuse. A flip cookie identifies the submitted event.
+A drain ticket identifies one recovery attempt. Collect evidence after
+ticket issue and never relabel an earlier sample. No identifier permits
+wrap or establishes hardware identity by itself.
+
+**Verification.** Run `python3 test-dc9x00-paths.py`. The [shared
+tests](test-dc9x00-scanout.c) check preflight rejection, callback failure,
+handoff, cancellation, observer outcomes, failed trigger, stale recovery
+and reuse. They enumerate 32,768 five-action schedules across retirement,
+timeout, disable, failed and successful drain, and invalid evidence.
+These schedules test serialized transitions. The separate threaded
+TE suite exercises the wait and cancellation interleavings.

@@ -22,6 +22,7 @@ struct dc9_pipeline {
 	unsigned long long generation;
 	unsigned long long sequence;
 	int powered;
+	int scanout_hold; /* Only the shared owner may release this. */
 	int owner;
 	int stopping;
 	int ready;
@@ -177,7 +178,8 @@ static inline int dc9_end(struct dc9_pipeline *d, int result)
 		result = -ECANCELED;
 	if (!result && !d->error && d->panel.phase != DC9_INHERITED &&
 	    (!d->consumed || (d->panel.phase != DC9_TE_SEEN &&
-			      d->panel.phase != DC9_TE_MISSED)))
+			      d->panel.phase != DC9_TE_MISSED &&
+			      !(d->scanout_hold && d->panel.phase == DC9_TE_UNAVAILABLE))))
 		result = -EIO;
 	if (result)
 		d->error = result;
@@ -189,7 +191,7 @@ static inline int dc9_end(struct dc9_pipeline *d, int result)
 /* Only after cancellation and owner drain. Keep the epoch across resets. */
 static inline int dc9_power_down(struct dc9_pipeline *d)
 {
-	if (!d->stopping || d->owner || d->pinned)
+	if (!d->stopping || d->owner || d->pinned || d->scanout_hold)
 		return -EBUSY;
 	*d = (struct dc9_pipeline){ .generation = d->generation,
 				    .sequence = d->sequence, .panel.ctx = d->panel.ctx };
