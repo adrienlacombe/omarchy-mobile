@@ -276,3 +276,90 @@ provider must independently prove freshness at observation, exclude
 stale pending hardware and retain context lifetime through IRQ drain.
 A generation tag alone cannot classify an old edge first observed after
 re-enable. Keep the provider unbound until those conditions are met.
+
+### TE freshness before binding D1
+
+**Decision.** Leave the provider unbound and frame-start masked. The
+model's `fresh` argument is a provider obligation. A dispatch timestamp,
+a new wait generation or a vblank count change alone cannot justify it.
+Keep the [existing clear order](../TRIALS-M1.md#offline-v101-te-arming-and-pending-clears-around-start).
+No extra reads, polling, IRQ changes or timeout extensions are needed
+for this analysis.
+
+**Route and lifetime.** Identify the [output-0 rising source](../TRIALS-M1.md#offline-v99-panel-wake-outside-the-frame-start-irq)
+by controller and input. Rising and falling use input 9 on different
+controllers. Linux IRQ numbers vary. In D1 `vs_drm.ko`, several paths
+can consume common BE status. A leaf number alone cannot classify a
+sample. A mixed word does not establish edge order.
+
+In the local kernel branch at `4f70b09d5198`,
+`drivers/irqchip/irq-google-malibu-sgia.c` snapshots enabled pending
+inputs under its lock, then releases it before child dispatch. A parent
+can hold a snapshot while the child is idle. Level sources clear at the
+peripheral. The chip state callback supports masked state only. The
+`kernel/irq/manage.c` synchronization path at `228a3870510e` waits for
+handlers and optionally queries active state. A child drain cannot
+exclude a saved parent snapshot or an uncleared peripheral bit. Use
+synchronization for teardown outside locks needed by the handler.
+Retain context through all producer and deferred-work drains. Never
+stamp an old queued record with the generation at delivery.
+
+**Saved evidence.** Re-decoded the compact wait field from each direct
+console after matching all eight frame and 32 TE rows to its Android
+DropBox copy. Times below are microseconds relative to the baseline.
+All six detail lists clipped. Counts describe the recorded wait only.
+
+| Capture | Final comparison | First TE-bearing sample | Bank reads | Count additions / wakes |
+| --- | ---: | ---: | ---: | ---: |
+| v99 | 6,017 | 5,961 | 1 | 1 / 1 |
+| v100 retry | 102,667 | none | 0 | 0 / 0 |
+| v101 retry | 101,889 | none | 0 | 0 / 0 |
+| v102 | 7,756 | 7,694 | 1 | 1 / 1 |
+| v103 | 101,392 | none | 0 | 0 / 0 |
+| v104 | 100,560 | none | 0 | 0 / 0 |
+
+Neither wake supplies an in-window low sample before the high sample.
+Zero reads leave status unknown. The [v102 wake](../TRIALS-M1.md#attended-v102-panel-handoff-and-resume-with-a-rising-te-wake)
+was a handoff. The [v104 wait](../TRIALS-M1.md#attended-v104-reset-wait-and-normal-initialization)
+preceded wake initialization. None tests the deferred cold path.
+
+**What would qualify.** Define the boundary after wake, activation,
+source acquisition and submission, under the same serialization as
+source observation. Prefer an independent rising capture timestamp
+in a known clock domain. Require its earliest possible time to exceed
+the latest possible baseline, accounting for conversion uncertainty,
+counter wrap and reset. Reject missing epochs, overflow and ambiguous
+routes. No such capture is established for D1 here.
+
+The [bounded histories](test-dc9x00-te-freshness.py) separate a physical
+edge from the peripheral setting its latch. Under stable power and routing,
+a single genuine rising producer, ordered coherent observations and no
+replay, either of these could establish a **new latch assertion**:
+
+- An existing observation of rising status low after the baseline and a
+  later high observation from the same source.
+- A proven effective clear after the baseline followed by a high sample.
+  A posted write request alone fails this test. The observed early clear
+  allows a rise between clear and baseline.
+
+Both allow an older physical edge still propagating to the latch. A
+documented upper bound on that propagation plus an exclusion interval
+covering the bound before the low or clear witness could close that gap.
+Handler latency, nominal refresh period and dropping the first IRQ
+supply no such bound. A stale parent delivery cannot qualify by itself.
+Stamp only at a qualifying observation and recheck cancellation at
+completion. Missing proof must keep the source unavailable.
+
+**Timing sources checked.** In saved D1 `gs-panel.ko`, the panel
+waits use DRM vblank and the TE rate reporting paths refer to mode
+refresh. In `vs_drm.ko`, the hardware-named vblank getter returns
+a per-output count. None of these observations identifies a physical
+edge timestamp. The local Malibu SGIA implementation has no per-edge
+timestamp in its dispatch path. This leaves other hardware capabilities
+open.
+
+**Next evidence needed.** Look for a documented output-0 edge capture
+or a specified pin-to-latch bound and ordered status semantics for the
+actual power mode. Until then retain separate diagnostic labels for
+handler delivery, latch observation and physical edge. Preserve handoff
+and independent flip ownership.
