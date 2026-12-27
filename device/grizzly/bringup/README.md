@@ -672,6 +672,91 @@ before proposing a dedicated hardware test.
 [pat-direct]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2588-L2627
 [pat-off]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L849-L859
 
+### Layerless blender to DSI0
+
+**Keep the output off and frame-start masked.** The candidate is a
+cold, isolated output 0 feeding constant color through the blender,
+post-processing, DSC, DSI0 and the ready panel. Preserve any active
+handoff. Neither production of pixels with zero layers nor a safe
+unwind has been established. These are separate requirements.
+
+**Reader isolation.** The [blend check][ll-check] can pass its plane
+loops with no assigned planes. The [atomic path][ll-atomic] processes
+plane changes, and [plane disable][ll-disable] handles individual
+sources. The [hardware update][pat-dirty] skips clean state. The nearby
+plane-feature disable deals with security state, consistent with saved
+D1 `vs_drm.ko`. An empty commit cannot certify that both front ends,
+cursor, RCD, masks and auxiliary or metadata readers are inactive.
+Exclude inherited and queued work, writeback and competing outputs
+independently. A zero bandwidth vote would supply no such guarantee.
+
+**Geometry.** With a size property and a mode change the
+[mode default][ll-check] can populate the blend dimensions. The
+[forwarding helper][ll-size] separately requires the BLD size capability.
+The [public output-0 description][pat-info] omits that bit despite
+supporting scaling and patterns. In replay, the default populated
+1280 × 2856 but forwarded nothing with the bit unset. Enabling the bit
+in the mock forwarded the size once. Zero height was rejected.
+[Panel timing and image dimensions][ll-image] have separate setters.
+[Writeback scaling][ll-wb] also sets image dimensions when enabled,
+outside this candidate. The replay does not validate the mode against
+hardware limits or establish that explicit image dimensions are needed.
+Obtain the zero-layer timing and pixel-source contract before START.
+
+**Transport.** For the [saved full-resolution example][ll-mode] at
+120 Hz, active RGB888 alone needs 10.528 Gbit/s against 5.560 Gbit/s
+gross on four lanes. Two 640-byte chunks per line at 8 bits per pixel
+need 3.509 Gbit/s. This leaves arithmetic headroom only. Verify slice
+timing, packet overhead, clocks, panel configuration and matching
+[DPU compression][ll-dsc] and [host input format][ll-format].
+The generic `dw-mipi-dsi2.c` at Linux revision `228a3870510e` selects
+RGB in its IPI setup. Sending a panel PPS alone cannot bridge that gap.
+
+**Shutdown counterexample.** The [display disable path][pat-off]
+clears the pattern before trigger stop. A pending timeout can clear
+software state without establishing a drain. The DSC status helper
+provides no success criterion for idle. Even granting perfect host
+FIFO visibility, an empty sample can precede a delayed last pixel
+packet or a final panel command. The [host wait][ll-wait] returns
+the status value and discards the poll error. With a simulated first
+read error leaving the initial zero intact, the result looked idle.
+With a busy timeout the [disable path][ll-off] reported busy and
+still requested PHY power-off and exit. Saved D1 `mipi-dsi2h.ko`
+also proceeds past the busy diagnostic to PHY shutdown and returns
+success from runtime suspend. This is static control flow. No failure
+on the phone is inferred.
+
+A safe design must prevent trigger replay and new work, drain the
+backend and DSC while powered, finish any required panel commands
+with the link available, then close both input paths. Require fresh,
+error-free host idle after the final arrivals, confirmation of physical
+lane stop and a safe panel state before releasing power. Keep isolation
+through pattern clear. On stale evidence, error or timeout retain
+resources. A hold alone cannot cover the 120-second restart, so an
+independent safe rollback is required before a trial.
+
+**Reproduce offline.** Run
+`python3 test-dc9x00-layerless.py /path/to/dw-mipi-dsi2h.c /path/to/9x00`
+with the linked public host and `vs_dc_post.c` revisions. The test
+checks source hashes and compiles selected helpers with simulated
+state, poll results and power calls. It also examines all 5,040 event
+orders for one last pixel packet and command, filtering impossible
+histories. Closing just one input still admits premature power-off.
+Closing both before a perfect idle sample proves completion within
+this model only. Physical stop remains a separate condition.
+
+[ll-check]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L1252-L1320
+[ll-atomic]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/vs_drm_atomic.c#L409-L450
+[ll-disable]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_pre.c#L1022-L1065
+[ll-size]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L922-L946
+[ll-image]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4398-L4417
+[ll-wb]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/writeback/vs_dc_writeback.c#L112-L131
+[ll-mode]: ../TRIALS-M1-HARDWARE.md#stock-cgyda-compression-and-mainline-dsi2-reuse
+[ll-dsc]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/display_compress/vs_dc_dsc.c#L691-L742
+[ll-format]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L2111-L2125
+[ll-wait]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L411-L430
+[ll-off]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L1997-L2108
+
 ### One immutable reserved image
 
 **A reservation can defer reuse of one buffer during a powered session.

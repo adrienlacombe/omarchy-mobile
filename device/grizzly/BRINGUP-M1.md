@@ -28,9 +28,11 @@ immediately.** See [return risks](#return-risks) before staging.
    The [reserved image review](bringup/README.md#one-immutable-reserved-image)
    rules out relying on a reservation alone through timed restart.
    The [blender replay](bringup/README.md#first-light-with-a-blender-pattern)
-   isolated pattern programming from mask addresses. A live test still
-   needs a proven layerless stream, inactive memory readers and a safe
-   stop. Keep the output off.
+   isolated pattern programming from mask addresses. The
+   [layerless path review](bringup/README.md#layerless-blender-to-dsi0)
+   found a separate blender size gate and reproduced PHY power-off on
+   a simulated busy timeout. Require a proven zero-layer stream, inactive
+   readers and safe shutdown. Keep the output off.
    The [layer completion review](bringup/README.md#independent-layer-completion-after-v105)
    found a separate front-end signal but no generation or guarantee of
    final response ordering. Keep it diagnostic only.
