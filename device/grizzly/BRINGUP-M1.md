@@ -5,9 +5,10 @@
 
 ## Where it stands
 
-[v106](#v106-passive-reset-and-dsi-check) is verified offline only.
-It checks which stock path requested each full reset and whether
-DSI and PHY return codes agree with the power-off log.
+[v106](TRIALS-M1.md#attended-v106-reset-and-dsi-shutdown) traced both
+full resets to DRM postclose. The last DSI read succeeded with idle
+status and both PHY updates returned zero. The final reset came after
+power-off. Physical lane stop and safe rollback remain unproven.
 
 [v105](TRIALS-M1.md#attended-v105-suspend-layer-decisions) confirmed
 that stock accepted all-zero samples across all twelve layers before
@@ -78,6 +79,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v106 passive reset and DSI check
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v106-reset-and-dsi-shutdown).
 
 [Question and evidence limits](TRIALS-M1.md#offline-v106-reset-and-dsi-shutdown).
 Keep the mainline driver unbound and frame-start masked. No new MMIO

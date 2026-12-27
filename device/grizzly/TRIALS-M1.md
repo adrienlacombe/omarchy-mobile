@@ -12993,3 +12993,39 @@ Native and sanitized synthetic replays checked the deadline path,
 read errors, failed field updates, missing or overlapping rows, mixed
 tasks and overflow. Actual registration and observed results require
 the [attended check](BRINGUP-M1.md#v106-passive-reset-and-dsi-check).
+
+###### Attended v106 reset and DSI shutdown
+
+One approved attempt at fork revision `a05263e` answered the
+[reset caller question](#offline-v106-reset-and-dsi-shutdown).
+All 13 DX rows formed complete, ordered sequences. In `vs_drm.ko`
+both observed full resets followed DRM postclose. The first ran
+before the recorded modeset and the second after PHY power-off.
+Neither came through the explicit reset ioctl or the full reset
+branch of runtime suspend. This does not exclude partial resets.
+
+The `mipi-dsi2h.ko` poll started at 56.434782 s. The last read
+succeeded, core status was zero and the deadline branch did not
+run. The power-off call at 56.434793 s enclosed both observed
+`mipi-cdphy.ko` field updates. Both updates and the PHY framework
+returned zero. The framework returned at 56.434827 s, 45 µs after
+poll entry. On the same task the next postclose reset call followed
+23.391 ms later and the FE0 call followed 29.113 ms after framework
+return. The late reset cannot justify the earlier power release.
+
+All five suspend sweeps accepted zero pairs on twelve layers. The
+fourth started 170 µs after the PHY return. The matching CRTC fence
+signal fell inside IRQ 387 on the frame path. The panel wait timed
+out and TE attribution remained ambiguous. These software observations
+do not establish lane stop, reader isolation, fetch retirement or
+visible scanout. Keep frame-start masked and the driver unbound.
+
+The direct console matched the private trial tag. The fresh Android
+DropBox entry contained its exact final 65,536 bytes including all
+152 diagnostic rows, but omitted the early tag. Both nine-partition
+backups and both vendor boot readbacks verified. The guard covered
+five parents and nine targets. The payload verified all 131,027,802
+bytes. Warm return was requested at 120.005403 s. Fastboot recorded
+Volume Down and one B attempt, with retries falling from three to
+two. Android on stock A matched the enforcing D1 baseline. This
+closes the attended check.
