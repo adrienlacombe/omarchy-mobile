@@ -3,6 +3,33 @@
 
 [Current plan and safety gates](BRINGUP-M1.md) · [Hardware and recovery trials](TRIALS-M1-HARDWARE.md)
 
+## What the series established for mainline
+
+Stock D1 reached Composer client creation. In [v103](#attended-v103-frame-start-send-and-later-software-delivery)
+the output-0 CRTC fence signaled inside the frame-start handler.
+Software can also signal fences. Neither a fence nor a START write
+identifies which shadow update latched or proves visible scanout.
+Keep mainline frame-start masked until the interrupt bank and update
+identity are independently established.
+
+Panel handoff and reset need separate tests. In ten saved boots the
+two that reported an enabled panel at boot woke during the vblank
+wait. The other eight timed out. Only v102 and v103 traced preparation.
+On the stock reset path the wait precedes normal TE enablement and
+sleep exit. Mainline should avoid depending on a tearing-effect (TE)
+signal from a reset panel before it is ready to generate one.
+
+Intermittent UFS startup failures can stop the fixture before Composer.
+Dedicated UFS trials ended without establishing a common cause.
+Keep the storage guard and timeouts unchanged.
+
+See the [final panel question and stopping rule](BRINGUP-M1.md#next-steps).
+Future entries here should give the result, driver implication and
+recovery outcome in a few paragraphs, linking to the exact fork commit
+for build-specific probes, replay tests and detailed analysis.
+
+## Trial index
+
 These records use the stock RAM fixture version numbers. A build entry
 describes offline checks. Only attended entries report phone results.
 
