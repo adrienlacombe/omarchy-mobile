@@ -17,7 +17,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Qualify the TE source before binding D1.** The [freshness audit](bringup/README.md#te-freshness-before-binding-d1)
+1. **Model shared scanout ownership before binding D1.** The
+   [first-transfer review](bringup/README.md#first-scanout-with-diagnostic-te)
+   found that panel teardown can outpace flip recovery. Block live
+   submission until transfer timing, completion and fetch retirement
+   are independently qualified. The [freshness audit](bringup/README.md#te-freshness-before-binding-d1)
    found no edge timestamp or proven propagation bound in the six
    waits. The [DC9400 timing fields](bringup/README.md#dc9400-te-timing-evidence)
    need an independent time reference and a bound on capture uncertainty.

@@ -502,3 +502,88 @@ validate the measured trial only.
 [sof-combined]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2440-L2487
 [sof-vblank]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2522-L2534
 [sof-position]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2399-L2404
+
+### First scanout with diagnostic TE
+
+**Decision.** A software TE observation can remain advisory. Keep
+the mainline first transfer blocked. The evidence supports continuing
+panel initialization after a missed diagnostic wait. It does not show
+that a command transfer is safe at an arbitrary point in panel scan,
+or that a TE observation authorizes buffer release. Preserve the
+panel's TE programming, hardware synchronization and inherited
+handoff. Keep frame-start masked.
+
+**What stock actually did.** Rechecked all 128 matching direct and
+DropBox rows in [v104](../TRIALS-M1.md#attended-v104-reset-wait-and-normal-initialization).
+In D1 `panel-gs-pkcgda.ko` and `gs-panel.ko` the early wait timed out
+before normal initialization. Using its command bracket end as zero,
+the following `vs_drm.ko` sites show a second arm during flush.
+
+| Offset (µs) | Observed software action |
+| ---: | --- |
+| +679 | Enable TE interrupt sources again |
+| +684 | Second direct output START |
+| +687 | Request rising-status clear |
+| +750 | Transfer the pending event to the driver |
+| +771 | Conditional software trigger |
+| +5,347 | Signal the matching CRTC fence in the frame-start path |
+
+The first direct START was already present before the wait baseline.
+The second preceded event transfer. Treat both as potential side
+effects until their hardware scope is established. The [vblank
+enable path][scan-arm] can start output and clear pending status.
+Calling that path just to obtain a diagnostic reference can therefore
+change the experiment. Removing it can also remove required setup.
+Do not infer that the panel ran without TE, that the first START
+fetched pixels, or that a known image reached the display.
+
+**Separate three responsibilities.**
+
+1. **Transfer timing.** The [command configuration][scan-mode]
+   selects trigger versus automatic operation separately from sync
+   options. The [TE handler][te-count] tracks panel scan phase and
+   checks for overlap with transfer. The [commit path][scan-submit]
+   takes ownership before its software trigger. None specifies a
+   guaranteed safe transfer window for an arbitrary trigger. Require
+   a D1 mode-specific hardware interlock or a proven timing budget
+   covering the entire transfer, including worst-case start delay.
+   Leave the TE observer passive. Never qualify an unknown source to
+   make the wait succeed.
+2. **Presentation.** In [the flip model](dc9x00-flip.h) the success
+   path requires owned frame-start status and a matching proven latch
+   identity. With that path masked and no independent completion
+   provider, reject the live commit before the first side effect.
+   Neither a TE wake nor a timeout can supply that proof. Stock
+   [frame done][scan-done] tracks separate transfer bookkeeping.
+   A bare done bit cannot identify the programmed buffer either.
+3. **Retirement and recovery.** Keep the old and new mappings pinned
+   and hold power until the old fetch is known retired or all fetch
+   has stopped on abort. At local Linux `228a3870510e`,
+   `drm_atomic_helper.c:1888–1975,2019–2038,2697–2719` shows why:
+   the RPM tail proceeds to plane cleanup after its vblank wait,
+   the flip-done wait logs a timeout and returns, and fake vblank
+   can send a remaining event. A driver must own the real event
+   and guard cleanup independently. Never signal success on timeout.
+
+**Offline boundary test.** [The combined test](test-dc9x00-flip.c)
+models a submission already pending when the source is missing, a
+qualified wait expires, or an edge arrives. All three leave the flip
+pending. Only simulated stop and drain allow one error completion.
+A separate copy-of-state check reproduced a lifecycle gap in all
+three cases: after cancellation, panel-only power-down can succeed
+while the flip still owns its event. The panel helper checks its own
+owner and pin only. The test explicitly orders recovery before
+power-down. It does not implement a shared lifetime guard.
+
+**Next offline step.** Model one owner across panel, flip, runtime
+power and buffer pins. Check readiness before any possible START,
+including vblank acquisition. Keep missing diagnostic data distinct
+from panel or transport failure. On an uncertain trigger or timeout,
+block reuse and teardown until quiescence is proven. Exercise
+cancellation before and after submission, failed stop, late completion
+and duplicate cleanup. This work can proceed without another boot.
+
+[scan-arm]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1649-L1689
+[scan-mode]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4352-L4386
+[scan-submit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L1811-L1831
+[scan-done]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2325-L2349

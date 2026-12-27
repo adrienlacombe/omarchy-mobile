@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Simulated callbacks only. No kernel module or device access. */
 #include "dc9x00-flip.h"
+#include "dc9x00-te-model.h"
 
 #define CHECK(x) do { if (!(x)) __builtin_trap(); } while (0)
 #define MIXED 0x06000001U
@@ -188,9 +189,82 @@ static void race(unsigned int order)
 	CHECK(a.result == winner && a.signals == 1 && t.deliveries == 1);
 }
 
+/* Start after a simulated cold enable. The display IRQ stays masked.
+ * A completed diagnostic and a completed flip are independent facts.
+ */
+static int source_get(void *ctx)
+{
+	return dc9_pin(ctx);
+}
+
+static unsigned long long source_count(void *ctx)
+{
+	return dc9_sample(ctx);
+}
+
+static void source_put(void *ctx)
+{
+	dc9_unpin(ctx);
+}
+
+static int edge(void *ctx, unsigned long long base)
+{
+	struct dc9_pipeline *d = ctx;
+
+	CHECK(dc9_dispatch(d, dc9_stamp(d, 0, 1, 1)));
+	return dc9_poll_te(d, base, 0);
+}
+
+static int missed(void *ctx, unsigned long long base)
+{
+	return dc9_poll_te(ctx, base, 1);
+}
+
+static void masked_scanout(int available, int observed)
+{
+	struct test t = { .flip = { .ops = &ops, .data = &t } };
+	struct drm_pending_vblank_event a = { .has_fence = 1 };
+	struct drm_pending_vblank_event *event = &a;
+	struct dc9_pipeline d = { .panel.ctx = &d };
+	const struct dc9_te_ops te = {
+		source_get, source_count, observed ? edge : missed, source_put
+	};
+	int claim;
+
+	CHECK(!dc9_begin(&d));
+	d.panel.phase = DC9_AWAKE;
+	CHECK(!dc9_publish(&d, DC9_COLD_ENABLE, 0, 0));
+	/* Model the worst case: the trigger preceded source qualification. */
+	CHECK(dc9_submit(&t.flip, &event, &quiet) == 1 && !event);
+	claim = dc9_claim(&d, DC9_COLD_ENABLE, d.generation, 1, 1, available);
+	if (available) {
+		CHECK(claim == 1);
+		CHECK(!dc9_panel_first_te(&d.panel, &te));
+		CHECK(!dc9_end(&d, 0));
+		CHECK(d.panel.phase == (observed ? DC9_TE_SEEN : DC9_TE_MISSED));
+	} else {
+		CHECK(claim == -ENODEV);
+		CHECK(dc9_end(&d, claim) == -ENODEV);
+	}
+	CHECK(!d.owner && !d.pinned && d.powered);
+	CHECK(t.flip.phase == DC9_PENDING && t.flip.event == &a);
+	CHECK(!t.acks && !a.signals && !a.flip_done);
+	dc9_cancel(&d);
+	/* The caller must retain power and mappings through recovery. */
+	CHECK(dc9_abort(&t.flip, 1, DC9_TIMED_OUT));
+	CHECK(!dc9_recover(&t.flip, 1, &quiet, 0));
+	CHECK(!a.signals && !a.flip_done && d.powered);
+	CHECK(dc9_recover(&t.flip, 1, &quiet, 1));
+	CHECK(a.result == DC9_TIMED_OUT && a.signals == 1 && a.flip_done == 1);
+	CHECK(!dc9_power_down(&d));
+}
+
 int main(void)
 {
 	lifecycle();
+	masked_scanout(0, 0);
+	masked_scanout(1, 0);
+	masked_scanout(1, 1);
 	recovery(DC9_TIMED_OUT);
 	recovery(DC9_DISABLED);
 	recovery(DC9_ACK_FAILED);
