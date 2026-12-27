@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v108](#v108-passive-platform-votes) is built offline to compare AP
+power votes with PHY shutdown. The [platform audit](bringup/README.md#platform-isolation-after-v107)
+found no independent proof of physical isolation.
+
 [v107](TRIALS-M1.md#attended-v107-lane-observations) took the direct
 high-speed disable path. All five stop bits were set on ULPS exit
 350.752 ms before power-off. No fresh lane sample covered shutdown.
@@ -83,6 +87,19 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v108 passive platform votes
+
+1. Check the [scope](TRIALS-M1.md#offline-v108-platform-vote-ordering)
+   and run `python3 check-v101-build.py --v108 V107_DIR V108_DIR` from
+   bringup. Repeat the pinned module, tag, image and layout checks.
+2. With separate approval follow [all preconditions](#before-every-trial)
+   and steps 2–4 of the [v104 runbook](#v104-runbook) for one v108 boot.
+   Require fresh verified backups, the NV guard and 120-second return.
+3. Recover stock A first. Check the tagged direct frame and Android copy.
+   Apply the [vote comparison](bringup/README.md#passive-platform-vote-comparison).
+   Stop after one attempt even if no vote was captured. Keep frame-start
+   masked and the mainline driver unbound.
 
 ## v107 passive lane check
 

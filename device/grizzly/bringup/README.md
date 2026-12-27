@@ -1386,3 +1386,28 @@ bound this ordering. They cannot certify effective rail state. Even a
 documented clamp would need separate evidence for reader retirement
 and panel safety. Keep the driver unbound, frame-start masked and
 resources pinned on uncertainty. Do not add status accesses.
+
+### Passive platform vote comparison
+
+After validating the direct console tag and complete joined frame, feed
+only the PV, LP and DX payload lines in original order to
+`python3 decode-stock-votes.py`. Use the same prefix stripping as for
+the [lane decoder](#physical-stop-evidence-after-v106). Never combine
+boots or use the compact relay for these observations.
+
+The existing MBFS send and result tracepoints in the non-overwriting
+frame ring cover the wrapper (8), BE (200), FE0/1 (201/202), DSI0/1
+(203/204) and DP0 (205), all hexadecimal. The decoder requires a PV
+count and at most 64 numbered rows. A zero count means no matching
+events in the window. An overflow, incomplete pair, same-domain overlap,
+direction mismatch, ambiguous timestamp or missing LP/DX comparison
+supplies no verdict. Results include failures. A matching domain and
+direction associate observations within the capture, without a firmware
+transaction identifier or proof of ownership.
+
+For each pair the two signed microsecond differences are send and reply
+minus the named boundary. Negative values precede it. Check **every**
+DSI0 OFF pair, later ON activity and sibling traffic. The reset boundary
+is the first subsequent reset begin if present. A sender TID match is
+only a hint. Events after tracing stops are unknown. No outcome grants
+permission to unmap, release power or enable output.

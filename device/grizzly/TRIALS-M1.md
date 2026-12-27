@@ -13106,3 +13106,27 @@ and nine targets. All 131,027,802 payload bytes verified. Warm return
 was requested at 120.005067 s. Fastboot recorded Volume Down and
 one B attempt with retries falling from three to two. Stock A matched
 the enforcing D1 baseline. This closes the attended check.
+
+###### Offline v108 platform vote ordering
+
+The [platform audit](bringup/README.md#platform-isolation-after-v107)
+found no independent physical stop witness. One narrower question
+remains for stock D1. Does the AP send a DSI0 OFF vote before PHY
+return, between return and the next reset, or elsewhere in the
+captured interval? Compare the wrapper, BE and sibling votes alongside
+it. A request can straddle a boundary. Record both endpoints.
+
+The v108 fixture adds two filtered stock tracepoints to the existing
+ring. It adds no register access, probes, power requests or interrupt
+changes. Direct PV rows are bounded separately from LP and DX. The
+compact relay remains unchanged. The saved v107 capture correctly
+failed the missing PV check. Synthetic votes alongside those lane and
+reset events reproduced the expected signed time differences.
+
+Native and sanitized replay exercised mixed domains, missing replies,
+duplicates, ties, error returns, malformed input, empty capture and
+overflow. Only the collector and probe script changed among 46 archive
+entries. The collector rebuilt identically. AVB, the saved layout and
+the unchanged 131,027,802-byte payload verified. The initrd allowance
+ends at 0x891ba57b below the FDT at 0x8a000000. No device run yet.
+See the [v108 checklist](BRINGUP-M1.md#v108-passive-platform-votes).

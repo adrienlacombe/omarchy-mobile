@@ -300,6 +300,13 @@ stock_frame_enable() (
             printf '1\n' > "$ring/events/irq/$site/enable" || return 1
     done
     # Observe only existing DSI0 PHY_STATUS reads, never issue a read.
+    # Existing AP vote events only. No queries to the power controller.
+    resources='pm_resource_id == 8 || (pm_resource_id >= 512 && pm_resource_id <= 517)'
+    for site in send_mail_mbfs recv_result_mbfs; do
+        dir=$ring/events/power_controller/$site
+        printf '%s\n' "$resources" > "$dir/filter" &&
+            printf '1\n' > "$dir/enable" || return 1
+    done
     printf '%s\n' 'name == "f7d8000.dsi2host" && reg == 264' > "$ring/events/regmap/regmap_reg_read/filter" &&
         printf '1\n' > "$ring/events/regmap/regmap_reg_read/enable" || return 1
     for site in dma_fence_init dma_fence_signaled; do

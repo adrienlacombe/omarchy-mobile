@@ -62,7 +62,15 @@ struct progress {
     bool bad;
 };
 
+struct vote_note {
+    unsigned us, resource;
+    int tid, cpu, result;
+    bool reply, on;
+};
+
 struct window {
+    struct vote_note votes[64];
+    unsigned vote_count;
     /* Direct console only. Keep the filtered signals too, including
      * unrelated timelines, so a second signal breaks the bracket. */
     struct {
@@ -541,12 +549,62 @@ static void report_ops(const struct window *w, const struct attempt *a,
              before[0], before[1], before[2], during[0], during[1], during[2], path, last);
 }
 
+/* Do not forward the free-form resource name or infer physical state. */
+static bool vote_note(struct window *w, const struct record *r, bool reply)
+{
+    const char *p = r->data;
+    if (strncmp(p, "0x", 2))
+        return false;
+    p += 2;
+    size_t n = strspn(p, "0123456789abcdef");
+    if (!n || n > 8 || p[n] != ':')
+        return false;
+    unsigned resource = strtoul(p, NULL, 16);
+    if (resource != 8 && (resource < 512 || resource > 517))
+        return false;
+    p += n + 1;
+    n = strcspn(p, " \t\r\n");
+    if (!n || !strspn(p + n, " \t"))
+        return false;
+    p += n;
+    p += strspn(p, " \t");
+    if (strncmp(p, "en:", 3) || (p[3] != '0' && p[3] != '1'))
+        return false;
+    bool on = p[3] == '1';
+    p += 4;
+    long result = 0;
+    if (reply) {
+        n = strspn(p, " \t");
+        if (!n || strncmp(p + n, "(res:", 5))
+            return false;
+        p += n + 5;
+        const char *digits = p + (*p == '-');
+        n = strspn(digits, "0123456789");
+        if (!n || n > 10 || digits[n] != ')')
+            return false;
+        result = strtol(p, NULL, 10);
+        if (result < -2147483648L || result > 2147483647L)
+            return false;
+        p = digits + n + 1;
+    }
+    if (strcmp(p, "\n"))
+        return false;
+    if (w->vote_count < COUNT(w->votes))
+        w->votes[w->vote_count] = (struct vote_note){
+            .us = (unsigned)(r->time * 1000000 + 0.5), .resource = resource,
+            .cpu = r->cpu, .tid = r->tid, .reply = reply, .on = on, .result = (int)result};
+    w->vote_count++;
+    return true;
+}
+
 static bool consume(struct window *w, struct record *r)
 {
     const char *e = r->event, *field;
     typeof(w->be[0]) *b = &w->be[r->cpu];
     if (b->irq && b->tid != r->tid)
         return false;
+    if (!strcmp(e, "send_mail_mbfs") || !strcmp(e, "recv_result_mbfs"))
+        return vote_note(w, r, *e == 'r');
     if (!strcmp(e, "regmap_reg_read"))
         return !b->irq && lp_sample(&w->te, r);
     if (b->irq && !strcmp(e, "grc_I"))
@@ -910,6 +968,19 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
         snprintf(line, sizeof(line), "PH %u us=%u cpu=%d tid=%d %s %x", i,
                  n->us, n->cpu, n->tid, te_sites[n->site].name + 4, n->value);
         emit(line);
+    }
+    if (w.vote_count > COUNT(w.votes)) {
+        emit("PV unavailable");
+    } else {
+        snprintf(line, sizeof(line), "PV count=%u", w.vote_count);
+        emit(line);
+        for (unsigned i = 0; i < w.vote_count; i++) {
+            const struct vote_note *v = &w.votes[i];
+            snprintf(line, sizeof(line), "PV %u us=%u cpu=%d tid=%d %s %x %u %d",
+                     i + 1, v->us, v->cpu, v->tid, v->reply ? "reply" : "send",
+                     v->resource, (unsigned)v->on, v->result);
+            emit(line);
+        }
     }
     if (t->lp_count > COUNT(t->lp)) {
         emit("LP unavailable");

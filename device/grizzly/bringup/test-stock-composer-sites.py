@@ -182,7 +182,8 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / "uprobe_events").write_text("")
         (root / "instances").mkdir()
         (root / "events").mkdir()
-        for sub in ("regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
+        for sub in ("power_controller/send_mail_mbfs", "power_controller/recv_result_mbfs",
+                    "regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
                     "dma_fence/dma_fence_init", "dma_fence/dma_fence_signaled"):
             (root / "events" / sub).mkdir(parents=True)
         for site in ("grizzly_binder/hal_init", "grizzly_binder/client_create",
@@ -227,6 +228,11 @@ exec "$@"
         assert (root / "instances/grizzly_frame").is_dir()
         assert (root / "instances/grizzly_frame/tracing_on").read_text() == "1\n"
         assert (root / "instances/grizzly_frame/events/grizzly_frame/grc_mode/filter").exists()
+        for event in ("send_mail_mbfs", "recv_result_mbfs"):
+            vote = root / "instances/grizzly_frame/events/power_controller" / event
+            assert (vote / "filter").read_text().strip() == (
+                "pm_resource_id == 8 || (pm_resource_id >= 512 && pm_resource_id <= 517)")
+            assert (vote / "enable").read_text().strip() == "1"
         lane = root / "instances/grizzly_frame/events/regmap/regmap_reg_read"
         assert (lane / "filter").read_text().strip() == 'name == "f7d8000.dsi2host" && reg == 264'
         assert (lane / "enable").read_text().strip() == "1"
@@ -241,7 +247,8 @@ exec "$@"
         (root / "kprobe_events").write_text("")
         (root / "uprobe_events").write_text("")
         (root / "instances").mkdir()
-        for sub in ("regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
+        for sub in ("power_controller/send_mail_mbfs", "power_controller/recv_result_mbfs",
+                    "regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
                     "dma_fence/dma_fence_init", "dma_fence/dma_fence_signaled"):
             (root / "events" / sub).mkdir(parents=True)
         for site in ("hal_init", "client_create", "client_error_a",
