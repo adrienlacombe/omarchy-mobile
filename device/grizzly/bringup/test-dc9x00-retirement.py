@@ -25,6 +25,48 @@ def sweep():
     assert frozen == {True}
 
 
+def stop_ack():
+    # The worker clears its flag, requests stop and sees a completion.
+    # Even grant two exact, atomic, empty snapshots of accepted bursts.
+    # Vary when a single potential request is accepted and answered.
+    modes = ("held", "late_ack", "queued", "rearm", "other_reader")
+    visible = {mode: set() for mode in modes}
+    before_drain = set()
+    # The current stop takes effect at freeze. A request can be queued
+    # upstream before it reaches the monitored acceptance point (issue).
+    events = ("freeze", "queue", "issue", "last", "ack", "sample1", "sample2", "release")
+    for order in permutations(events):
+        pos = order.index
+        if not (pos("ack") < pos("sample1") < pos("sample2") < pos("release")
+                and pos("queue") < pos("issue") < pos("last")):
+            continue
+        safe = pos("last") < pos("release")
+        fresh = pos("freeze") < pos("ack")
+        accepted = pos("issue") < pos("freeze")
+        if fresh and accepted:
+            before_drain.add(safe)
+        # Compare histories with unchanged balanced counts, no pending
+        # burst and no observed error on the monitored path.
+        samples = tuple((int(pos("issue") < pos(t)), int(pos("last") < pos(t)))
+                        for t in ("sample1", "sample2"))
+        if fresh:
+            visible["other_reader"].add(safe)  # entirely outside both snapshots
+        if samples[0] != samples[1] or samples[0][0] != samples[0][1]:
+            continue
+        if fresh and accepted:
+            visible["held"].add(safe)
+        if not fresh and accepted:
+            visible["late_ack"].add(safe)  # old completion beats this freeze
+        if fresh and pos("queue") < pos("freeze"):
+            visible["queued"].add(safe)  # stop gates only queue admission
+        if fresh and pos("ack") < pos("queue"):
+            visible["rearm"].add(safe)  # producer enabled again after ack
+    assert before_drain == {True, False}  # freeze alone leaves accepted debt
+    assert visible["held"] == {True}
+    for mode in modes[1:]:
+        assert visible[mode] == {True, False}, mode
+
+
 def balanced(before, after, modulus):
     # Only meaningful with a known-empty baseline, one contiguous counting
     # epoch, no more issues, and bounded outstanding count below modulus.
@@ -33,6 +75,7 @@ def balanced(before, after, modulus):
 
 def check():
     sweep()
+    stop_ack()
     # A tiny width exhausts all initial offsets, wraps and allowed backlogs.
     m = 8
     for req, last, issued in product(range(m), range(m), range(3 * m)):
@@ -71,7 +114,7 @@ def check():
                 pos("last") < pos("output_done")):
             shutdowns.add(pos("output_done") < pos("power_off"))
     assert shutdowns == {True, False}
-    print("DC9400: stale sweep and counter aliases reproduced; bounded drain checked")
+    print("DC9400: stop acknowledgement, stale sweep and counter aliases checked")
 
 
 if __name__ == "__main__":

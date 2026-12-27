@@ -740,3 +740,79 @@ establishing silicon behavior.
 [drain-be]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L6345-L6383
 [drain-suspend]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L105-L179
 [drain-reset]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L3042-L3129
+
+### DC9400 fetch-stop acknowledgement
+
+**No qualified source for `issue_frozen` yet.** Keep D1 unbound and
+frame-start masked. This review used cached sources only. A stop
+acknowledgement must close the opportunity to issue a new transaction.
+The [subsequent drain](#dc9400-fetch-retirement-and-shutdown) must
+separately account for transactions already accepted.
+
+**Candidate checks on D1**
+
+* **Output control.** The saved D1 `vs_drm.ko` disable path calls the
+  online trigger helper. The [public start and disable paths][stop-path]
+  distinguish output START, optional software SOF and blend writeback.
+  The [output fields][stop-start] describe triggers without defining
+  cancellation of a pending trigger or a held stop acknowledgement.
+  Even confirmation that a write reached the controller would leave
+  queued work unresolved.
+* **Front-end status.** [FE0][stop-fe0] and [FE1][stop-fe1] distinguish
+  left and right request completion, DMA completion and a pending flag
+  comparing received and sent bursts. A valid pending indication would
+  veto drain. Clear only describes the counted bursts. It cannot
+  exclude an unsent request, a different reader or another trigger.
+  The [stock layer check][drain-layer] uses a different debug view.
+  Repeating an idle sweep cannot establish a lasting inhibit.
+* **Reset.** The [FE0 reset request][stop-reset] is write-only. The
+  [reset helpers][drain-reset] poll software flags populated through
+  [interrupt handling][stop-irq]. Clearing a software flag cannot
+  exclude a previous completion still in transit. Even a fresh reset
+  completion needs a guarantee about held inhibition, queued work and
+  outstanding responses. Reset may invalidate the counter baseline.
+  The [PDMA fast-stop indication][stop-pdma] explicitly concerns PDMA
+  reset. Its description does not cover both front ends. Likewise,
+  [invalid link-node state][stop-link] permits reuse of prior frame
+  state if started. This is a header-level hazard, with no claim that
+  D1 used this path.
+* **Wrapper.** The [Q-channel masks and debug selector](../TRIALS-M1-HARDWARE.md#offline-d1-wrapper-q-channel-debug-selector)
+  do not identify an all-reader inhibit acknowledgement. The
+  [clock isolation audit](../TRIALS-M1-HARDWARE.md#offline-d1-be-clock-domain-isolation-and-pending-status)
+  found no isolation acknowledgement in `vs_drm.ko`. Cutting clocks
+  could also prevent the completions needed to prove drain.
+
+**What would qualify.** Obtain a revision-specific controller or
+interconnect contract identifying the last issue boundary for every
+active master. Require a held inhibit covering queued and stalled
+requests, replay, split paths, autonomous starts and other producers.
+Previously presented requests must either be counted as outstanding
+or be guaranteed unable to escape later, including after re-enable.
+The return path must remain live. A gate that merely parks requests
+until the next power cycle cannot authorize mapping reuse.
+
+Require evidence causally tied to this stop, such as a matching
+hardware transaction ID or a documented return-to-idle handshake
+that excludes prior acknowledgements before a new request. An
+untagged late acknowledgement after timeout blocks retry acceptance
+until the old operation is conclusively resolved. A fresh worker
+ticket cannot establish this. Hold the inhibit through drain, backend
+idle and safe power release. Invalidate evidence on fault, lost
+ownership, reset or re-arm. Until qualified, retain pins and power.
+
+**Offline check.** `python3 test-dc9x00-retirement.py` enumerates
+orderings of one queued request, bus acceptance, response, effective
+freeze, observed acknowledgement, two samples and release. Even ideal
+unchanged balanced samples admit unsafe histories with a stale reply,
+queue-only gate, re-arm or unobserved reader. In this bounded model,
+a fresh held gate at acceptance plus complete accounting excludes those
+histories. This is a conditional test of the contract.
+
+[stop-path]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2957-L3025
+[stop-start]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L38111-L38134
+[stop-fe0]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h#L2306-L2342
+[stop-fe1]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe1.h#L2279-L2315
+[stop-reset]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h#L626-L638
+[stop-irq]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L545-L561
+[stop-pdma]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L59820-L59825
+[stop-link]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L60953-L60966
