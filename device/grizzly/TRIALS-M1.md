@@ -12828,3 +12828,39 @@ path. An earlier count advance or failed transfer redirects review
 to the wait or transport respectively. A skipped reset, missing
 evidence or failed boot is inconclusive. End this series in all
 cases. No automatic retry, timeout extension or IRQ unmasking.
+
+###### Attended v104 reset wait and normal initialization
+
+Adrien Lacombe approved one v104 trial. The fresh nine-partition
+backup passed phone-side and independent host verification in both
+standalone and shared-store forms. Both vendor boot readbacks matched.
+The single v104 boot used fork revision `267df5f`. The NV guard covered
+five parents and nine targets. The fixture verified all 131,027,802
+payload bytes. The tagged direct console and fresh Android DropBox
+entry agreed on all 128 frame, TE, PH and FS rows. Only the direct
+console retained the trial tag.
+
+**Reset path.** On one modeset task, preparation and reset completed
+with saved state 0 and live gate 3. The wait lasted 102,146 µs.
+Three comparisons spanned 100,560 µs without a count advance or
+tracked BE entry. The wait timed out. Use probe order here because
+the kernel warning printed later. The first dispatch followed the
+wait return by 105 µs. Within the complete normal initialization
+bracket, the two one-byte host writes each returned one. Their delay
+arguments and order match TE enable and sleep exit in D1
+`panel-gs-pkcgda.ko`. The 120,000 µs sleep request in `gs-panel.ko`
+lasted 120,028 µs. The bracket closed before later PH clipping.
+TE detail clipped, leaving the electrical verdict ambiguous.
+
+**Driver implication.** Test deferring the first TE dependency on
+the reset path until initialization and wake complete. Preserve
+the already-enabled handoff path separately. IRQ 387 signaled
+the matching output-0 fence at 55.947088 s inside the frame-start
+bracket. Neither host success nor fence delivery proves panel receipt,
+latch identity or visible scanout. Keep mainline frame-start masked.
+
+The timed return was requested at 120.005017 s. Fastboot recorded
+Volume Down and one B attempt, with retries falling from three to
+two. No re-entry was observed. Stock A was selected and verified.
+Android matched the saved D1 baseline with boot complete and SELinux
+enforcing. This ends the dedicated panel-wait series.
