@@ -12911,3 +12911,35 @@ script changed among 46 archive entries. The other four images and
 131,027,802-byte Composer payload are unchanged. The initrd allowance
 ends at 0x891b9c56 below the FDT at 0x8a000000. Registration and actual
 layer values remain untested on the device.
+
+###### Attended v105 suspend layer decisions
+
+One approved attempt on fork revision `3f8c817` answered the
+[stock suspend question](#offline-v105-suspend-sweep). In all five
+sweeps, `vs_drm.ko` accepted all twelve layers via the all-zero
+status and coordinate shortcut. No layer showed a positive nonzero
+completion match. No sweep stopped early.
+
+The first sweep preceded any recorded fence-disable return. The
+only such return occurred at 55.995567 s. Sweep two began 250 µs
+later at 55.995817 s and ended at 55.997220 s. The remaining three
+also followed that return. Each sweep stayed on one task, with no
+overlap. The ordering does not identify which buffer was fetched
+or establish that the disable caused the zero samples.
+
+The direct console matched the private trial tag. All 133 diagnostic
+rows matched the new Android DropBox entry, including the eight
+joined frame rows and five consecutive suspend rows. The CRTC fence
+signal fell inside IRQ 387. The TE verdict remained ambiguous.
+Neither the fence nor the zero pairs prove that new reads were
+blocked, outstanding responses drained or power could be released.
+Keep mappings and power pinned, the driver unbound and frame-start
+masked. This closes the dedicated stock suspend check.
+
+Both fresh nine-partition backups passed phone and independent host
+checks. Both vendor boot readbacks matched. The NV guard covered five
+parents and nine targets. The fixture verified all 131,027,802 payload
+bytes. It requested warm return at 120.005372 s. Fastboot recorded
+Volume Down and B retries fell from three to two. The observer saw
+one attempt. Stock A was selected and verified. Android completed
+boot with SELinux enforcing and matched the preflight D1 baseline.

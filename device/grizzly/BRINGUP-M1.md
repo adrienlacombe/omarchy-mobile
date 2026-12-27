@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[v105](TRIALS-M1.md#attended-v105-suspend-layer-decisions) confirmed
+that stock accepted all-zero samples across all twelve layers before
+and after fence disable. Fetch retirement remains unproven. Stock A
+recovered. Keep frame-start masked and the driver unbound.
+
 [v104](TRIALS-M1.md#attended-v104-reset-wait-and-normal-initialization)
 confirmed that the stock reset path timed out before normal TE enable
 and sleep exit. Stock A recovered. The dedicated panel-wait series is
@@ -60,8 +65,8 @@ immediately.** See [return risks](#return-risks) before staging.
 ## v105 passive suspend check
 
 [Question and stopping rule](TRIALS-M1.md#offline-v105-suspend-sweep).
-One separately approved B attempt can distinguish stock software
-acceptance of zero samples from positive per-layer completion flags.
+**Closed after one attempt.** See the
+[observed layer decisions](TRIALS-M1.md#attended-v105-suspend-layer-decisions).
 This cannot qualify the gatekeeper, prove scanout or authorize binding.
 
 1. Compare the private v104 and v105 bundles with
@@ -94,8 +99,10 @@ mask, guard and 120-second return unchanged.
    the shared-store and standalone backups. Catch Fastboot and verify
    A before staging. Stop on any failure.
 3. **Observe one attempt.** Use the approved B-only staging procedure.
-   Verify readbacks with A selected. Save the checked slot dump and
-   arm `observe-stock-return.py` before selecting B. Send the unchanged
+   Verify readbacks with A selected. Save the checked slot dump,
+   select and verify B, then arm `observe-stock-return.py` against the
+   saved A dump. Require `armed` before reboot. If arming fails,
+   reselect and verify A without booting B. Send the unchanged
    payload once with `send-stock-composer.py` only to the verified
    endpoint after the NV guard. Never resend on B re-entry.
 4. **Recover first.** Follow [return risks](#return-risks). Hold Volume
