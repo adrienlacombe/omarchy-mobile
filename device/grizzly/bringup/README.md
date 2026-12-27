@@ -584,6 +584,94 @@ in the offline model. Use it for combined lifetime tests.
 [scan-done]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2325-L2349
 
 
+### First light with a blender pattern
+
+**Keep the output off.** A constant color can be programmed without
+supplying a framebuffer to the D1 blender helper. It remains unknown
+whether D1 generates a complete stream with all readers disabled and
+whether they stay disabled through first START and recovery. No live
+test is proposed. Keep the driver unbound and frame-start masked.
+
+**Which generator.** Use display 0 at the blender as the offline
+candidate. [Output 0 advertises pattern support][pat-info]. The
+[selector][pat-select] uses the panel index there, whereas the output
+FIFO uses the output index. Prefer the earlier insertion point so the
+intended post-processing and compression path remains in scope. This
+does not establish DSC compatibility. A per-plane solid fill still
+uses a layer. The [FE source selector][pat-clear] describes which
+pixels are selected without promising that no requests can issue.
+
+**Host replay.** From this directory run
+`python3 test-dc9x00-pattern.py /path/to/9x00` with the public
+[hardware source][pat-set] and [backend header][pat-fields] in that
+directory at the linked revision. The test checks both file digests
+before compiling selected functions with a host compiler. For a
+sanitized run use `CC="cc -fsanitize=address,undefined"`. The recorder
+replaces the register writer. No kernel module, proprietary input or
+device is needed. The test uses synthetic display state, a symbolic
+pure-color mode and only the two mask branches of the enclosing commit.
+
+* Setting the pattern recorded six writes, one each for enable, mode
+  and four color channels. Clearing it recorded only the enable clear.
+  The enable write comes first. Do not assume partial setup is safe
+  without an independently established inactive output or atomic latch.
+* For identical pattern writes and no plane setup, the two [dirty
+  checks][pat-dirty] added zero, three or six writes depending on
+  whether neither, one or both masks changed. Each [mask setter][pat-mask]
+  programs an address and stride. This demonstrates independent
+  programming, not a transfer. Clean flags can also leave inherited
+  configuration untouched. Clearing the pattern leaves those settings
+  alone and may expose the prior source if output continues.
+
+**Why stock enable is unsuitable.** The [delayed branch][pat-enable]
+runs after [frame interrupt enable][pat-irq], which includes frame-start.
+For command mode the video-only trigger there is skipped. The [commit
+path][pat-commit] also programs plane, display and writeback state
+before triggering. The [plane loop][pat-plane] includes RCD masks and
+extended surfaces. The [revision-zero trigger][pat-start] can reach
+a [direct output START][pat-direct] and a separate software trigger.
+Do not infer reader isolation from a proposed empty link-node resource
+mask. The [saved D1 analysis](../TRIALS-M1.md#offline-d1-trigger-and-shadow-transfer)
+and the call sites in `vs_drm.ko` support treating display configuration,
+plane programming and triggering separately. No saved trial establishes
+a reader-free pattern. Stock [disable][pat-off] requests a pattern clear
+before stopping the trigger. That order alone gives no safe stop proof.
+
+**Conditions for reconsideration.** Require evidence for each item
+before proposing a dedicated hardware test.
+
+1. Establish a cold, quiescent pipeline with no inherited or queued
+   accesses. Preserve any active handoff. Account for both front ends,
+   auxiliary buffers, compressed metadata, mask readers, other outputs
+   and writeback. Require documented inactivity through the entire
+   trigger sequence, including retries. An empty plane list or a
+   fault-free observation is insufficient.
+2. Establish that a layerless blender can supply timing and pixels
+   for the exact mode through DSC and DSI0. Qualify power, clocks,
+   panel readiness, transfer timing and an independent completion
+   source while keeping frame-start masked. Do not copy stock enable.
+3. Prove a safe abort and output stop before clearing the pattern or
+   releasing power, including a failed start and the timed return.
+   Never fall back to an unverified buffer. A visible change would
+   establish first light only. It would leave framebuffer DMA,
+   presentation fences and [retirement](#dc9400-fetch-retirement-and-shutdown)
+   unqualified.
+
+[pat-info]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/vs_dc_info_9400_0x20000005.c#L815-L848
+[pat-select]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L612-L630
+[pat-clear]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h#L5514-L5523
+[pat-set]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2305-L2376
+[pat-fields]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L49693-L49756
+[pat-dirty]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L5325-L5376
+[pat-mask]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4641-L4673
+[pat-enable]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L767-L800
+[pat-irq]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1570-L1594
+[pat-commit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L1794-L1831
+[pat-plane]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L5232-L5271
+[pat-start]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2957-L3007
+[pat-direct]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2588-L2627
+[pat-off]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L849-L859
+
 ### One immutable reserved image
 
 **A reservation can defer reuse of one buffer during a powered session.
