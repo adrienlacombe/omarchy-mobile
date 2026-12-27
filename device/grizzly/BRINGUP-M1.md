@@ -25,6 +25,10 @@ immediately.** See [return risks](#return-risks) before staging.
 1. **Qualify stop and fetch retirement before binding D1.** The
    [DC9400 retirement audit](bringup/README.md#dc9400-fetch-retirement-and-shutdown)
    found no qualified issue stop, read drain or backend idle proof.
+   The [reserved image review](bringup/README.md#one-immutable-reserved-image)
+   rules out relying on a reservation alone through timed restart.
+   Check reader isolation for a blender-only pattern before considering
+   a live first-light test.
    The [layer completion review](bringup/README.md#independent-layer-completion-after-v105)
    found a separate front-end signal but no generation or guarantee of
    final response ordering. Keep it diagnostic only.

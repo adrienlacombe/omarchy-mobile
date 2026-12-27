@@ -584,6 +584,72 @@ in the offline model. Use it for combined lifetime tests.
 [scan-done]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2325-L2349
 
 
+### One immutable reserved image
+
+**A reservation can defer reuse of one buffer during a powered session.
+It cannot yet support a safe D1 first frame.** A permanently immutable
+image removes the need to recycle that image after its first use.
+A driver-owned pinned allocation would provide the same limited
+benefit during that lifetime. Neither approach establishes transfer
+timing, identifies the latched image or provides a shutdown path.
+
+**What is available.** The [D1 handoff record](../TRIALS-M1-HARDWARE.md#offline-d1-display-handoff-and-first-frame)
+found no exported live splash mapping. The ABL image in the factory
+FBPK uses private setup and tears down the display path. Do not adopt
+its address. In the saved v105 bundle, both base trees in
+`vendor_kernel_boot.img` describe 32 DPU IOMMU specifiers and nested
+translation. Neither assigns a memory region to DC9x00. The five
+`iommu-addresses` properties per base tree reference DPA, a different
+device. None of the 55 flattened trees in `dtbo.img` supplied a
+`memory-region`, `iommu-addresses` or simple framebuffer. These are
+packaged inputs. Firmware edits and the final live map remain unknown.
+
+**What would have to hold**
+
+1. Start with proven absence of inherited fetches or retain every old
+   mapping, backing store and power dependency too. An enabled panel
+   tells us nothing about the old DMA lifetime. A new latch cannot
+   retire an already accepted read. Never alias the old and new
+   mappings to get past the ownership checks.
+2. Finish all CPU writes and DMA synchronization before submission.
+   Exclude other writers and allocator reuse. At 5120 bytes per row
+   and 2856 rows the packed data alone takes 14,622,720 bytes. Check
+   the actual format, stride, alignment, fetch rounding, split readers
+   and all auxiliary accesses before choosing any extent. Reject
+   unknown prefetch bounds. No physical range is selected here.
+3. Keep the same device-visible mapping through every translation
+   stage for every relevant stream. The [Linux DT helper][fixed-of]
+   distinguishes a reserved address from a direct mapping. The
+   [IOMMU core][fixed-gap] even describes a possible attachment gap.
+   Neither is a D1 continuity guarantee. Do not assume identity DMA
+   or rely on faults to stop a queued fetch.
+4. Preserve mapping, power, clocks and response progress on timeout,
+   disable and recovery. A process pin ends too early. Even a system
+   reservation cannot keep translation active by itself. Compare
+   [mainline SMMUv3 shutdown][fixed-off], which disables the unit.
+   Require a proven stop and drain before teardown or a documented
+   continuous takeover covering shutdown, firmware and the next boot.
+   The 120-second return precludes simply staying powered indefinitely.
+
+**Offline check.** Run `python3 test-dc9x00-reserved.py`. With physical
+pages held throughout, the bounded model admits a fault or a read of
+unrelated memory after translation changes. Loss of power can interrupt
+an accepted request even with translation held. The positive case
+assumes a bounded read, fixed mapping and uninterrupted service. It
+proves no presentation or hardware behavior.
+
+**Decision.** Keep frame-start masked, preserve the
+[existing admission gates](#first-scanout-with-diagnostic-te) and leave
+the driver unbound. For first light, first qualify the blender pattern
+path offline. It needs evidence that all memory readers stay inactive,
+including inherited and auxiliary work, plus a safe output stop and
+the usual mode, timing and power checks. A pattern would test output
+only. A RAM-backed frame still needs the checks above.
+
+[fixed-of]: https://github.com/torvalds/linux/blob/v6.18/drivers/iommu/of_iommu.c#L179-L206
+[fixed-gap]: https://github.com/torvalds/linux/blob/v6.18/drivers/iommu/iommu.c#L3045-L3055
+[fixed-off]: https://github.com/torvalds/linux/blob/v6.18/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c#L4860-L4865
+
 ### Shared scanout ownership
 
 [dc9x00-scanout-model.h](dc9x00-scanout-model.h) models one output and
