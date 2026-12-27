@@ -25,6 +25,9 @@ immediately.** See [return risks](#return-risks) before staging.
 1. **Qualify stop and fetch retirement before binding D1.** The
    [DC9400 retirement audit](bringup/README.md#dc9400-fetch-retirement-and-shutdown)
    found no qualified issue stop, read drain or backend idle proof.
+   The [layer completion review](bringup/README.md#independent-layer-completion-after-v105)
+   found a separate front-end signal but no generation or guarantee of
+   final response ordering. Keep it diagnostic only.
    The [fetch-stop review](bringup/README.md#dc9400-fetch-stop-acknowledgement)
    requires a fresh acknowledgement that holds off queued and future
    requests while accepted transactions drain. The

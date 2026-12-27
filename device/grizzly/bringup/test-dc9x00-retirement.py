@@ -124,7 +124,60 @@ def credit_limit():
         assert outcomes == {False, True}
 
 
+def layer_completion():
+    # Grant a held freeze and one previously accepted read per front end.
+    # A and B represent two distinct layers, one per bank. Each contributes
+    # one bit, with no overflow or error. Polling and IRQ delivery consume
+    # the same status. The observation includes both consumers.
+    histories = {}
+    # Hidden identities are (generation, reader). For an uncovered reader
+    # the main data stream completes while metadata can still be in flight.
+    for mode in ("early", "stale", "uncovered", "terminal"):
+        source = (0 if mode == "stale" else 1, "data")
+        debt = (1, "metadata" if mode == "uncovered" else "data")
+        events = ("last_a", "last_b", "event_a", "event_b", "reuse")
+        if source != debt:
+            events += ("source_last",)
+        for order in permutations(events):
+            pos = order.index
+            if max(pos("event_a"), pos("event_b")) > pos("reuse"):
+                continue
+            if pos("last_a") > pos("event_a"):
+                continue
+            terminal = "last_b" if source == debt else "source_last"
+            if mode != "early" and pos(terminal) > pos("event_b"):
+                continue
+            safe = max(pos("last_a"), pos("last_b")) < pos("reuse")
+            for a, b in product(("irq", "poll"), repeat=2):
+                observations = tuple((e, a if e == "event_a" else b)
+                                     for e in order if e.startswith("event"))
+                histories.setdefault((mode, observations), set()).add(safe)
+    assert len(histories) == 4 * 2 * 4
+    for (mode, _), outcomes in histories.items():
+        assert outcomes == ({True} if mode == "terminal" else {False, True})
+
+    # A queued trigger can replay after a perfect completion. Preserve the
+    # order of the original request, response and terminal notification.
+    for frozen in (False, True):
+        outcomes = set()
+        for replay in (False, True):
+            if frozen and replay:
+                continue  # Held inhibition prevents a new acceptance.
+            events = ("last", "done", "reuse")
+            if replay:
+                events += ("new_read", "new_last")
+            for order in permutations(events):
+                pos = order.index
+                if not pos("last") < pos("done") < pos("reuse"):
+                    continue
+                if replay and not pos("done") < pos("new_read") < pos("new_last"):
+                    continue
+                outcomes.add(not replay or pos("new_last") < pos("reuse"))
+        assert outcomes == ({True} if frozen else {False, True})
+
+
 def check():
+    layer_completion()
     sweep()
     stop_ack()
     fabric_cut()

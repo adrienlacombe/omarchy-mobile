@@ -741,6 +741,71 @@ establishing silicon behavior.
 [drain-suspend]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L105-L179
 [drain-reset]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L3042-L3129
 
+### Independent layer completion after v105
+
+**A layer interrupt is useful for diagnosis only.** The
+[v105 sweeps](../TRIALS-M1.md#attended-v105-suspend-layer-decisions)
+establish what the suspend code accepted. They do not report the
+front-end frame-done events. The absence of such rows says nothing
+about whether those events fired.
+
+* The public [commit path][fe-commit] calls the [front-end interrupt
+  enable helper][fe-enable] before programming shadow state. The
+  [two status readers][fe-read] map local bits to layers 0–5 and
+  8–13 and acknowledge the sampled status. Their [summary][fe-summary]
+  identifies layers. It carries no buffer, submission generation or
+  count of accepted final responses. The source does not establish
+  that the bit follows the last read response for every plane, split
+  half and metadata stream referencing the retiring buffer.
+* The [FE handler][fe-local] and [combined path][fe-combined] both
+  consume this status. The [combined dispatcher][fe-dispatch] can
+  also run from a [timeout check][fe-poll]. The saved D1 `vs_drm.ko`
+  has calls from the separate and combined paths to the same status
+  helpers. This is static evidence. It does not show which caller
+  consumed a given event on v105. A callback timestamp alone cannot
+  date the underlying completion.
+* Both [FE0][fe-of0] and [FE1][fe-of1] define separate overflow
+  fields. The two status readers do not sample those fields. The
+  combined trace supplies a constant zero for layer overflow. Treat
+  that as unknown. Do not infer one event per bit or combine partial
+  masks from different submissions. The [writeback handler][fe-wb]
+  accounts for its output queue without certifying source retirement.
+  The output fence and the backend frame-done callback likewise lack
+  this guarantee.
+
+**Offline test.** Run `python3 test-dc9x00-retirement.py`. The
+two-layer example gives the observer both consumer paths, no lost
+events and a held issue freeze. In either delivery order and all four
+consumer combinations, a late previous-generation bit, an early bit
+or an uncovered reader each permits the same observation with and
+without an outstanding read. Under the stronger assumption that every
+reader's fresh event follows its last response, the bounded example
+admits only safe reuse. A separate replay case shows why the freeze
+must still hold. These are possible histories under missing guarantees,
+not observed hardware faults.
+
+**Decision.** Do not bind or relax the [shutdown checks](#dc9400-fetch-retirement-and-shutdown).
+Require a documented terminal event covering all readers with a fresh
+identity or a proven stale-event barrier, plus held exclusion of future
+reads. Alternatively qualify the independent per-reader drain counters
+under the same freeze. In either case keep backend idle and power
+release separate. A passive trace of both existing status consumers
+could show which layers report completion and when software notices
+them. It cannot establish the missing bus ordering. Do not spend a
+device trial solely to count these bits. Keep frame-start masked.
+
+[fe-commit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L1761-L1780
+[fe-enable]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2235-L2241
+[fe-read]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L1873-L1997
+[fe-summary]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.h#L822-L850
+[fe-local]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_pre.c#L2350-L2397
+[fe-combined]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2168-L2175
+[fe-dispatch]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L503-L589
+[fe-poll]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L871-L891
+[fe-of0]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe0.h#L546-L588
+[fe-of1]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_fe1.h#L519-L561
+[fe-wb]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2545-L2569
+
 ### DC9400 fetch-stop acknowledgement
 
 **No qualified source for `issue_frozen` yet.** Keep D1 unbound and
