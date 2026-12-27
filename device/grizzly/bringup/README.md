@@ -879,3 +879,49 @@ endpoint consumption. These are synthetic histories.
 
 [fabric-icc]: https://github.com/omamobile/linux-omamobile/blob/228a3870510e1213a6d0335da8438a49ca09bef1/drivers/interconnect/core.c#L768-L799
 [fabric-smmu]: https://github.com/omamobile/linux-omamobile/blob/228a3870510e1213a6d0335da8438a49ca09bef1/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c#L3904-L3926
+
+### Public DPU gatekeeper and FABDISP evidence
+
+**No qualified inhibit found.** The [DC9x00 overview](https://www.verisilicon.com/en/IPPortfolio/VivanteDC9x00)
+describes the IP family. For D1, the [matching wrapper header][wrap-inputs]
+goes further. It identifies four FE memory read paths, a BE read path
+and a PDMA memory read path alongside configuration traffic and writes.
+Treat these as a minimum coverage checklist. The comment spans 18
+positions but names only 17. Do not equate this list with the SMMU
+stream names or assume the unnamed position is unused.
+
+* The [wrapper handshake mask][wrap-handshake] includes the AXI
+  gatekeeper. Its bits exclude inputs from consideration. The
+  [FE0 local mask][wrap-fe] names configuration traffic and FE activity.
+  Neither mask reports acceptance of a stop on the memory ports.
+* [Blocking bypass][wrap-limit] concerns a maximum outstanding count.
+  Even granting a fixed positive limit, returning one response can
+  admit a replacement. No zero-credit hold, cancellation guarantee or
+  response-progress guarantee follows. The [software activity input][wrap-active]
+  is writable configuration. Do not infer bus idle from its value.
+* The [Malibu DPU power sequence][wrap-pm] requests power changes
+  and checks power state machines. Those checks occur after the
+  request. They cannot establish a safe precondition for requesting
+  power loss.
+* For the DPU path through GMC, the [ICC helper][wrap-helper] and
+  [provider][wrap-provider] submit performance constraints. The
+  [IRM commit][wrap-commit] triggers DVFS and the [synchronous wait][wrap-wait]
+  concerns acknowledgement from CPM. None identifies the last
+  accepted display burst. No public FABDISP port contract for
+  request blocking, final response delivery and safe reopening was
+  located in this search. That leaves undocumented behavior open.
+
+Keep the [interconnect requirements](#can-the-display-interconnect-stop-new-reads)
+in force. Neither changing masks nor observing stock suspend success
+qualifies a live release. Keep mainline unbound and frame-start masked.
+
+[wrap-inputs]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/sswrp_dpu_gpcsr_pg_9400_0x20000005.h#L541-L580
+[wrap-handshake]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/sswrp_dpu_gpcsr_pg_9400_0x20000005.h#L672-L703
+[wrap-fe]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/sswrp_dpu_gpcsr_pg_9400_0x20000005.h#L840-L925
+[wrap-limit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/sswrp_dpu_gpcsr_pg_9400_0x20000005.h#L471-L495
+[wrap-active]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/info/sswrp_dpu_gpcsr_pg_9400_0x20000005.h#L706-L727
+[wrap-pm]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/drivers/soc/google/lpm-pm-domains/sequences/mbu_dpu_sequence.c#L99-L154
+[wrap-helper]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_icc_helper.c#L281-L332
+[wrap-provider]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_icc_provider.c#L93-L124
+[wrap-commit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_irm_core.c#L224-L245
+[wrap-wait]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/soc/rdo/interconnect/google_irm_core.c#L297-L365

@@ -105,10 +105,30 @@ def balanced(before, after, modulus):
     return (after[0] - before[0] - after[1] + before[1]) % modulus == 0
 
 
+def credit_limit():
+    # A full, enabled limiter can admit a replacement as a reply returns.
+    # Even perfect occupancy observations on either side can be identical.
+    for cap in range(1, 17):
+        outcomes = set()
+        for order in permutations(("issue", "reply", "sample")):
+            debt = cap
+            accepted = False
+            for event in order:
+                if event == "reply":
+                    debt -= 1
+                elif event == "issue" and debt < cap:
+                    debt += 1
+                    accepted = True
+                elif event == "sample" and debt == cap:
+                    outcomes.add(accepted)
+        assert outcomes == {False, True}
+
+
 def check():
     sweep()
     stop_ack()
     fabric_cut()
+    credit_limit()
     # A tiny width exhausts all initial offsets, wraps and allowed backlogs.
     m = 8
     for req, last, issued in product(range(m), range(m), range(3 * m)):

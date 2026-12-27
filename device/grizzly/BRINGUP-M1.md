@@ -24,8 +24,10 @@ immediately.** See [return risks](#return-risks) before staging.
    requires a fresh acknowledgement that holds off queued and future
    requests while accepted transactions drain. The
    [interconnect review](bringup/README.md#can-the-display-interconnect-stop-new-reads)
-   found no qualified gate. Seek a DPU wrapper or FABDISP port contract
-   covering response progress and parked requests before mapping reuse.
+   and [public wrapper review](bringup/README.md#public-dpu-gatekeeper-and-fabdisp-evidence)
+   identified gatekeeper activity inputs but no qualified stop.
+   Require response progress and cancellation of parked requests before
+   mapping reuse.
    Keep the driver unbound and frame-start masked. The
    [shared owner](bringup/README.md#shared-scanout-ownership) keeps
    power and mappings pinned through recovery until separate bus drain,
