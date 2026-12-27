@@ -22,7 +22,10 @@ immediately.** See [return risks](#return-risks) before staging.
    found no qualified issue stop, read drain or backend idle proof.
    The [fetch-stop review](bringup/README.md#dc9400-fetch-stop-acknowledgement)
    requires a fresh acknowledgement that holds off queued and future
-   requests while accepted transactions drain.
+   requests while accepted transactions drain. The
+   [interconnect review](bringup/README.md#can-the-display-interconnect-stop-new-reads)
+   found no qualified gate. Seek a DPU wrapper or FABDISP port contract
+   covering response progress and parked requests before mapping reuse.
    Keep the driver unbound and frame-start masked. The
    [shared owner](bringup/README.md#shared-scanout-ownership) keeps
    power and mappings pinned through recovery until separate bus drain,

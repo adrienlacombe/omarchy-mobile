@@ -816,3 +816,66 @@ histories. This is a conditional test of the contract.
 [stop-irq]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc.c#L545-L561
 [stop-pdma]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L59820-L59825
 [stop-link]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L60953-L60966
+
+### Can the display interconnect stop new reads?
+
+**Keep D1 unbound, frame-start masked and `issue_frozen` unproven.**
+The saved interfaces do not establish an acknowledged request gate
+that keeps responses flowing. This leaves an undocumented fabric
+capability open. No hardware controls were exercised.
+
+**Coverage.** Both saved D1 device trees and the merged fixture agree
+on one DC9400 interconnect path (`sswrp-dpu`) through the GMC provider
+with an IRM reference. They also agree on 32 nested display SMMU
+stream slots. Twelve ordinary layer names coexist with separate panel
+reads, panel writes, blender, outputs and padding. These names establish
+neither current activity nor physical coverage of every port. In
+particular, a check of the twelve layer counters alone leaves the
+panel reads unresolved. See the [supplier mapping](../TRIALS-M1-HARDWARE.md#offline-mainline-mapping-of-the-stock-display-power-paths).
+
+**Candidate controls**
+
+* The saved `vs_drm.ko` sets and clears read and write bandwidth votes
+  through the same constraint update path. In the archived vendor
+  ramdisk, `google_icc.ko` passes the update to the bandwidth API.
+  `google_irm.ko` has vote completion handling. Neither supplies a
+  demonstrated display transaction barrier. The [Linux ICC core][fabric-icc]
+  changes participation in bandwidth aggregation on `icc_disable()`.
+  A zero vote or a completed vote cannot certify that requests stopped.
+  Keep required fabric bandwidth and power available for return traffic.
+* The archived `arm_smmu_v3_kvm.ko` has a per-stream DMA blocking
+  path that can clear a stream entry and synchronize configuration.
+  The [Linux SMMUv3 blocked domain][fabric-smmu] installs abort entries.
+  These are distinct implementations. Neither establishes that the
+  display stopped issuing, that accepted responses reached the reader,
+  or that queued work cannot retry with a later mapping. Do not use
+  faults, unmap, detach or a domain change to test retirement.
+* The [wrapper masks](../TRIALS-M1-HARDWARE.md#offline-d1-wrapper-q-channel-debug-selector),
+  [clock isolation](../TRIALS-M1-HARDWARE.md#offline-d1-be-clock-domain-isolation-and-pending-status)
+  and [fabric monitors](../TRIALS-M1-HARDWARE.md#offline-d1-gdmc-dpu-crash-snapshot-coverage)
+  lack a verified per-direction stop handshake. An idle monitor cannot
+  account for requests parked upstream. The [SMMU runtime PM trace](../TRIALS-M1-HARDWARE.md#attended-stock-d1-wrapper-vote-and-display-runtime-pm-trace)
+  covers probe and supplier activity only.
+
+**Required evidence.** Locate a revision-specific DPU wrapper or FABDISP
+port specification. Map each active reader, translation path and writer
+to the gate. Require a fresh [held inhibit](#dc9400-fetch-stop-acknowledgement)
+with a defined disposition for requests already presented, buffered or
+awaiting translation. A held request must complete under the old mapping
+or be conclusively cancelled before reuse. Prove that accepted reads can
+make progress through response buffers to the endpoint, including any
+required translation or error handling. Drain writes separately. Require
+proof of no replay on reopen, then the independent backend and power
+checks. Retain mappings and power on uncertainty. No bus-level result
+alone authorizes a live flip.
+
+**Offline counterexample.** In [the bounded test](test-dc9x00-retirement.py),
+one accepted read needs a response and a second request may be parked.
+Even a perfect new-admission gate permits downstream empty while a reply
+is buffered. Endpoint idle still allows replay on reopen. Closing the
+return path prevents the outstanding read from draining before release.
+The positive case assumes cancellation of parked work and observes
+endpoint consumption. These are synthetic histories.
+
+[fabric-icc]: https://github.com/omamobile/linux-omamobile/blob/228a3870510e1213a6d0335da8438a49ca09bef1/drivers/interconnect/core.c#L768-L799
+[fabric-smmu]: https://github.com/omamobile/linux-omamobile/blob/228a3870510e1213a6d0335da8438a49ca09bef1/drivers/iommu/arm/arm-smmu-v3/arm-smmu-v3.c#L3904-L3926

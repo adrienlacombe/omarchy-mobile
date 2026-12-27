@@ -67,6 +67,38 @@ def stop_ack():
         assert visible[mode] == {True, False}, mode
 
 
+def fabric_cut():
+    # Grant a perfect admission gate. One accepted request still needs a
+    # response. Another may already be waiting on the upstream side.
+    empty = set()
+    idle = set()
+    qualified = set()
+    for queued, cancel, return_open in product((False, True), repeat=3):
+        for order in permutations(("response", "consume", "sample", "release", "reopen")):
+            pos = order.index
+            if not (pos("response") < pos("consume") and
+                    pos("sample") < pos("release") < pos("reopen")):
+                continue
+            # A closed return gate parks the response until reopen.
+            if not return_open and pos("response") < pos("reopen"):
+                continue
+            downstream_empty = pos("response") < pos("sample")
+            endpoint_idle = pos("consume") < pos("sample")
+            # With no cancellation guarantee the parked request can issue
+            # against the old address immediately after reopen.
+            replay = queued and not cancel
+            safe = pos("consume") < pos("release") and not replay
+            if downstream_empty:
+                empty.add((endpoint_idle, safe))
+            if endpoint_idle:
+                idle.add((replay, safe))
+            if cancel and endpoint_idle:
+                qualified.add((return_open, safe))
+    assert (False, False) in empty  # return buffered after downstream drain
+    assert idle == {(False, True), (True, False)}
+    assert qualified == {(True, True)}  # no progress with return closed
+
+
 def balanced(before, after, modulus):
     # Only meaningful with a known-empty baseline, one contiguous counting
     # epoch, no more issues, and bounded outstanding count below modulus.
@@ -76,6 +108,7 @@ def balanced(before, after, modulus):
 def check():
     sweep()
     stop_ack()
+    fabric_cut()
     # A tiny width exhausts all initial offsets, wraps and allowed backlogs.
     m = 8
     for req, last, issued in product(range(m), range(m), range(3 * m)):
@@ -114,7 +147,7 @@ def check():
                 pos("last") < pos("output_done")):
             shutdowns.add(pos("output_done") < pos("power_off"))
     assert shutdowns == {True, False}
-    print("DC9400: stop acknowledgement, stale sweep and counter aliases checked")
+    print("DC9400: stop, fabric drain, replay and counter aliases checked")
 
 
 if __name__ == "__main__":
