@@ -57,6 +57,27 @@ immediately.** See [return risks](#return-risks) before staging.
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
 
+## v105 passive suspend check
+
+[Question and stopping rule](TRIALS-M1.md#offline-v105-suspend-sweep).
+One separately approved B attempt can distinguish stock software
+acceptance of zero samples from positive per-layer completion flags.
+This cannot qualify the gatekeeper, prove scanout or authorize binding.
+
+1. Compare the private v104 and v105 bundles with
+   `python3 check-v101-build.py --v105 V104_DIR V105_DIR` from bringup.
+   Verify the signed contents, tag, sites and placement as in the
+   [comparison procedure](bringup/README.md#offline-v104-comparison).
+2. Follow [all preconditions](#before-every-trial), including the disk
+   floor, fresh shared-store and standalone checks and attended return.
+   Follow steps 2–4 of the [v104 runbook](#v104-runbook) for v105.
+3. After recovery require the exact fresh boot tag on the direct console,
+   intact frame record and complete SD sequence. Check the first sweep
+   after a recorded fence-disable return separately from earlier sweeps.
+   Compare available second-copy rows. Treat missing detail, conflicting
+   copies or a sweep without the required context as inconclusive.
+   Keep pins and power requirements unchanged regardless of the result.
+
 ## v104 runbook
 
 **Closed after one attempt.** Historical checklist for the [v104 question](TRIALS-M1.md#offline-v104-saved-replay-and-stopping-rule).

@@ -12864,3 +12864,50 @@ Volume Down and one B attempt, with retries falling from three to
 two. No re-entry was observed. Stock A was selected and verified.
 Android matched the saved D1 baseline with boot complete and SELinux
 enforcing. This ends the dedicated panel-wait series.
+
+###### Offline v105 suspend sweep
+
+The [public wrapper review](bringup/README.md#public-dpu-gatekeeper-and-fabdisp-evidence)
+leaves the issue freeze unqualified. One narrower stock question is
+testable. Does D1 report idle after observing request and DMA completion
+on each layer, or does it rely on the all-zero shortcut? The saved
+v102–v104 console logs record software reset requests. The existing
+TE reset marker identifies the BE interrupt cleanup call in
+`vs_drm.ko`. Neither records the individual FE decisions.
+
+The combined TE, panel, fence and suspend table adds 102 sites to the
+frame capture. The mock writer emitted 125 unique frame kprobes including
+the two auxiliary probes. Six new sites observe the FE sweep call and
+return, the existing layer status and coordinate values after the second
+read, isolation call, QoS clear call and its return. The layer probe
+uses only scalar register values already produced by the driver.
+No new MMIO reads, register writes or frame-start unmasking.
+
+Direct-console SD rows cover up to six serialized suspend sweeps.
+Require consecutive indices through the stated total. Each row gives
+the task, start and end times, preceding fence-disable return count,
+visited layer mask, all-zero pairs, nonzero idle/done matches, first
+other sample and the stock boolean result. The disable count is
+context only. A successful sweep must visit layers 0–5 and 8–13 in
+order. A negative result must end at the first other sample. Mixed
+tasks, clipping, gaps or inconsistent outcomes invalidate the summary.
+Missing SD detail, including after B re-entry, leaves the question open.
+The recovery allowlist is unchanged. No sweep establishes hardware
+inhibition, response drain, buffer identity or safe shutdown.
+
+Stop after one separately approved attempt. Preserve the NV guard,
+120-second return, stock services and panel handoff. Follow the
+[v104 safety sequence](BRINGUP-M1.md#v104-runbook) with the v105
+bundle and fresh tag. Restore and verify A before interpreting the log.
+Do not start a dedicated retry series to obtain an idle indication.
+
+**Offline verification.** Checked the six new sites and the existing
+interrupt cleanup marker against the 4 KiB module inside the packaged
+vendor kernel ramdisk. Native and sanitized synthetic replays exercised
+the all-zero and nonzero branches, early exit, lost or duplicated rows,
+mixed tasks, malformed fields, missed probes and the six-sweep cap.
+The signed init_boot readback matched. Only the collector and probe
+script changed among 46 archive entries. The other four images and
+131,027,802-byte Composer payload are unchanged. The initrd allowance
+ends at 0x891b9c56 below the FDT at 0x8a000000. Registration and actual
+layer values remain untested on the device.

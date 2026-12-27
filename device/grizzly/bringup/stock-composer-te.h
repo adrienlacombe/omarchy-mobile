@@ -80,6 +80,12 @@
     X(ph_write_ret, 1) \
     X(ph_sleep, 1) \
     X(ph_awake, 0) \
+    X(sd_begin, 0) \
+    X(sd_layer, 3) \
+    X(sd_result, 1) \
+    X(sd_iso, 0) \
+    X(sd_vote, 0) \
+    X(sd_end, 0) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -129,7 +135,71 @@ struct panel_note {
     int cpu, tid, site;
 };
 
+/* Direct-console diagnostic only. A complete software sweep cannot
+ * prove an issue freeze, bus drain or physical isolation. */
+struct suspend_note {
+    unsigned start, end, seen, zero, done, other, phase, result, disables;
+    int tid;
+};
+
+struct suspend_log {
+    struct suspend_note notes[6];
+    unsigned count, disables;
+    bool bad;
+};
+
+static void suspend_event(struct suspend_log *log, int i, int tid, unsigned us,
+                          const unsigned long long *v)
+{
+    if (i == TE_fs_disable_end)
+        log->disables++;
+    if (log->bad || (i != TE_reset && (i < TE_sd_begin || i > TE_sd_end)))
+        return;
+    struct suspend_note *n = log->count ? &log->notes[log->count - 1] : NULL;
+    if (i == TE_sd_begin) {
+        if (tid <= 0 || (n && n->phase != 6) || log->count == COUNT(log->notes))
+            goto bad;
+        log->notes[log->count++] = (struct suspend_note){
+            .start = us, .tid = tid, .phase = 1, .disables = log->disables
+        };
+        return;
+    }
+    if (!n || n->tid != tid || us < n->start || n->disables != log->disables)
+        goto bad;
+    if (i == TE_sd_layer && n->phase == 1) {
+        if (v[0] >= 14 || v[0] == 6 || v[0] == 7 || n->other)
+            goto bad;
+        unsigned bit = 1u << v[0];
+        if (n->seen != ((bit - 1) & 0x3f3fu))
+            goto bad;
+        n->seen |= bit;
+        if (!v[1] && !v[2])
+            n->zero |= bit;
+        else if ((v[1] & 31u) == 24u)
+            n->done |= bit;
+        else
+            n->other |= bit;
+        return;
+    }
+    if (i == TE_sd_result && n->phase == 1) {
+        if (v[0] > 1 || v[0] != !n->other || (v[0] && n->seen != 0x3f3f))
+            goto bad;
+        n->result = v[0];
+    } else if (i == TE_sd_end && n->phase == 5) {
+        n->end = us;
+    } else if (!((i == TE_reset && n->phase == 2) ||
+                 (i == TE_sd_iso && n->phase == 3) ||
+                 (i == TE_sd_vote && n->phase == 4))) {
+        goto bad;
+    }
+    n->phase++;
+    return;
+bad:
+    log->bad = true;
+}
+
 struct te_state {
+    struct suspend_log suspend;
     unsigned sender_value;
     struct panel_note before[16], after[32];
     unsigned pre_count, post_count;
@@ -233,6 +303,9 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    suspend_event(&t->suspend, i, r->tid, us, v);
+    if (i >= TE_sd_begin && i <= TE_sd_end)
+        return true;
     if (i >= TE_fs_flags) {
         t->sender_value = i == TE_fs_flags || i == TE_fs_test ? (v[0] >> 6) & 1 : v[0];
         return true;

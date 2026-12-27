@@ -909,6 +909,21 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
                  n->us, n->cpu, n->tid, te_sites[n->site].name + 4, n->value);
         emit(line);
     }
+    const struct suspend_log *log = &t->suspend;
+    if (!log->count && !log->bad)
+        return NULL;
+    if (log->bad || log->notes[log->count - 1].phase != 6) {
+        emit("SD unavailable");
+    } else {
+        for (unsigned i = 0; i < log->count; i++) {
+            const struct suspend_note *n = &log->notes[i];
+            snprintf(line, sizeof(line),
+                     "SD %u/%u tid=%d us=%u-%u disables=%u seen=%x zero=%x done=%x other=%x result=%u",
+                     i+1, log->count, n->tid, n->start, n->end, n->disables,
+                     n->seen, n->zero, n->done, n->other, n->result);
+            emit(line);
+        }
+    }
 #endif
     return NULL;
 }

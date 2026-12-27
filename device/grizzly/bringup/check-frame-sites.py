@@ -116,7 +116,7 @@ def audit(te, frame):
 
 # Pin the reviewed D1 names, order, symbols, offsets and fetch expressions.
 # A new build needs a fresh review against its own modules before repinning.
-D1_SITES = "7f0cb09f10515e4178987e8d037f0be39afca52bf039570eb49da7e1d7078228"
+D1_SITES = "001e76e6dbdeca331d2ba3024a9497d0bb8f569539cdf887e66baeeb2a59c528"
 
 
 def pinned(te, frame):
@@ -185,7 +185,7 @@ def main(argv):
     found, stats = audit(te, frame)
     if not pinned(te, frame):
         found.append("D1 probe declarations changed, review before updating the pin")
-    doc = DOC.read_text().split("###### Offline v104 panel initialization", 1)[-1]
+    doc = DOC.read_text().split("###### Offline v105 suspend sweep", 1)[-1]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:
         found.append("TE registration and parser fields differ")

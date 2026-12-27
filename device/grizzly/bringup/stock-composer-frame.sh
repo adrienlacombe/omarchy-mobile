@@ -104,6 +104,12 @@ stock_te_sites='
         ph_write_ret gs_panel:gs_dsi_send_cmdset+0xc0 a=%x0:x32
         ph_sleep gs_panel:gs_dsi_send_cmdset+0xd0 a=%x0:x32
         ph_awake gs_panel:gs_dsi_send_cmdset+0xd4
+        sd_begin vs_drm:vs_dc_pm_runtime_suspend+0x88
+        sd_layer vs_drm:dc_hw_is_layer_idle+0x1e4 a=%x19:x32 b=%x22:x32 c=%x0:x32
+        sd_result vs_drm:vs_dc_pm_runtime_suspend+0x8c a=%x0:x32
+        sd_iso vs_drm:vs_dc_pm_runtime_suspend+0x168
+        sd_vote vs_drm:vs_dc_pm_runtime_suspend+0x170
+        sd_end vs_drm:vs_dc_pm_runtime_suspend+0x174
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124
