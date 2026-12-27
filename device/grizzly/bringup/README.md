@@ -247,9 +247,32 @@ register reads. Avoid nesting `drm_crtc_wait_one_vblank` inside the
 provider. It acquires another reference, takes another baseline and
 uses a one-second timeout here (`drm_vblank.c:1310–1333`).
 
-**Next offline gate.** Model the callback skips, swallowed errors,
-concurrent disable, stale generation and edge between snapshot and
-queueing. Verify exactly one wait per successful cold enable and zero
-on inherited or failed paths. Require balanced PM and source references
-and unchanged pending flip state in every case. The current helper
-tests cover sequencing only. They do not exercise a bound DRM pipeline.
+### Offline deferred TE integration model
+
+[dc9x00-te-model.h](dc9x00-te-model.h) wraps one powered lifetime of
+output 0. The [threaded harness](test-dc9x00-te-model.c) calls the panel
+helper with a simulated host and a condition variable. Run
+`python3 test-dc9x00-paths.py` or the default offline gates.
+
+- One modeset owner publishes callback results and consumes a successful
+  cold enable once, after CRTC activation and plane submission. Missing
+  cold callbacks, late enable failure and unavailable TE block the wait.
+  Confirmed handoff (including skipped callbacks), self-refresh exit and
+  plane-only updates never add a wait.
+- Stamp a qualified rising observation under the source lock after the
+  baseline. Preserve that stamp through dispatch. Reject old generations,
+  pending or wrong-output observations and duplicates. Refuse generation
+  wrap. The first accepted dispatch increments the sequence before wake.
+- Cancellation closes the window under the same lock and wakes sleepers.
+  The owner rechecks cancellation at completion, including after unpin.
+  Power-down waits for both owner and pin to drain. The harness forces
+  cancellation after preparation, publication, claim, pin, baseline,
+  queueing, wake and release. It also exercises delivery before queueing,
+  delivery during sleep, competing cancellation and diagnostic timeout.
+
+The harness uses a one-second host test deadline and simulated power.
+It has no register, frame-start or flip-completion operations. The
+provider must independently prove freshness at observation, exclude
+stale pending hardware and retain context lifetime through IRQ drain.
+A generation tag alone cannot classify an old edge first observed after
+re-enable. Keep the provider unbound until those conditions are met.
