@@ -25,7 +25,27 @@ def histories():
         yield order, tuple(samples)
 
 
+def check_intervals():
+    # Synthetic ticks, baseline at zero and service at +9. Grant a coherent
+    # tuple tied to one falling edge and exact conversion to baseline ticks.
+    # Shift the entire waveform without moving either software timestamp.
+    observations = {}
+    for fall in (-8, -6):
+        rise, sof, next_fall = fall + 7, fall + 10, fall + 13
+        assert fall < rise < sof < next_fall < 9 < next_fall + 7
+        intervals = (rise - fall, sof - fall, next_fall - fall)
+        high_at_service = rise <= 9 < next_fall
+        key = (intervals, high_at_service)
+        observations.setdefault(key, set()).add(rise > 0)
+        # With an independently dated, same-cycle SOF, the offset would
+        # recover the rise. The software IRQ time cannot replace SOF.
+        assert sof + intervals[0] - intervals[1] == rise
+    assert len(observations) == 1
+    assert next(iter(observations.values())) == {False, True}
+
+
 def check():
+    check_intervals()
     stock = set()
     posted = set()
     after_clear = set()
@@ -52,7 +72,7 @@ def check():
     # bounds propagation from the pin to the latch.
     assert after_clear == low_high == {(True, False), (True, True)}
     print("TE freshness: early clear and posted issue ambiguous; "
-          "two conditional latch witnesses, neither dates the pin")
+          "relative intervals ambiguous; latch witnesses do not date the pin")
 
 
 if __name__ == "__main__":

@@ -358,8 +358,62 @@ edge timestamp. The local Malibu SGIA implementation has no per-edge
 timestamp in its dispatch path. This leaves other hardware capabilities
 open.
 
-**Next evidence needed.** Look for a documented output-0 edge capture
-or a specified pin-to-latch bound and ordered status semantics for the
-actual power mode. Until then retain separate diagnostic labels for
-handler delivery, latch observation and physical edge. Preserve handoff
-and independent flip ownership.
+### DC9400 TE timing evidence
+
+**Keep the provider unbound.** The local documentation describes
+relative timing. I found no output-0 pin timestamp or maximum delay
+from a physical rise to a visible pending bit. This finding covers
+the sources below. It leaves undocumented hardware capabilities open.
+
+**Source check.** Used the [D1 customer ID](../TRIALS-M1-HARDWARE.md#attended-stock-d1-dc-customer-id-result)
+and [DC9400 revision match](../TRIALS-M1.md#offline-dc9400-transfer-contract).
+The saved BE header and two C files below match their Git blob IDs in
+the saved GrapheneOS tree listing at `cbc6305f`. The older BE header
+at `438693de` is byte-identical. These are related driver descriptions,
+not independent timing specifications.
+
+- The [output-0 register descriptions][te-intervals] describe three
+  32-bit intervals from a falling TE edge to a rise, start of frame
+  (SOF) or another fall. A selector can change the panel source in
+  dual DSI mode. The polarity control selects an edge for delay.
+  Neither specifies a worst-case delay. The [TE state field][te-level]
+  reports a level. The descriptions do not establish a common sample
+  epoch, tick conversion, update order or association with a pending IRQ.
+- The [BE handler][te-decode] decodes rising and falling status and
+  overflow. The [display path][te-count] increments software counts
+  during handling. The [scanout configuration][te-scan] uses pulse
+  width and refresh timing to set up counters. No pin-to-pending
+  maximum follows from these settings. The saved C files supply no
+  explicit TSTE capture tied to the IRQ.
+- At local kernel revision `4f70b09d5198`, the Malibu SGIA binding
+  specifies routing. The generic VeriSilicon DC binding covers TH1520
+  DC8200. Neither supplies a D1 timing contract. The Linux hardware
+  timestamp engine (HTE) binding describes a separate provider. The
+  saved v95 merged device tree contains no `#timestamp-cells`,
+  `timestamps` or `timestamp-names` properties. The local `drivers/hte`
+  tree includes a Tegra provider and no Malibu provider. This checks
+  the saved configuration only.
+
+**Why relative timing fails.** The [offline test](test-dc9x00-te-freshness.py)
+grants exact clock conversion and a coherent tuple from one cycle.
+Shifting the entire waveform moves the rise across the baseline
+without changing any interval or the level at service. Even with
+those assumptions the tuple alone cannot decide freshness.
+
+**Evidence that would change the decision.** A hardware-dated SOF
+tied to the same falling edge could anchor the tuple. Add the
+fall-to-rise duration to that SOF time and subtract the fall-to-SOF
+duration. Require a proven common origin, unambiguous counter wrap,
+stable route and clock, no lost samples, and a bound on uncertainty
+including pin synchronization. Accept only if the earliest possible
+physical rise is strictly after the latest possible baseline. IRQ
+entry and fence delivery cannot substitute for a hardware SOF time.
+Alternatively obtain a specified maximum pin-to-pending delay across
+the relevant power and clock transitions for the exclusion interval
+above. Keep frame-start masked. No new register access is implied.
+
+[te-intervals]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L38369-L38447
+[te-level]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_reg_be.h#L4450-L4464
+[te-decode]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L2061-L2079
+[te-count]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_post.c#L2364-L2390
+[te-scan]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/9x00/vs_dc_hw.c#L4039-L4055
