@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[v107](#v107-passive-lane-check) is built offline. The
+[PHY audit](bringup/README.md#physical-stop-evidence-after-v106)
+found no independent final lane acknowledgement in stock power-off.
+Keep the output off. The remaining stock question is which low-power
+path ran and what it sampled before disable.
+
 [v106](TRIALS-M1.md#attended-v106-reset-and-dsi-shutdown) traced both
 full resets to DRM postclose. The last DSI read succeeded with idle
 status and both PHY updates returned zero. The final reset came after
@@ -77,6 +83,25 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v107 passive lane check
+
+[Scope and stopping rule](TRIALS-M1.md#offline-v107-lane-observations).
+Keep all power, guard, reset, trigger and interrupt settings unchanged.
+
+1. Run `python3 check-v101-build.py --v107 V106_DIR V107_DIR` from
+   bringup. Repeat the [offline checks](bringup/README.md#offline-v104-comparison)
+   for the pinned D1 modules, unique tag, signed contents and layout.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the v107 bundle. One separately
+   approved attempt, then return to stock A.
+3. Require a tagged direct console, valid frame and complete LP and DX
+   rows. Compare available Android copies. Follow the
+   [lane decoder instructions](bringup/README.md#physical-stop-evidence-after-v106).
+   Report the route, read and exit results, available lane fields and
+   their timing relative to disable. Never substitute a previous sample
+   for a missing read. A direct disable without lane observations is
+   informative only about the software path. End the check here.
 
 ## v106 passive reset and DSI check
 

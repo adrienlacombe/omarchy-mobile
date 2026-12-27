@@ -547,6 +547,8 @@ static bool consume(struct window *w, struct record *r)
     typeof(w->be[0]) *b = &w->be[r->cpu];
     if (b->irq && b->tid != r->tid)
         return false;
+    if (!strcmp(e, "regmap_reg_read"))
+        return !b->irq && lp_sample(&w->te, r);
     if (b->irq && !strcmp(e, "grc_I"))
         b->isr = true;
     if (b->irq && !strcmp(e, "gte_be") && b->ack &&
@@ -908,6 +910,17 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
         snprintf(line, sizeof(line), "PH %u us=%u cpu=%d tid=%d %s %x", i,
                  n->us, n->cpu, n->tid, te_sites[n->site].name + 4, n->value);
         emit(line);
+    }
+    if (t->lp_count > COUNT(t->lp)) {
+        emit("LP unavailable");
+    } else {
+        for (unsigned i = 0; i < t->lp_count; ++i) {
+            const struct panel_note *n = &t->lp[i];
+            snprintf(line, sizeof(line), "LP %u/%u us=%u cpu=%d tid=%d %s %x",
+                     i + 1, t->lp_count, n->us, n->cpu, n->tid,
+                     n->site < 0 ? "sample" : te_sites[n->site].name + 7, n->value);
+            emit(line);
+        }
     }
     if (t->dx_count > COUNT(t->dx)) {
         emit("DX unavailable");

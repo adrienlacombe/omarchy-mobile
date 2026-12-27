@@ -817,6 +817,70 @@ decoder and real frame parser with synthetic events.
 [cold-entry]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L531-L664
 [cold-suspend]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L2079-L2108
 
+### Physical stop evidence after v106
+
+**No independent final acknowledgement was found on the inspected
+D1 shutdown path.** Keep power and mappings pinned, frame-start masked
+and the mainline driver unbound. The [v106 result](../TRIALS-M1.md#attended-v106-reset-and-dsi-shutdown)
+covers host idle and the return codes of two PHY configuration updates.
+It cannot distinguish a link that stopped from one still transitioning
+after the same successful software calls.
+
+* In the saved `mipi-cdphy.ko`, the G301 power-off callback issues its
+  two updates without waiting for lane feedback. Register modification
+  can involve internal reads. Those do not constitute a subsequent
+  lane-state check. A separate frequency-change path does poll a
+  stop-state indication. Its timeout reports the failure and rejoins
+  programming. The final tested bit does not identify all physical
+  lanes. Neither this poll, a forced-stop request during configuration,
+  nor a PLL lock or ready indication qualifies later power-off.
+* In `mipi-dsi2h.ko`, suspend can call disable directly from high speed.
+  Pending low-power entry can run inside suspend. The ULPS path exits
+  low power before disable, including a continuation on exit error.
+  Both entry and exit already read host PHY status after a request.
+  The driver does not gate final release on a fresh all-lane result.
+  The exit sample precedes a PHY override change and a settling delay.
+  See the matching public [entry][cold-entry], [exit request][lp-exit], [override and delay][lp-transition],
+  [lane fields][cold-fields] and [suspend][cold-suspend] code.
+* Even if a transition reports every lane stopped, the subsequent
+  override, traffic or state change can invalidate that observation.
+  The framework can return success in either history. A usable hardware
+  contract must specify the port, active lanes, polarity, sampling
+  validity, transition to a permissible power-down state and exclusion
+  of later activity through release. Reader quiescence and safe panel
+  power sequencing remain separate requirements.
+
+**What an attended observation can resolve.** The
+[v107 collector](../TRIALS-M1.md#offline-v107-lane-observations)
+can distinguish direct disable from disable after a ULPS exit attempt.
+It observes only existing DSI0 PHY status reads through the regmap
+tracepoint. The name and offset filter is installed before enabling
+the event. The matching scalar read return brackets distinguish a
+missing tracepoint from a recorded zero. No probe dereferences a
+pointer or reads another register. Registration and actual trace
+format still require the device.
+
+Use `python3 decode-stock-lanes.py` with the full LP and DX rows on
+standard input after checking direct trial identity and frame integrity.
+LP is capped at 32 rows, separately from DX. A sample is accepted only
+within the matching entry or exit read on one task, with a successful
+read and no competing row. A null sample leaves lane state unknown.
+The low five bits encode stop indications, the next byte's low five
+bits encode active-low ULPS indications. In each field bit zero is the
+clock and bits one through four are data lanes in order. Preserve the
+raw polarity. A hop row records the single tested frequency-change
+bit independently. Do not assign it to DSI0 by timing alone.
+
+Require one unambiguous DX power call with matching poll and return
+times, task and return value. Equal microsecond stamps retain ring
+order only for one CPU and task. Reject cross-CPU ties and partial
+sequences. An exit attempt can fail before the read. Neither the
+software state nor a missing hop row supplies a physical result.
+The decoder always leaves physical shutdown unproven.
+
+[lp-exit]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L577-L614
+[lp-transition]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/bridge/synopsys/dsi2host/dw-mipi-dsi2h.c#L666-L716
+
 ### One immutable reserved image
 
 **A reservation can defer reuse of one buffer during a powered session.

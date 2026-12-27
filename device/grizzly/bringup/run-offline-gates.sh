@@ -44,6 +44,7 @@ gate 'decision end-to-end'     python3 test-stock-composer-decision.py
 gate 'exec trace replay'       python3 test-stock-composer-exec-trace.py
 gate 'stock suspend replay' python3 test-stock-suspend.py
 gate 'reset and DSI replay' python3 test-stock-stop.py
+gate 'DSI lane replay' python3 test-stock-lanes.py
 gate 'frame replay'            python3 test-stock-composer-frame.py
 gate 'v103 saved replay'       python3 test-v103-saved.py
 gate 'retention and relay'     python3 test-stock-composer-retain.py

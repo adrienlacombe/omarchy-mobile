@@ -123,6 +123,16 @@ stock_te_sites='
         dx_first mipi_cdphy:dw_dphy_power_off_g301+0x44 a=%x0:x32
         dx_second mipi_cdphy:dw_dphy_power_off_g301+0x60 a=%x0:x32
         dx_return mipi_dsi2h:dw_mipi_dsi2h_disable+0x134 a=%x0:x32
+        lp_state mipi_dsi2h:dw_mipi_dsi2h_suspend+0x54 a=%x8:x32
+        lp_direct mipi_dsi2h:dw_mipi_dsi2h_suspend+0x70
+        lp_exitrc mipi_dsi2h:dw_mipi_dsi2h_suspend+0xb0 a=%x0:x32
+        lp_after mipi_dsi2h:dw_mipi_dsi2h_suspend+0xb8
+        lp_end mipi_dsi2h:dw_mipi_dsi2h_suspend+0xe8
+        lp_enter mipi_dsi2h:dw_mipi_dsi2h_enter_ulps+0xfc
+        lp_entered mipi_dsi2h:dw_mipi_dsi2h_enter_ulps+0x100 a=%x0:x32
+        lp_leave mipi_dsi2h:dw_mipi_dsi2h_exit_ulps+0xe0
+        lp_left mipi_dsi2h:dw_mipi_dsi2h_exit_ulps+0xe4 a=%x0:x32
+        lp_hop mipi_cdphy:dw_dphy_set_mode_g301+0x3d4 a=%x0:x32
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124
@@ -289,6 +299,9 @@ stock_frame_enable() (
         printf 'irq == %s\n' "$filter" > "$ring/events/irq/$site/filter" &&
             printf '1\n' > "$ring/events/irq/$site/enable" || return 1
     done
+    # Observe only existing DSI0 PHY_STATUS reads, never issue a read.
+    printf '%s\n' 'name == "f7d8000.dsi2host" && reg == 264' > "$ring/events/regmap/regmap_reg_read/filter" &&
+        printf '1\n' > "$ring/events/regmap/regmap_reg_read/enable" || return 1
     for site in dma_fence_init dma_fence_signaled; do
         printf '%s\n' 'driver == "vs-drm"' > "$ring/events/dma_fence/$site/filter" &&
             printf '1\n' > "$ring/events/dma_fence/$site/enable" || return 1

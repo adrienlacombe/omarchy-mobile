@@ -103,7 +103,7 @@ def audit(te, frame):
         if ":" in spec[0]:
             fail(f"{name}: frame site carries a module the writer also adds")
 
-    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_", "fs_", "dx_"))]
+    supplemental = [n for n, _s, a in te if a and not n.startswith(("pm_", "ph_", "fs_", "dx_", "lp_"))]
     if len(supplemental) > SUPPLEMENTAL_LIMIT:
         fail(f"{len(supplemental)} supplemental rows exceed the {SUPPLEMENTAL_LIMIT} row cap")
 
@@ -116,7 +116,7 @@ def audit(te, frame):
 
 # Pin the reviewed D1 names, order, symbols, offsets and fetch expressions.
 # A new build needs a fresh review against its own modules before repinning.
-D1_SITES = "91fcf9db71aed433c6f7d8c8c80d59f49a6b3469396d5ec7b10f0f8676aae506"
+D1_SITES = "80e8eb2a8ea20cdd830a8f90dfa1f02e22b49a693dc1abd11ae880a92971d83a"
 
 
 def pinned(te, frame):
@@ -185,13 +185,13 @@ def main(argv):
     found, stats = audit(te, frame)
     if not pinned(te, frame):
         found.append("D1 probe declarations changed, review before updating the pin")
-    header = "###### Offline v106 reset and DSI shutdown"
+    header = "###### Offline v107 lane observations"
     doc = DOC.read_text().partition(header)[2].split("\n#", 1)[0]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:
         found.append("TE registration and parser fields differ")
     for name, _, args in te:
-        if name.startswith(("pm_", "ph_", "fs_", "dx_")) and (len(args) > 1 or
+        if name.startswith(("pm_", "ph_", "fs_", "dx_", "lp_")) and (len(args) > 1 or
                 any(not re.fullmatch(r"a=%x(?:[0-9]|[12][0-9]|30):x32", arg) for arg in args)):
             found.append(f"{name}: expected at most one scalar register")
     if not re.search(r"char detail\[32\]\[", TE.read_text()):

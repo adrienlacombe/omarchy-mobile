@@ -13029,3 +13029,41 @@ bytes. Warm return was requested at 120.005403 s. Fastboot recorded
 Volume Down and one B attempt, with retries falling from three to
 two. Android on stock A matched the enforcing D1 baseline. This
 closes the attended check.
+
+###### Offline v107 lane observations
+
+The [PHY review](bringup/README.md#physical-stop-evidence-after-v106)
+found a stop-state test during frequency change and two existing DSI2H
+status reads during ultra-low-power state (ULPS) transitions. Determine
+which path runs on stock suspend and which samples, if any, precede
+the v106 power-off sequence. No test-generated requests, new MMIO
+reads, altered power settings or frame-start unmasking.
+
+The combined table adds 125 sites to the frame capture. The mock writer
+emitted 148 unique frame kprobes including the two auxiliary sites.
+Ten new markers observe the D1 host and PHY. The existing regmap
+tracepoint is restricted to the DSI0 host and the PHY status offset.
+Only the two five-bit lane fields reach LP output. Compare the direct
+LP and DX sequences with the [v106 evidence](#attended-v106-reset-and-dsi-shutdown).
+A skipped read, failed return, unmatched bracket or lost sample supplies
+no lane evidence. An earlier sample cannot qualify physical shutdown.
+
+Use the [v107 checklist](BRINGUP-M1.md#v107-passive-lane-check) for one
+separately approved attempt, with a fresh verified nine-partition backup,
+unchanged NV guard and 120-second return. Stop after recovery even if
+the host went straight to disable without sampling the lanes.
+
+**Offline verification.** Checked the ten new sites against the saved
+`mipi-dsi2h.ko` and `mipi-cdphy.ko` in the matching vendor kernel
+ramdisk. The signed inventory changed only the collector and probe
+script among 46 entries. The rebuilt collector matched the packaged
+binary. AVB, the saved layout and the 131,027,802-byte payload passed.
+The initrd allowance ends at 0x891ba1e8 below the FDT at 0x8a000000.
+
+The tagged v106 DX rows alone correctly yielded no lane verdict.
+Pairing those rows with synthetic LP records exercised direct disable
+and all 1,024 combinations of stop and active-low ULPS bits. Identical
+software return codes were compatible with every synthetic combination.
+Native and sanitized tests covered missing samples, failed reads,
+transition ordering, mixed tasks, loss and overflow. Actual sampling
+and branch selection remain unknown until an attended run.

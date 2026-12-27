@@ -2,6 +2,7 @@
 /* Bounded D1 observations. The frame join never consumes TE state. */
 #pragma once
 #include <stdint.h>
+#include <stdlib.h>
 
 #define TE_SITES(X) \
     X(on, 0) \
@@ -99,6 +100,16 @@
     X(dx_first, 1) \
     X(dx_second, 1) \
     X(dx_return, 1) \
+    X(lp_state, 1) \
+    X(lp_direct, 0) \
+    X(lp_exitrc, 1) \
+    X(lp_after, 0) \
+    X(lp_end, 0) \
+    X(lp_enter, 0) \
+    X(lp_entered, 1) \
+    X(lp_leave, 0) \
+    X(lp_left, 1) \
+    X(lp_hop, 1) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -216,6 +227,8 @@ struct te_state {
     /* Separate direct-console evidence. Never join these to a fence. */
     struct panel_note dx[32];
     unsigned dx_count;
+    struct panel_note lp[32];
+    unsigned lp_count;
     unsigned sender_value;
     struct panel_note before[16], after[32];
     unsigned pre_count, post_count;
@@ -299,6 +312,31 @@ static void te_ack(struct te_state *t, struct record *r)
     t->ack[r->cpu].word = 0;
 }
 
+/* The regmap event is not a kprobe. Keep it out of the site profile.
+ * Record clock and four data bits for STOPSTATE and ULPSACTIVENOT. */
+static void lp_note(struct te_state *t, const struct record *r, int site, unsigned value)
+{
+    if (t->lp_count < COUNT(t->lp))
+        t->lp[t->lp_count] = (struct panel_note){
+            .us = (unsigned)(r->time * 1000000 + 0.5), .value = value,
+            .cpu = r->cpu, .tid = r->tid, .site = site};
+    t->lp_count++;
+}
+
+static bool lp_sample(struct te_state *t, const struct record *r)
+{
+    static const char prefix[] = "f7d8000.dsi2host reg=108 val=";
+    if (strncmp(r->data, prefix, sizeof(prefix) - 1))
+        return false;
+    const char *p = r->data + sizeof(prefix) - 1;
+    size_t n = strspn(p, "0123456789abcdef");
+    if (!n || n > 8 || strcmp(p + n, "\n"))
+        return false;
+    unsigned value = strtoul(p, NULL, 16);
+    lp_note(t, r, -1, (value >> 8) & 0x1f1f);
+    return true;
+}
+
 static bool te_event(struct te_state *t, struct record *r, int i)
 {
     if (i == TE_on)
@@ -319,6 +357,12 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    if (i >= TE_lp_state && i <= TE_lp_hop) {
+        lp_note(t, r, i, i == TE_lp_hop ? (v[0] >> 1) & 1 : v[0]);
+        return true;
+    }
+    if (i == TE_dx_poll || i == TE_dx_return)
+        lp_note(t, r, i, v[0]);
     if (i >= TE_dx_close && i <= TE_dx_return) {
         if (t->dx_count < COUNT(t->dx))
             t->dx[t->dx_count] = (struct panel_note){

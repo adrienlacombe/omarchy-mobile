@@ -60,13 +60,13 @@ def render(root, ok=True, lose=None, bb=None):
 
 # Pinned totals: the writer renders whatever the tables hold, so a silently
 # dropped or added row needs an independent number to fail against.
-assert (len(expected_te), len(expected_frame)) == (115, 21), (len(expected_te), len(expected_frame))
+assert (len(expected_te), len(expected_frame)) == (125, 21), (len(expected_te), len(expected_frame))
 
 with tempfile.TemporaryDirectory() as tmp:
     result, text = render(tmp)
     assert result.returncode == 0, result.stderr
     lines = text.splitlines()
-    assert len(lines) == 138, len(lines)
+    assert len(lines) == 148, len(lines)
 
     seen_te = [ln.split()[0].split("/gte_")[1] for ln in lines if "/gte_" in ln]
     seen_frame = [ln.split()[0].split("/grc_")[1] for ln in lines if "/grc_" in ln]
@@ -109,13 +109,13 @@ with tempfile.TemporaryDirectory() as tmp:
         events.write_text("p:grizzly_frame/stale vs_drm:x+0x0\n" * 3)
         result, text = render(dirty)
         assert result.returncode == 0, result.stderr
-        assert len(text.splitlines()) == 3 + 138
+        assert len(text.splitlines()) == 3 + 148
 
     count = subprocess.run(["sh", "-c", probes + '\nstock_frame_site_count'],
                            env={"stock_te_sites": te, "stock_frame_sites": frame,
                                 "PATH": os.environ["PATH"]},
                            text=True, capture_output=True)
-    assert count.stdout == str(138), count.stdout
+    assert count.stdout == str(148), count.stdout
 
     bad, _ = render(tempfile.mkdtemp(), ok=False)
     assert bad.returncode == 1, bad.returncode
@@ -131,10 +131,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert marker.exists() and "wc -l" in marker.read_text(), marker
 
     # A silently lost registration must fail on the name check, not the count.
-    for name in ("gte_dx_read", "gte_dx_second", "gte_fs_fake", "gte_pm_begin", "gte_ph_gate", "gte_ph_write_ms", "gte_clear", "grc_pending", "grc_mode"):
+    for name in ("gte_lp_enter", "gte_lp_hop", "gte_dx_read", "gte_dx_second", "gte_fs_fake", "gte_pm_begin", "gte_ph_gate", "gte_ph_write_ms", "gte_clear", "grc_pending", "grc_mode"):
         lost, text = render(tempfile.mkdtemp(), lose=name)
         assert lost.returncode == 1, lost.returncode
-        assert len(text.splitlines()) == 138
+        assert len(text.splitlines()) == 148
 
     # Cleanup must disarm exactly what arming could have registered.
     with tempfile.TemporaryDirectory() as clean:
@@ -163,7 +163,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in [f"gte_{n}" for n in expected_te] + [f"grc_{c}" for c in expected_frame]:
             assert f"-:grizzly_frame/{name}" in disarmed, name
         lines = [ln for ln in disarmed.splitlines() if ln.startswith("-:")]
-        assert len(lines) == 138, lines[-3:]
+        assert len(lines) == 148, lines[-3:]
         # Without ownership cleanup must leave the kernel files alone.
         (root / "kprobe_events").write_text("p:x/y z+0x1 \n")
         env.pop("frame_owned", None)
@@ -182,7 +182,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / "uprobe_events").write_text("")
         (root / "instances").mkdir()
         (root / "events").mkdir()
-        for sub in ("irq/irq_handler_entry", "irq/irq_handler_exit",
+        for sub in ("regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
                     "dma_fence/dma_fence_init", "dma_fence/dma_fence_signaled"):
             (root / "events" / sub).mkdir(parents=True)
         for site in ("grizzly_binder/hal_init", "grizzly_binder/client_create",
@@ -227,7 +227,10 @@ exec "$@"
         assert (root / "instances/grizzly_frame").is_dir()
         assert (root / "instances/grizzly_frame/tracing_on").read_text() == "1\n"
         assert (root / "instances/grizzly_frame/events/grizzly_frame/grc_mode/filter").exists()
-        assert len((root / "kprobe_events").read_text().splitlines()) == 138
+        lane = root / "instances/grizzly_frame/events/regmap/regmap_reg_read"
+        assert (lane / "filter").read_text().strip() == 'name == "f7d8000.dsi2host" && reg == 264'
+        assert (lane / "enable").read_text().strip() == "1"
+        assert len((root / "kprobe_events").read_text().splitlines()) == 148
         for event in ("irq_handler_entry", "irq_handler_exit"):
             actual = (root / f"instances/grizzly_frame/events/irq/{event}/filter").read_text()
             assert actual.strip() == " || ".join(f"irq == {n}" for n in range(439, 461))
@@ -238,7 +241,7 @@ exec "$@"
         (root / "kprobe_events").write_text("")
         (root / "uprobe_events").write_text("")
         (root / "instances").mkdir()
-        for sub in ("irq/irq_handler_entry", "irq/irq_handler_exit",
+        for sub in ("regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
                     "dma_fence/dma_fence_init", "dma_fence/dma_fence_signaled"):
             (root / "events" / sub).mkdir(parents=True)
         for site in ("hal_init", "client_create", "client_error_a",
