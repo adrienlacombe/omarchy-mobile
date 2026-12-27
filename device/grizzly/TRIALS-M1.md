@@ -12768,3 +12768,44 @@ the collector and probe script. AVB and saved layout checks passed.
 The other four images, 131,027,802-byte payload, NV guard and
 120-second return are unchanged. Live registration and dispatch
 ordering remain untested.
+
+###### Offline v104 saved replay and stopping rule
+
+The [v103 regression](bringup/test-v103-saved.c) consumes the frame
+IRQ row, FS header and all 45 FS rows from one private console.
+From bringup, with a new private output path and a single saved log:
+
+```sh
+cc -Wall -Wextra -Werror -fsanitize=address,undefined test-v103-saved.c -o "$REPLAY"
+sed -nE 's/^.*grizzly-composer-exec: ((frame irq|FS) .*)$/\1/p' "$LOG" | "$REPLAY"
+```
+
+The direct console and fresh Android DropBox copy independently
+passed. Each rejected removal of any one of the 47 lines, clipping,
+a changed signal time and malformed returns. The selected frame
+bracket contains the IRQ row's signal time. The later disable and
+fake brackets both parse, followed by two empty outer pairs.
+The compact reports omit global IRQ epochs and later fence identities.
+The replay assumes no intervening epoch change and checks structure
+only. It cannot redo the raw join or attribute either later signal
+to the selected fence. Synthetic replay separately checks interrupt
+overlap. Earlier captures have no FS stream to reclassify.
+
+The ten pairs of saved frame and available TE, PH and FS records
+still agree. In D1 `panel-gs-pkcgda.ko`, the earlier panel-init command
+set contains neither the standard TE enable nor sleep exit request.
+On the reset path the normal command set follows the wait and contains
+both, in that order. In `gs-panel.ko` the configured delay follows
+dispatch. This establishes software order for that path. It cannot
+exclude an earlier signal from retained state or other panel setup.
+
+**Stop after at most one separately approved v104 attempt.** The
+remaining question is whether a reset actually takes this path with
+a stalled count followed by both successful host returns and the
+sleep interval. On confirmation, test a mainline reset sequence
+that defers the first TE dependency until initialization and wake
+are complete. Keep an already running panel on a separate handoff
+path. An earlier count advance or failed transfer redirects review
+to the wait or transport respectively. A skipped reset, missing
+evidence or failed boot is inconclusive. End this series in all
+cases. No automatic retry, timeout extension or IRQ unmasking.
