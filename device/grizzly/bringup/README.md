@@ -1547,3 +1547,48 @@ Compare all three results separately. A classification describes
 control flow, not which devices participated. Neither a match nor an
 unknown authorizes power changes. Keep the existing frame, OP, PH,
 vote and recovery checks. The compact recovery relay omits OP and PH.
+
+### v113 DSI0 supplier identity
+
+Follow the [v112 checks](#v112-runtime-resume-paths), including the
+independent tag, profile, frame join and Android copy checks. From
+one direct console, strip prefixes and take OP, PV, RP, LP, DX, PH,
+RM and ST lines in emission order. Run
+`python3 decode-stock-supplier.py < rows.local`. Keep all raw evidence
+private. The compact recovery relay omits the new records. Never
+combine boots or manufacture missing rows.
+
+RM uses the existing private trace instance. Filter runtime resume,
+status and return events by exact device name on all CPUs. Store up
+to 64 numbered rows of at most eight events each with sender TID.
+Each token has eight hex digits of boot microseconds, a role, a
+transition and a decimal value. B and D denote backend and controller,
+0–3 the controller's virtual domain devices, H the host, Y the PHY
+and M the display SMMU. E carries resume flags, R and A mark resuming
+and active with value zero, X carries the resume return. Nested idle
+and suspend returns cannot close a resume.
+
+Require all three CSP stacks. Inside each synchronous get, join by task
+across CPU migration. Require backend entry, parent recursion with zero
+flags and a resuming controller. Index zero must enter and reach
+resuming before the ON send, then reach active and return success
+after the reply and before the parent callback. Account for other
+named resumes separately. Require successful parent and backend
+completion in order. Missing rows, ties, conflicting tasks, unsupported
+ordering or overflow prevent joint confirmation. Inspect the v112
+evidence separately if the supplier decoder rejects the capture.
+
+ST compares sysfs before graphics release and after frame collection.
+Each decimal mask uses bit 0 for the backend's parent and bits 1–4
+for domain indices 0–3. Each supplier needs matching bus aliases,
+reciprocal links, both endpoints and the device link's runtime_pm
+flag. Only this link metadata is read. The stable mask requires matching
+filesystem and directory identities at both observations. Missing
+access leaves affected bits clear. Require stable bits 0 and 1 and
+all three named joins for `named_chain_confirmed`. Absent ST leaves
+execution evidence usable alone. Reject duplicate or malformed ST.
+
+This test attributes a named link at two observations. It cannot
+exclude an intervening rebind or prove pointer equality, physical
+isolation, firmware ownership or a safe power release. Keep both
+admission gates and frame-start masked.

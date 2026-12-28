@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v113](#v113-dsi0-supplier-identity) is built offline. It tests the
+domain-index-zero hypothesis by matching named runtime PM events to
+sysfs links. Live confirmation is pending.
+
 [v112](TRIALS-M1.md#attended-v112-runtime-resume-paths) confirmed
 parent then supplier recursion for all three DSI0 ON requests.
 The [candidate supplier](TRIALS-M1.md#offline-device-identity-after-v112)
@@ -114,6 +118,23 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v113 DSI0 supplier identity
+
+[Offline verification](TRIALS-M1.md#offline-v113-dsi0-supplier-identity).
+One separately approved attended attempt only. Keep the mainline
+driver unbound, resources pinned and frame-start masked.
+
+1. In bringup run `python3 check-v101-build.py --v113 V112_DIR V113_DIR`.
+   Verify the D1 boot pin, unique tag, AVB, signed ramdisk, layout and
+   unchanged payload. Stop on any mismatch.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v113 images. Require 20 GB free and both fresh verified copies of
+   all nine partitions. Keep the NV guard and 120-second return.
+3. Recover and verify stock A first. Follow the [supplier checks](bringup/README.md#v113-dsi0-supplier-identity)
+   for both postclose gets and the intervening enable. Report topology
+   and execution separately. Stop after one attempt even if incomplete.
 
 ## v112 runtime resume paths
 

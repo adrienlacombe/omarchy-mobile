@@ -311,6 +311,18 @@ stock_frame_enable() (
         printf 'irq == %s\n' "$filter" > "$ring/events/irq/$site/filter" &&
             printf '1\n' > "$ring/events/irq/$site/enable" || return 1
     done
+    # Match complete D1 names. Include all flags (parent recursion
+    # uses zero) and all CPUs because callers migrate during gets.
+    filter='name == "f600000.dc9x00:dpu_be@80000" || name == "f600000.dc9x00"'
+    for index in 0 1 2 3; do
+        filter="$filter || name == \"genpd:$index:f600000.dc9x00\""
+    done
+    filter="$filter"' || name == "f7d8000.dsi2host" || name == "f7c0000.dw_mipi_cdphy" || name == "f190000.disp_smmu"'
+    for site in rpm_resume rpm_status rpm_return_int; do
+        dir=$ring/events/rpm/$site
+        printf '%s\n' "$filter" > "$dir/filter" &&
+            printf '1\n' > "$dir/enable" || return 1
+    done
     # Observe only existing DSI0 PHY_STATUS reads, never issue a read.
     # Existing AP vote events only. No queries to the power controller.
     resources='pm_resource_id == 8 || (pm_resource_id >= 512 && pm_resource_id <= 517)'

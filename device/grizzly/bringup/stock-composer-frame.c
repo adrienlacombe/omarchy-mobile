@@ -5,6 +5,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <math.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -72,7 +73,23 @@ struct vote_note {
     char hops[4];
 };
 
+struct rpm_sample {
+    unsigned us;
+    int value;
+    char role, kind;
+};
+
+struct rpm_row {
+    int tid;
+    unsigned count;
+    struct rpm_sample samples[8];
+};
+
 struct window {
+    struct rpm_row rm[64];
+    unsigned rm_count;
+    int rm_tid, rm_end;
+    bool rm_seen, rm_bad;
     struct vote_note votes[64];
     unsigned vote_count, vote_total;
     bool op_pending[MAX_CPUS], op_bad;
@@ -617,12 +634,169 @@ static bool vote_note(struct window *w, const struct record *r, bool reply)
     return true;
 }
 
+/* Limit direct diagnostics to reset and atomic enable gets. A nested
+ * synchronous get in atomic enable must not open another bracket. */
+static void rpm_boundary(struct window *w, const struct record *r, int probe)
+{
+    if (probe == TE_rp_sync || probe == TE_rp_syncret) {
+        if (!w->te.rp_task || w->te.rp_task != r->tid)
+            return;
+    } else if (probe != TE_pm_get && probe != TE_pm_got) {
+        return;
+    }
+    if (probe == TE_pm_get || probe == TE_rp_sync) {
+        if (w->rm_tid || !r->tid)
+            w->rm_bad = true;
+        w->rm_tid = r->tid;
+        w->rm_end = probe == TE_pm_get ? TE_pm_got : TE_rp_syncret;
+    } else {
+        if (!w->rm_tid || w->rm_tid != r->tid || w->rm_end != probe)
+            w->rm_bad = true;
+        w->rm_tid = 0;
+    }
+}
+
+static bool rpm_number(const char **cursor, int base, int *out)
+{
+    const char *p = *cursor;
+    if (base == 10 && *p == '-')
+        p++;
+    size_t n = strspn(p, base == 10 ? "0123456789" : "0123456789abcdef");
+    if (!n || n > (base == 10 ? 10 : 8))
+        return false;
+    char *end;
+    errno = 0;
+    long v = strtol(*cursor, &end, base);
+    if (errno || end != p + n || v < INT_MIN || v > INT_MAX)
+        return false;
+    *cursor = end;
+    *out = (int)v;
+    return true;
+}
+
+/* Match the exact return site before the first colon. Device names
+ * themselves contain colons. Never copy a symbol or address to the log. */
+static bool rpm_return_site(const char **cursor, bool *resume)
+{
+    const char *p = *cursor;
+    if ((*resume = !strncmp(p, "rpm_resume", 10)))
+        p += 10;
+    else if (!strncmp(p, "rpm_idle", 8))
+        p += 8;
+    else if (!strncmp(p, "rpm_suspend", 11))
+        p += 11;
+    else
+        return false;
+    if (!strncmp(p, ".cold", 5))
+        p += 5;
+    if (*p == '+') {
+        for (unsigned i = 0; i < 2; i++) {
+            if (strncmp(p, i ? "/0x" : "+0x", 3))
+                return false;
+            p += 3;
+            size_t digits = strspn(p, "0123456789abcdef");
+            if (!digits || digits > 16)
+                return false;
+            p += digits;
+        }
+    }
+    if (*p != ':')
+        return false;
+    *cursor = p + 1;
+    return true;
+}
+
+static bool rpm_note(struct window *w, const struct record *r)
+{
+    static const char *const names[] = {
+        DISPLAY_IRQ_NAME, "f600000.dc9x00", "genpd:0:f600000.dc9x00",
+        "genpd:1:f600000.dc9x00", "genpd:2:f600000.dc9x00",
+        "genpd:3:f600000.dc9x00", "f7d8000.dsi2host",
+        "f7c0000.dw_mipi_cdphy", "f190000.disp_smmu",
+    };
+    if (!w->rm_tid)
+        return true;
+    if (r->tid != w->rm_tid)
+        return false;
+    const char *p = r->data;
+    bool returning = !strcmp(r->event, "rpm_return_int"), resume = false;
+    if (returning && !rpm_return_site(&p, &resume))
+        return false;
+    size_t len = strcspn(p, " "), i;
+    for (i = 0; i < COUNT(names); i++)
+        if (strlen(names[i]) == len && !strncmp(names[i], p, len))
+            break;
+    if (i == COUNT(names) || p[len] != ' ')
+        return false;
+    p += len + 1;
+    struct rpm_sample sample = {
+        .us = (unsigned)(r->time * 1000000 + 0.5), .role = "BD0123HYM"[i],
+    };
+    if (returning) {
+        if (strncmp(p, "ret=", 4))
+            return false;
+        p += 4;
+        if (!rpm_number(&p, 10, &sample.value) || strcmp(p, "\n"))
+            return false;
+        if (!resume)
+            return true;
+        sample.kind = 'X';
+    } else if (!strcmp(r->event, "rpm_resume")) {
+        static const char *const keys[] = {
+            "flags-", "cnt-", "dep-", "auto-", "p-", "irq-", "child-",
+        };
+        for (unsigned j = 0; j < COUNT(keys); j++) {
+            size_t n = strlen(keys[j]);
+            if (j && *p != ' ')
+                return false;
+            p += strspn(p, " ");
+            if (strncmp(p, keys[j], n))
+                return false;
+            p += n;
+            int value;
+            if (!rpm_number(&p, j ? 10 : 16, &value))
+                return false;
+            if (!j)
+                sample.value = value;
+            if (j >= 3 && j <= 5 && value != 0 && value != 1)
+                return false;
+        }
+        if (strcmp(p, "\n"))
+            return false;
+        sample.kind = 'E';
+    } else if (!strcmp(r->event, "rpm_status")) {
+        if (!strcmp(p, "status=RPM_RESUMING\n"))
+            sample.kind = 'R';
+        else if (!strcmp(p, "status=RPM_ACTIVE\n"))
+            sample.kind = 'A';
+        else
+            return false;
+    } else {
+        return false;
+    }
+    struct rpm_row *row = w->rm_count ? &w->rm[w->rm_count - 1] : NULL;
+    if (!row || row->tid != r->tid || row->count == COUNT(row->samples)) {
+        if (w->rm_count == COUNT(w->rm))
+            return false;
+        row = &w->rm[w->rm_count++];
+        row->tid = r->tid;
+    }
+    row->samples[row->count++] = sample;
+    return true;
+}
+
 static bool consume(struct window *w, struct record *r)
 {
     const char *e = r->event, *field;
     typeof(w->be[0]) *b = &w->be[r->cpu];
     if (b->irq && b->tid != r->tid)
         return false;
+    if (!strncmp(e, "rpm_", 4)) {
+        w->rm_seen = true;
+        if (!rpm_note(w, r))
+            w->rm_bad = true;
+        return true;
+    }
     if (!strcmp(e, "send_mail_mbfs") || !strcmp(e, "recv_result_mbfs"))
         return vote_note(w, r, *e == 'r');
     if (!strcmp(e, "regmap_reg_read"))
@@ -634,6 +808,7 @@ static bool consume(struct window *w, struct record *r)
         w->edge.route |= 8;
     int probe = te_index(e);
     if (probe >= 0) {
+        rpm_boundary(w, r, probe);
         if (!te_event(&w->te, r, probe)) {
             if (probe >= TE_pm_begin)
                 return false;
@@ -1147,6 +1322,22 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
             snprintf(line, sizeof(line), "PV %u us=%u cpu=%d tid=%d %s %x %u %d",
                      i + 1, v->us, v->cpu, v->tid, v->reply ? "reply" : "send",
                      v->resource, (unsigned)v->on, v->result);
+            emit(line);
+        }
+    }
+    if (w.rm_seen && (w.rm_bad || w.rm_tid || !w.rm_count)) {
+        emit("RM unavailable");
+    } else {
+        for (unsigned i = 0; i < w.rm_count; i++) {
+            const struct rpm_row *row = &w.rm[i];
+            size_t used = snprintf(line, sizeof(line), "RM %u/%u tid=%d events=",
+                                   i + 1, w.rm_count, row->tid);
+            /* At most eight tokens, each <= 22 bytes including comma. */
+            for (unsigned j = 0; j < row->count; j++) {
+                const struct rpm_sample *v = &row->samples[j];
+                used += snprintf(line + used, sizeof(line) - used, "%s%08x%c%c%d",
+                                 j ? "," : "", v->us, v->role, v->kind, v->value);
+            }
             emit(line);
         }
     }

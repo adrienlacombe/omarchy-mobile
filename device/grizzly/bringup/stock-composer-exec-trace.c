@@ -1775,6 +1775,25 @@ void collect_frame(const char *map, void (*emit)(const char *));
 static const char *frame_irq;
 #endif
 
+#if defined(FRAME_CAPTURE) && defined(VND_MANAGER_GATE)
+#include "stock-composer-topology.h"
+#ifndef SYSFS_MAGIC
+#define SYSFS_MAGIC 0x62656572
+#endif
+static struct st_snapshot panel_topology(void)
+{
+    struct st_snapshot snapshot = {0};
+    struct statfs fs;
+    int root = open(PID1_ROOT "/sys", O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (root >= 0) {
+        if (!fstatfs(root, &fs) && fs_type(&fs) == SYSFS_MAGIC)
+            snapshot = st_capture(root);
+        close(root);
+    }
+    return snapshot;
+}
+#endif
+
 static bool export_trace(bool *intact)
 {
     char domain[64] = { 0 }, enforce;
@@ -1816,6 +1835,9 @@ static bool export_trace(bool *intact)
     if (pid1_root)
         trace_log("SELinux enforcing verified via PID1 root");
 #ifdef VND_MANAGER_GATE
+#ifdef FRAME_CAPTURE
+    struct st_snapshot before = panel_topology();
+#endif
     if (release_graphics()) {
         trace_log("Binder gate readiness acknowledged");
         struct timespec window = { .tv_sec = 12 };
@@ -1842,6 +1864,9 @@ static bool export_trace(bool *intact)
     }
 #ifdef FRAME_CAPTURE
     collect_frame(frame_irq, trace_log);
+#ifdef VND_MANAGER_GATE
+    st_report(before, panel_topology(), trace_log);
+#endif
 #endif
     FILE *profile = fopen("/grizzly-composer/tracefs/kprobe_profile", "r");
     bool profile_ok = profile && binder_profile(profile);

@@ -13642,3 +13642,30 @@ without publishing addresses. Registration and object lifetime would
 need independent validation. No such probes were added. Keep both
 admission gates, pinned resources and masked frame-start. No device
 access, new register reads or power changes.
+
+###### Offline v113 DSI0 supplier identity
+
+The [v112 hypothesis](#offline-device-identity-after-v112) predicts
+that the backend resumes its parent controller, which acquires
+`genpd:0:f600000.dc9x00` before the parent callback. The
+[v113 collector](bringup/README.md#v113-dsi0-supplier-identity)
+checks the named runtime sequence against two sysfs observations.
+See Linux `drivers/base/power/runtime.c`, `include/trace/events/rpm.h`,
+`drivers/pmdomain/core.c` and `drivers/base/core.c` for the event,
+virtual-device and link conventions.
+
+Synthetic native and ARM64 replay matched all three requests. Tests
+covered migration, missing events, sibling resumes, conflicting tasks,
+ties, malformed records and capacity. Synthetic sysfs tests covered
+missing and changed endpoints, reciprocal links and runtime flags.
+The v112 rows with synthetic additions exercise compatibility only.
+Actual name visibility, ordering and timestamp separation remain open.
+
+Only the collector and probe script changed among 46 archive entries.
+The pinned kernel and four images outside init_boot matched v112.
+Two static ARM64 builds agreed byte for byte. The signed ramdisk,
+AVB and layout passed offline against saved inputs. The 131,027,802-byte
+payload, NV guard and 120-second return are unchanged. Frame-start
+stays masked. No new register reads or device access. Follow the
+[attended runbook](BRINGUP-M1.md#v113-dsi0-supplier-identity) only
+after separate approval.

@@ -189,6 +189,7 @@ with tempfile.TemporaryDirectory() as tmp:
         (root / "instances").mkdir()
         (root / "events").mkdir()
         for sub in ("power_controller/send_mail_mbfs", "power_controller/recv_result_mbfs",
+                    "rpm/rpm_resume", "rpm/rpm_status", "rpm/rpm_return_int",
                     "regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
                     "dma_fence/dma_fence_init", "dma_fence/dma_fence_signaled"):
             (root / "events" / sub).mkdir(parents=True)
@@ -240,6 +241,14 @@ exec "$@"
                 "pm_resource_id == 8 || (pm_resource_id >= 512 && pm_resource_id <= 517)")
             assert (vote / "enable").read_text().strip() == "1"
         ring = root / "instances/grizzly_frame"
+        devices = ["f600000.dc9x00:dpu_be@80000", "f600000.dc9x00",
+                   *(f"genpd:{i}:f600000.dc9x00" for i in range(4)),
+                   "f7d8000.dsi2host", "f7c0000.dw_mipi_cdphy", "f190000.disp_smmu"]
+        rpm = ring / "events/rpm"
+        for event in ("rpm_resume", "rpm_status", "rpm_return_int"):
+            assert (rpm / event / "filter").read_text().strip() == " || ".join(
+                f'name == "{name}"' for name in devices)
+            assert (rpm / event / "enable").read_text() == "1\n"
         trigger = ring / "events/power_controller/send_mail_mbfs/trigger"
         assert list(root.rglob("trigger")) == [trigger]
         assert trigger.read_text().strip() == "stacktrace if pm_resource_id == 515"
@@ -259,7 +268,8 @@ exec "$@"
             assert list(root.rglob(name)) == [options / name]
             assert (options / name).read_text() == value + "\n"
         retry = body + "stock_frame_probes() { :; }\nstock_frame_enable\n"
-        for knob in (options / "sym-addr", options / "sym-offset", trigger):
+        for knob in (options / "sym-addr", options / "sym-offset", trigger,
+                     rpm / "rpm_resume/filter", rpm / "rpm_status/enable"):
             saved = ring / (knob.name + ".saved")
             knob.rename(saved)
             knob.mkdir()
@@ -278,6 +288,7 @@ exec "$@"
         (root / "uprobe_events").write_text("")
         (root / "instances").mkdir()
         for sub in ("power_controller/send_mail_mbfs", "power_controller/recv_result_mbfs",
+                    "rpm/rpm_resume", "rpm/rpm_status", "rpm/rpm_return_int",
                     "regmap/regmap_reg_read", "irq/irq_handler_entry", "irq/irq_handler_exit",
                     "dma_fence/dma_fence_init", "dma_fence/dma_fence_signaled"):
             (root / "events" / sub).mkdir(parents=True)

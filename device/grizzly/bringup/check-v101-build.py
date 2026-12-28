@@ -44,7 +44,7 @@ def check(old, new, *, v104=False, v112=False):
     if {name for name in before if before[name] != after[name]} != {"init_boot.img"}:
         raise ValueError("expected only init_boot.img to change")
     if v112 and after["boot.img"] != D1_BOOT:
-        raise ValueError("unrecognized v112 kernel build")
+        raise ValueError("unrecognized D1 kernel build")
     delta["compare"]((old / "inventory.cpio").read_bytes(),
                      (new / "inventory.cpio").read_bytes(),
                      expected=delta["ALLOWED"] if v104 or v112 else {delta["COLLECTOR"]}, count=46)
@@ -54,7 +54,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--v104", "--v105", "--v106", "--v107", "--v108", "--v110", "--v111", action="store_true", help="require both collector and probe script changes from the previous fixture")
-    mode.add_argument("--v112", action="store_true", help="require the reviewed D1 boot image and both collector and probe changes")
+    mode.add_argument("--v112", "--v113", action="store_true", help="require the reviewed D1 boot image and both collector and probe changes")
     parser.add_argument("old", type=Path)
     parser.add_argument("new", type=Path)
     args = parser.parse_args()
