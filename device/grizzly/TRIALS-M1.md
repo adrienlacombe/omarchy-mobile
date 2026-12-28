@@ -14915,3 +14915,80 @@ lock. Next investigate safe restart deferral or recovery when the
 first inner's cleanup remains outstanding, preserving outer PM and
 callback ownership until a confirmed disposition. Keep frame-start
 masked. No new MMIO reads or device access.
+
+###### Offline outstanding-cleanup restart after v115
+
+**Kernel constraints.** In Linux `354d0a8ac`
+`drivers/base/dd.c`, the debug `goto re_probe` retains the stack,
+device lock and outer PM interval. It provides no suspended callback
+continuation. Returning from `really_probe` executes outer idle and
+puts. Returning EPROBE_DEFER then admits ordinary deferred work and
+eventually finishes the callback's device put. A later probe creates
+new outer ownership and initializes the debug-remove flag again.
+
+Waiting for global probe completion inside that probe is invalid.
+`wait_for_device_probe` waits for probe_count to reach zero, while
+the enclosing `driver_probe_device` still contributes to that count.
+Do not wait for arbitrary cleanup under the device lock or flush a
+worker that depends on the active callback.
+
+**Supplier disposition.** `drivers/base/power/runtime.c`
+preactivates current supplier links with get_sync and records a flag
+per link. The outer put visits current links. For a removed link,
+`drivers/base/core.c::device_link_release_fn` can balance that
+preactivation through put_noidle and request supplier idle before the
+outer probe returns. The removed link is absent from the outer put
+iteration. Never issue an extra outer put for it.
+
+An aggregate outer supplier ticket therefore represents accounting
+authority, not continuous supplier PM usage. A continuation needs a
+per-link incarnation ledger, with exactly one put owner and independent
+idle-child ownership. An additional hold would require its own explicit
+admission, lifetime pin and balancing put.
+
+**Model boundary.** The current callback cannot complete while its
+attempt remains active. A new scheduled callback cannot enter the
+same active attempt. Failed-probe retry requires settled outer PM and
+its failure tail. These APIs can pin a suspended interval but cannot
+transfer it to a future worker. A generic producer also blocks inner
+cleanup, so it cannot impersonate a typed continuation ticket.
+
+**Continuation obligations.** Reserve a persistent record identifying
+owner binding, outer record, attempt, invalid inner generation,
+original callback and unique continuation worker before publication.
+Track publisher, queued state and claimed worker separately. Explicitly
+transfer callback authority before the old helper returns. Only the
+claimed worker may revalidate the pinned device under device
+serialization, confirm old cleanup and resume the second inner.
+
+Cancel only unclaimed queued work with positive removal evidence.
+After claim, use cooperative unwind with exact old puts. Unknown
+publication, transfer or put disposition stays pinned. Device, driver
+and module references and probe-count ownership also need transfer.
+No cleanup-wait location or eventual progress is established here.
+
+**Next step.** Model per-link supplier preactivation and transfer of
+its put to the release worker for surviving, removed and replaced
+links before implementing a resumable probe. Preserve downstream idle
+and callback records independently. Keep frame-start masked. No new
+MMIO reads or device access.
+
+**Offline replay.** Fifteen deterministic schedules passed under
+Apple Clang ASan and UBSan. Six baseline debug scenarios were joined
+by four delayed-cleanup runs retaining the original callback, four
+unwind/fresh-retry or cancellation runs, and one generic-handoff
+refusal control. Issuer return before and after the callback and
+withdrawal before restart were separate cuts.
+
+The retained path preserved exact model parent/supplier tickets until
+old child completion. Callback completion remained refused while
+its attempt was active. The unwind path balanced old PM, preserved
+cleanup ownership and refused fresh worker dispatch until the old
+debug record and callback settled. New PM received a fresh token.
+A generic recovery ticket blocked inner cleanup and could not
+authorize the active callback to return.
+
+All puts and child acknowledgments were synthetic. These schedules
+establish model admission rules, not a saved kernel continuation,
+reliable retry scheduling or a continuous real supplier usage hold.
+The existing model suite and saved v115 sequence also passed.

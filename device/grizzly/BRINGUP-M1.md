@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Restart investigation](TRIALS-M1.md#offline-outstanding-cleanup-restart-after-v115)
+found that a suspended probe needs an explicit callback continuation.
+Supplier-link release may balance an outer PM reference before outer
+return. Model per-link put ownership next. Keep frame-start masked.
+
 [Debug reprobe ownership](TRIALS-M1.md#offline-debug-reprobe-ownership-after-v115)
 now separates the outer PM interval from two inner generations.
 The first stays uncommitted and must drain before the second starts.
