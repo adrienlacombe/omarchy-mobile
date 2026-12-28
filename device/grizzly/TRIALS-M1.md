@@ -13529,3 +13529,44 @@ NV guard and 120-second return are unchanged. No new register reads.
 Keep frame-start masked. No device evidence yet. Follow the
 [attended runbook](BRINGUP-M1.md#v112-runtime-resume-paths) only
 after separate approval.
+
+###### Attended v112 runtime resume paths
+
+On 2026-12-28 one approved slot B attempt at fork revision `d50e32e`
+ran the [v112 collector](bringup/README.md#v112-runtime-resume-paths).
+All three DSI0 ON stacks had the same three adjacent return classes.
+In unwind order these were callback, supplier, parent (`CSP`).
+In request order the backend get entered runtime resume, took the
+parent path, then the supplier path before the innermost callback.
+This resolves the recursion order left open by [v111](#attended-v111-dsi0-on-call-paths).
+
+| Request | Send to reply (µs) | Reply before parent callback (µs) |
+| --- | ---: | ---: |
+| First postclose | 281 | 1,690 |
+| Atomic enable | 574 | 1,178 |
+| Postclose after PHY shutdown | 273 | 1,119 |
+
+Both reset pairs fell inside synchronous backend resume. D1
+`vs_drm.ko` contributed the backend power helper on all three
+stacks, with reset on the outer two and CRTC enable in the middle.
+The first reset and enable shared a sender. The last reset used
+a different task. The middle send followed the enable get by
+2,720 µs. Its prehistory was intact. Twelve later panel rows were
+clipped. All six alternating ON and OFF pairs succeeded.
+
+Gate both paths before backend acquisition. Parent callback entry
+was already too late on every request. Return classes do not identify
+the device objects behind the link or establish firmware ownership,
+physical isolation or safe release. Keep resources pinned and
+mainline frame-start masked.
+
+The direct tag verified. The new Android DropBox entry omitted the
+early tag but matched the final 64 KiB, all 98 diagnostic rows and
+all eight frame rows. The CRTC fence signaled inside IRQ 387.
+Four rescue framing errors recovered. Both fresh backups passed
+all nine phone and host checks. Both vendor boot readbacks and the
+131,027,802-byte payload verified. The NV guard covered five parents
+and nine targets. Warm return was requested at 120.005530 s.
+USB showed one fixture. Fastboot recorded Volume Down and one B
+attempt, with retries falling from three to two. Stock A matched
+its enforcing D1 baseline. This closes the attended check.

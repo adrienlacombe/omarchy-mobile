@@ -5,9 +5,10 @@
 
 ## Where it stands
 
-[v112](#v112-runtime-resume-paths) is built offline to distinguish
-parent and supplier recursion in the three DSI0 ON stacks. Device
-identities remain open. No v112 trial has run.
+[v112](TRIALS-M1.md#attended-v112-runtime-resume-paths) confirmed
+parent then supplier recursion for all three DSI0 ON requests.
+The exact device identities remain open. Gate reset and atomic
+enable before backend acquisition. Keep frame-start masked.
 
 [v111](TRIALS-M1.md#attended-v111-dsi0-on-call-paths) traced all three
 DSI0 ON requests through backend power acquisition. Cover atomic enable
@@ -113,6 +114,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v112 runtime resume paths
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v112-runtime-resume-paths).
 
 [Offline verification](TRIALS-M1.md#offline-v112-runtime-resume-paths).
 One separately approved attended attempt only. Keep the mainline
