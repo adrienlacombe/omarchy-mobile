@@ -13130,3 +13130,32 @@ entries. The collector rebuilt identically. AVB, the saved layout and
 the unchanged 131,027,802-byte payload verified. The initrd allowance
 ends at 0x891ba57b below the FDT at 0x8a000000. No device run yet.
 See the [v108 checklist](BRINGUP-M1.md#v108-passive-platform-votes).
+
+###### Attended v108 rescue stopped at snapshot validation
+
+One approved attempt at fork revision `e09a176` stopped before a
+fresh backup. Only the rescue ran. Its vendor boot readback verified.
+The NV guard protected five parents and nine targets. USB configured
+at high speed. At 6.026376 s the reader reported snapshot validation
+failure before the host probe. USB teardown followed. On the Mac the
+initial socket path needed canonicalization before discovery. The
+first serial connection then failed during drain and discovery timed
+out after reconnect. The direct console and fresh Android DropBox
+entry matched over the final 65,536 bytes.
+
+UFS logical unit 0 appeared as `sdc` instead of the `sda` seen on
+v107. The guarded labels and sector counts matched. In isolated
+offline replay of `stock-nv-reader.c` with synthetic paths and
+device numbers, all eight logical unit 0 rows failed the parent
+allowlist. Changing only their disk designation to `sda` made
+all eight pass. The separate `devinfo` row on `sdd1` passed as
+captured. The [v52 fix](#aborted-v52-attempt-rescue-devinfo-scan-order) covered only devinfo.
+A future fix should validate the UFS controller, logical unit and
+partition identity independently of SCSI enumeration. Do not relax
+the read-only, mount, uniqueness, size or path checks.
+
+The no-host timer requested restart at 180.881732 s. Fastboot
+reported Volume Down and one B attempt with retries falling from
+three to two. Stock A returned to its enforcing D1 baseline. No
+backup was created or rotated. The v108 images were never staged,
+so platform vote ordering remains unknown.

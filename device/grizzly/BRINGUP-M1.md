@@ -5,8 +5,11 @@
 
 ## Where it stands
 
-[v108](#v108-passive-platform-votes) is built offline to compare AP
-power votes with PHY shutdown. The [platform audit](bringup/README.md#platform-isolation-after-v107)
+The [v108 rescue](TRIALS-M1.md#attended-v108-rescue-stopped-at-snapshot-validation)
+rejected a changed SCSI disk assignment before backup. Stock A
+recovered. Resolve reader identity checks before retrying the
+[platform vote capture](#v108-passive-platform-votes). The
+[platform audit](bringup/README.md#platform-isolation-after-v107)
 found no independent proof of physical isolation.
 
 [v107](TRIALS-M1.md#attended-v107-lane-observations) took the direct
