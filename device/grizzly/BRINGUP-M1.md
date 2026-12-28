@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[DSI0 admission and rebind](TRIALS-M1.md#offline-dsi0-admission-and-rebind-after-v115)
+requires ownership before display clock registration and device
+publication. Hold it across core detach and deferred PM cleanup.
+Fresh driver instances can reuse local ticket values. Keep the
+affected nodes disabled and frame-start masked.
+
 [v115](TRIALS-M1.md#attended-v115-dsi0-resume-entry-paths) confirmed
 DSI0 supplier traversal during all four backend gets. The second
 enable took the supplier reference without a new ON vote. Guard

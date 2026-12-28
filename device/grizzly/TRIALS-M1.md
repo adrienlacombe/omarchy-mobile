@@ -14028,3 +14028,89 @@ cuts across reset, enable and recovery, failed gets, ambiguous puts,
 handoff, stale tickets and all 8,192 combinations of shutdown checks.
 Seven deliberate guard regressions failed as expected. No hardware
 access, new register reads or change to the live driver.
+
+###### Offline DSI0 admission and rebind after v115
+
+**Decision.** Keep the affected nodes unavailable. Neither a bridge
+probe check nor a CPM power-on veto can enforce the [ownership
+prerequisites](#offline-supplier-ownership-after-v115). The first
+enforceable boundary is before exposing any activating route. Use
+a platform owner independent of the lifetimes of the controller,
+bridge, PHY and replaceable supplier. If that owner disappears,
+start with unknown state and deny activation.
+
+Reviewed Linux `354d0a8ac` and saved #397 clock source blob
+`13978bd91b`, #402 `e9638b161` and #403 `4e2130aa7`. These are
+source snapshots. The final mainline Grizzly graph remains unverified.
+
+**Before publication.** In `clk-google-malibu-cpm.c` clock registration
+precedes domain registration and child population. Linux
+`drivers/clk/clk.c` can recalculate a rate during registration and
+apply provider defaults at publication. Establish the closed display
+policy before registering those clocks. Audit assigned clocks on
+other nodes too. A failed provider rate change need not surface as a
+caller error. Keep an independent fault record. Avoid disabling the
+entire CPM, which also serves storage and USB.
+
+Resolve the physical DSI0 path, wrapper and BE ancestors, clock and
+reset aliases, peers and all explicit and inferred supplier edges
+before allowing publication. Include later OF additions. Exclude
+`dc9x00-binding.dtso` and `dsi0-phy-scaffold.dtso` until covered.
+A disabled leaf alone does not exclude other users. In #403 the
+multi-domain KMS path skips the first get on the assumption that
+the bridge and PHY cover DSI0. List position cannot prove a hold.
+Require a validated provider and specifier plus a live lease.
+
+**Before matching.** In `drivers/base/dd.c` both normal and async
+device attachment can get the parent before matching. The inner
+probe path gets runtime suppliers and parent and runs a PM barrier
+before `really_probe` can defer. Link creation itself can resume a
+supplier (`drivers/base/core.c`, `device_link_add`). Platform defaults
+and direct PM attachment precede the driver callback. Driver override,
+deferred probe and bind notifications miss earlier effects. A provider
+attach check can reinforce the boundary for new attachments only.
+
+**Across detach.** Close new work while retaining authority and an
+independent supplier hold. Teardown must still admit its own bounded
+cleanup. Core detach gets PM before unbind notification and can drop
+the device lock to unbind consumers. Revalidate the binding after
+relocking. Driver removal cannot veto cleanup. A pending resume can
+run inside `pm_runtime_barrier` or `pm_runtime_disable`. Successful
+genpd detach can queue power-off work. An unbound notification or
+a returned remove callback cannot certify quiet. Invalidate prior
+shutdown evidence on any renewed activity. Fence outstanding calls,
+pending PM and domain work before fresh stop evidence and release.
+Never wait under a lock needed by those callbacks.
+
+**Replacement contract.** Reserve the physical path atomically before
+publication. Distinguish platform incarnation, binding, client and
+operation. Pin the original record through callbacks and never route
+a late put to a replacement. Shared clients need individually balanced
+leases and compatible configuration. Block turnover until all clients
+and cleanup obligations are resolved. Uncertain puts, missing consumers
+and forced removal leave a persistent blocked record. A clean replacement
+requires a new binding identity after a verified drain. A new owner
+requires independent baseline evidence. Never infer that baseline from
+empty driver data, PHY counts, inherited ON or an OFF reply.
+
+**Offline checks.** Replayed the saved v115 sequence. Sanitized Linux
+function replays with mocked dependencies confirmed supplier and parent
+access before deferral and a PM get before removal in ordinary, busy
+consumer and competing detach cases. An already-active mock supplier
+gained a reference without its callback, even when BE subsequently
+failed. This is a separate case from v115's successful virtual device
+resume without a new domain vote.
+
+A negative control deliberately granted two fresh scanout instances
+authority over one path. Both issued generation 1 and ticket 1. Routing
+the old completion to the new instance accepted it. Keeping one owner
+through drain and reuse rejected the stale pair. This demonstrates
+the caller's lifetime obligation, not a live kernel failure. The earlier
+exclusive and shared ownership simulations passed but assumed a ready
+detach included cleanup. Their replacement path accepted a new binding
+without a separate cleanup acknowledgement. The next model should split
+withdrawal from cleanup completion and test delayed PM work, duplicate
+completion and owner replacement before permitting publication.
+
+No live driver changes, new MMIO reads or device access. Keep
+frame-start masked and the mainline driver unbound.
