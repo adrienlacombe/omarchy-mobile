@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Wake and registry investigation](TRIALS-M1.md#offline-wake-and-driver-registry-after-v115)
+requires durable readiness and driver-epoch enrollment before
+publication. Bound-device lists and queue return values alone do
+not establish delivery or complete unregister coverage.
+Keep frame-start masked.
+
 [Continuation ownership](TRIALS-M1.md#offline-continuation-ownership-after-v115)
 now has typed publication, transfer, helper return, claim and unwind
 in the offline model. Initial resume requires surviving captured PM

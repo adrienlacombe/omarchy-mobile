@@ -15175,3 +15175,84 @@ again. Next investigate and model the later wake/requeue protocol
 and driver-wide owner registry, then replay suspend-result propagation
 through the real caller epilogues. Keep frame-start masked. No new
 MMIO reads or device access.
+
+###### Offline wake and driver registry after v115
+
+**Delivery source.** Linux `354d0a8ac`
+`kernel/workqueue.c::queue_work_on` can coalesce a request already
+pending and can refuse disabled work. Its boolean result cannot alone
+prove another callback will execute. `mod_delayed_work_on` reports
+whether work was previously pending; false can describe idle work
+newly queued. Neither result certifies completion or caller ownership.
+
+Work processing clears pending before invoking the callback. A new
+event during execution can arrange another delivery, but the
+continuation needs a durable readiness record and queue-state
+handshake. Record readiness under common serialization for transfer,
+old-helper return, child completion, cancellation and unregister.
+Worker inspection and its park/finish decision must use that same
+serialization so an event cannot vanish between inspection and exit.
+Do not rely on the memory-order guarantee of a successful queue call
+for a coalesced request.
+
+An early claimed worker cannot wait inline for its own publisher.
+It must leave a durable demand for later wake or requeue. A false
+queue result with disabled work cannot be treated as existing
+coverage. Keep ownership pinned and assign explicit recovery/unwind
+rather than deleting the sole executor. Queue cancellation, close
+and disable must exclude new producers before drain. No arbitrary
+wait or flush under device, parent or owner locks is justified here.
+
+**Driver-wide coverage.** Initialize a non-reused driver registration
+epoch before bus-list publication in `drivers/base/bus.c`.
+Atomically enroll issuers and physical owners before match, probe or
+continuation scheduling can publish work. Closing must race admission
+under the same registry serialization. Already admitted issuers remain
+visible through the unlock-to-publication interval and final handoff.
+A continuation cannot first become visible and enroll afterwards.
+
+Close admission before normal unregister and error rollback drain.
+This includes module-link failure, which detaches before delisting,
+driver-group failure, manual attach and direct bind. The existing
+`driver_detach` async drain and bound-device enumeration miss an
+unbound continuation moved to a separate queue. Registry closure must
+not use that list as its membership source.
+
+Pin enrolled owners under the registry lock, release it, then close
+and unwind each owner. Drain outside registry, device and parent
+locks. Check the same closed epoch, settled issuers and empty
+continuation registry before final driver/module release. A new
+registration uses a fresh epoch even if the driver pointer is reused.
+Device-side PM before driver selection still needs the physical-owner
+gate independently of this registry.
+
+**Next step.** Model durable readiness, queued/running delivery and
+publisher acknowledgments together with driver-epoch admission and
+owner enrollment. Cover early delivery, coalescing, disable,
+cancellation and close while issuers can still publish. Require a
+concrete later executor before claiming eventual restart.
+Keep frame-start masked. No new MMIO reads or device access.
+
+**Offline replay.** Sixty admissible readiness event orders and three
+wake/requeue controls passed under Apple Clang ASan and UBSan using
+the extracted `queue_work_on` body with mocked pending, disabled and
+dispatch state. A missing readiness kick left the callback and outer
+attempt pinned. The private candidate recorded readiness changes and
+requested delivery again, handling pending coalescing and events
+arriving during an executing worker. Disabled work returned false
+without a pending callback.
+
+Six registry schedules passed under sanitizers across three modeled
+owners. Bound-list-only close missed unbound continuations. A
+publication-before-enrollment control falsely reported an empty drain.
+The candidate handshake assumed serialized enrollment before
+visibility, closed all enrolled owners and waited for publisher and
+original async-issuer acknowledgments.
+
+These candidates live only in private replay harnesses. Readiness
+locking, actual worker delivery, object pins and registry coverage
+are simulated. The finite event tests explicitly dispatch queued
+work and do not establish scheduler fairness, a real recovery actor
+or global progress. The production model has not gained wake/requeue
+or a driver-wide registry in this investigation. Its full suite and
+the saved v115 sequence also passed.
