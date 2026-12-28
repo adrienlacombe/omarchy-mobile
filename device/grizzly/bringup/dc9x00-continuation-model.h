@@ -91,7 +91,8 @@ static inline int dc9_cont_actor(struct dc9_owner *o,unsigned long long b,
 {
 	struct dc9_continuation *c=&o->continuation;
 	if(!dc9_cont_valid(o,b,id) || c->publication==-1) return 0;
-	if(c->transferred) return c->returned && actor && actor==c->worker;
+	if(c->transferred) return c->returned && actor && actor==c->worker &&
+		(!o->wake_hold || o->wake_run);
 	return actor==id && (c->publication==0 || (c->cancel && (c->removed || c->worker_done)));
 }
 /* Receipt before retirement. Missing records cannot create a receipt. */
@@ -197,7 +198,7 @@ static inline int dc9_cont_complete(struct dc9_owner *o,unsigned long long b,
 	unsigned long long id,unsigned long long actor,int count_ack)
 {
 	struct dc9_continuation *c=&o->continuation;
-	if(!dc9_cont_actor(o,b,id,actor) || !c->decision || count_ack!=c->counted ||
+	if(o->wake_hold || !dc9_cont_actor(o,b,id,actor) || !c->decision || count_ack!=c->counted ||
 	    o->probe.attempt || o->probe.pm[0] || o->probe.pm[1] ||
 	    dc9_suppliers_pending(o) || dc9_producing(o,DC9_SOURCE_COUNT)) return 0;
 	for(int i=0;i<2;i++) if(c->suppliers[i] && !c->receipt[i]) return 0;

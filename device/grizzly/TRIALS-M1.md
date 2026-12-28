@@ -15256,3 +15256,59 @@ work and do not establish scheduler fairness, a real recovery actor
 or global progress. The production model has not gained wake/requeue
 or a driver-wide registry in this investigation. Its full suite and
 the saved v115 sequence also passed.
+
+###### Offline wake and registry models after v115
+
+Added durable wake ownership with readiness epochs, separate queue
+publishers, queued delivery and running inspection tokens. Transfer,
+old-helper return and cancellation wrappers notify atomically with
+their state changes. Later child or prerequisite completion also
+requires durable notification. Work arriving early cannot act before
+continuation handoff, and final completion waits for wake release.
+
+New, coalesced and no-delivery results require distinct evidence.
+An old queued delivery and a new delivery may both execute before the
+new queue publication ACK. Both are recorded without creating a
+phantom future delivery. Events during execution retain later demand.
+Disabled work needs confirmed queue quiescence and an explicit
+recovery executor. Wake closure also cancels the continuation, so
+checking the wake-ready predicate cannot be bypassed to resume.
+Unknown queue outcomes remain pinned.
+
+Added a driver-wide registry epoch with atomic issuer admission and
+owner enrollment before publication. Typed continuation reservation
+requires that enrollment. Closing rejects new admission. Snapshot
+borrowing is exclusive and ends only after off-lock owner use.
+The owner-close composition also notifies active wake delivery.
+Registry drain includes original async issuers and delayed registry
+publisher acknowledgments, retaining physical cleanup pins until
+registry retirement.
+
+**Checks.** Full host Apple Clang ASan/UBSan model suite passed with
+the saved v115 sequence. New wake, registry and combined delivery
+tests passed on ARM64 Linux. Ten wake schedules cover early callbacks,
+coalescing, pending-to-running races, running requeue, disabled recovery,
+uncertain outcomes and exhaustion. Six registry schedules cover
+multiple unbound owners, delayed issuers, admission-close races,
+copied/stale epochs, exclusive snapshots, uncertainty and capacity.
+Three combined tests exercise successful per-link PM continuation,
+publication ACK before or after delivery, and unregister while wake
+delivery is pending. Late original issuer return blocks drain.
+
+**Bounds and integration.** The registry permits four owners and eight
+issuers, with one driver epoch per physical owner until retirement.
+A quiescent failed owner cannot yet migrate to a competing open
+driver registry. Registry closure does not automatically reopen old
+physical-owner admission on re-registration.
+
+Object pins, admission locks, queue disposition and actual future
+execution are synthetic model evidence. The tests explicitly deliver
+work and do not prove scheduler fairness or hardware behavior.
+Real kernel adapters must enroll all manual, direct-bind, asynchronous
+and rollback issuers, notify every readiness change and suppress old
+epilogues after continuation transfer. Raw APIs remain caller-trusting.
+
+Next replay real queue and unregister paths with these typed helpers
+and investigate quiescent owner migration across driver epochs before
+claiming general competing-driver coverage. Keep frame-start masked.
+No new MMIO reads or device access.

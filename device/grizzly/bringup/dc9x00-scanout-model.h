@@ -200,6 +200,7 @@ struct dc9_continuation {
 };
 
 struct dc9_owner {
+	unsigned long long wake_hold, wake_run, registry_hold;
 	struct dc9_continuation continuation;
 	int continuation_closed;
 	struct dc9_supplier suppliers[2];
@@ -332,7 +333,7 @@ static inline int dc9_supplier_cleanup_pending(const struct dc9_owner *o,
 
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return o->continuation.id || dc9_suppliers_pending(o) || o->debug.id || dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
+	return o->wake_hold || o->continuation.id || dc9_suppliers_pending(o) || o->debug.id || dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
 	       o->probe.worker.id ||
 	       dc9_probe_resources_pending(o);
 }

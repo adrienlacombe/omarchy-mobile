@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Wake and driver registry models](TRIALS-M1.md#offline-wake-and-registry-models-after-v115)
+now track readiness, queue publishers, delivery runs and all enrolled
+owners in a bounded driver epoch. Completion waits for delivery and
+late issuers. Real dispatch and kernel integration remain open.
+Keep frame-start masked.
+
 [Wake and registry investigation](TRIALS-M1.md#offline-wake-and-driver-registry-after-v115)
 requires durable readiness and driver-epoch enrollment before
 publication. Bound-device lists and queue return values alone do

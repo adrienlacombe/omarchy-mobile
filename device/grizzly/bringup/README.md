@@ -1226,6 +1226,43 @@ device/driver/module pins and suppress the old kernel epilogues
 through a real suspend-result adapter. Uncounted disposition testing
 does not by itself implement a manual-attach continuation adapter.
 
+**Wake and requeue.** [The wake model](dc9x00-wake-model.h) pins a
+delivery record to one continuation. Readiness has a monotonic epoch.
+Publishers, queued deliveries and running inspections have separate
+tokens. `wake_transfer`, `wake_return` and `wake_cancel` compose
+their transition with durable notification. Child completion and any
+other prerequisite change must notify under the same owner serialization.
+
+Queue outcomes distinguish new delivery, proven coalescing and proven
+no-delivery. A raw workqueue boolean cannot provide that evidence.
+An early delivery or a new event during execution preserves pending
+readiness. Wake closure requests cooperative cancellation and permits
+only unwind. Disabled delivery needs a positively admitted recovery
+executor after queue quiescence. Unknown outcomes pin permanently.
+Only closed, fully inspected and drained delivery can release
+`wake_hold`, after which typed continuation completion may run.
+
+**Driver registry.** [The registry model](dc9x00-registry-model.h)
+uses persistent non-wrapping registration epochs. Atomically admit
+an issuer and enroll its owner before any publication. Use
+`registry_cont_reserve` instead of the raw continuation reservation
+to enforce registry admission. Close refuses new issuers and reservations.
+Snapshot one pinned owner under the registry lock, then drop that lock
+before closing owner admission and wake delivery. The sole snapshot
+borrow ends at `owner_closed`. The composition helper
+`registry_close_owner_delivery` performs these separate transitions
+and notifies active delivery. Drain waits for all owner and issuer
+acknowledgments, including original async scheduling return.
+
+This bounded model permits four owners and eight issuers, with one
+driver epoch per physical owner until registry retirement. It cannot
+yet transfer a quiescent failed owner to a competing driver while the
+old registry remains open. Fresh driver epochs do not reopen old
+physical-owner admission. Pins, lock implementation, full coverage
+of kernel entry points and actual dispatch remain adapter obligations.
+Raw reservation and debt helpers remain trusted primitives outside
+the typed composition. Registry drain is not physical shutdown proof.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique
