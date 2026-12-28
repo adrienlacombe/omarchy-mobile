@@ -10,6 +10,7 @@
 static inline int dc9_probe_ready(const struct dc9_owner *o, unsigned long long b)
 {
 	return dc9_bound(o, b) && !o->withdrawing && !o->blocked &&
+	       !dc9_gate_conflict(o, 0) &&
 	       !o->scan.pipe.scanout_hold && !o->probe.attempt &&
 	       !dc9_resources_pending(&o->probe) && !o->work[0].id && !o->work[1].id &&
 	       !dc9_producing(o, DC9_SOURCE_COUNT) && o->serial != ~0ULL;
@@ -17,7 +18,7 @@ static inline int dc9_probe_ready(const struct dc9_owner *o, unsigned long long 
 
 static inline int dc9_probe_open(const struct dc9_owner *o, unsigned long long b)
 {
-	return !dc9_async_pending(o) && dc9_probe_ready(o, b);
+	return !dc9_gate_pending(o) && !dc9_async_pending(o) && dc9_probe_ready(o, b);
 }
 
 static inline unsigned long long dc9_probe_begin(struct dc9_owner *o, unsigned long long b)
@@ -48,7 +49,7 @@ dc9_retry_reserve(struct dc9_owner *o, unsigned long long b, unsigned long long 
 	struct dc9_probe *p = &o->probe;
 
 	if (!dc9_bound(o, b) || o->withdrawing || o->blocked || !a || a != p->attempt ||
-	    !p->failed || p->reserved || o->serial == ~0ULL)
+	    !p->failed || p->retry || p->reserved || o->serial == ~0ULL)
 		return 0;
 	p->reserved = 1;
 	return p->retry = ++o->serial;
@@ -59,13 +60,16 @@ static inline int dc9_retry_publish(struct dc9_owner *o, unsigned long long b,
 {
 	struct dc9_probe *p = &o->probe;
 
-	if (!dc9_bound(o, b) || !r || p->retry != r || p->published)
+	if (!dc9_bound(o, b) || !r || p->retry != r || p->published || p->retry_uncertain)
 		return 0;
 	if (queued == 1)
 		p->published = 1;
-	else if (!queued)
+	else if (!queued) {
+		if (p->rescan == r)
+			p->rescan = 0;
 		p->retry = 0;
-	else {
+	} else {
+		p->retry_uncertain = 1;
 		dc9_withdraw(o, b, 1);
 		return 0;
 	}
@@ -84,6 +88,8 @@ dc9_retry_claim(struct dc9_owner *o, unsigned long long b, unsigned long long r)
 	if (!dc9_bound(o, b) || o->withdrawing || o->blocked || p->worker.id ||
 	    !r || r != p->retry || !p->published || o->serial == ~0ULL)
 		return 0;
+	if (p->rescan == r && !dc9_probe_open(o, b))
+		return 0;
 	p->worker.retry = r;
 	return p->worker.id = ++o->serial;
 }
@@ -98,6 +104,8 @@ static inline int dc9_retry_cancel(struct dc9_owner *o, unsigned long long b,
 
 	if (!dc9_bound(o, b) || !r || p->retry != r || !p->published || p->worker.retry == r)
 		return 0;
+	if (p->rescan == r)
+		p->rescan = 0;
 	p->retry = 0;
 	p->published = 0;
 	return 1;
@@ -112,7 +120,7 @@ dc9_retry_start(struct dc9_owner *o, unsigned long long b, unsigned long long r,
 {
 	struct dc9_probe *p = &o->probe;
 
-	if (!dc9_probe_open(o, b) || !r || r != p->retry || !p->published ||
+	if (p->rescan == r || !dc9_probe_open(o, b) || !r || r != p->retry || !p->published ||
 	    !w || w != p->worker.id || r != p->worker.retry || p->worker.attempt)
 		return 0;
 	p->retry = 0;
@@ -146,6 +154,8 @@ static inline int dc9_worker_done(struct dc9_owner *o, unsigned long long b,
 		p->retry = 0;
 		p->published = 0;
 	}
+	if (p->rescan == p->worker.retry)
+		p->rescan = 0;
 	p->worker = (struct dc9_retry_worker){0};
 	return 1;
 }
@@ -187,7 +197,8 @@ static inline unsigned long long
 dc9_link_begin(struct dc9_owner *o, unsigned long long b, unsigned long long a,
 	       unsigned long long key)
 {
-	if (!dc9_attempt(o, b, a) || o->withdrawing || o->blocked || !key ||
+	if (!dc9_attempt(o, b, a) || dc9_gate_conflict(o, a) ||
+	    o->withdrawing || o->blocked || !key ||
 	    o->serial == ~0ULL)
 		return 0;
 	for (int i = 0; i < 2; i++)
@@ -295,7 +306,8 @@ dc9_attach_begin(struct dc9_owner *o, unsigned long long b, unsigned long long a
 {
 	struct dc9_attachment *slot = 0;
 
-	if (!dc9_attempt(o, b, a) || o->withdrawing || o->blocked || !provider ||
+	if (!dc9_attempt(o, b, a) || dc9_gate_conflict(o, a) ||
+	    o->withdrawing || o->blocked || !provider ||
 	    o->serial == ~0ULL)
 		return 0;
 	for (int i = 0; i < 3; i++) {
@@ -353,6 +365,7 @@ dc9_domain_event(struct dc9_owner *o, unsigned long long b, unsigned long long i
 		return result;
 	case DC9_GET:
 		if (d->phase != DC9_MEMBER || !o->probe.attempt || o->probe.failed ||
+		    dc9_gate_conflict(o, o->probe.attempt) ||
 		    o->withdrawing || o->blocked)
 			return 0;
 		d->phase = DC9_GETTING;

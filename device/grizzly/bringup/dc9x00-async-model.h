@@ -15,6 +15,7 @@ dc9_schedule(struct dc9_owner *o, unsigned long long b, unsigned long long pass,
 	struct dc9_probe *p = &o->probe;
 
 	if (!callback || !dc9_bound(o, b) || o->withdrawing || o->blocked ||
+	    (p->rescan && p->worker.retry == p->rescan) || dc9_gate_conflict(o, pass) ||
 	    o->serial >= ~0ULL - 1 || p->retry ||
 	    (pass ? !dc9_attempt(o, b, pass) : (p->worker.id || !dc9_probe_ready(o, b))))
 		return 0;
@@ -90,6 +91,8 @@ dc9_callback_start(struct dc9_owner *o, unsigned long long b, unsigned long long
 	if (!job || !job->entered || job->decided || job->callback_uncertain)
 		return 0;
 	job->decided = 1;
+	job->overlap = !!(o->probe.attempt || o->probe.worker.id ||
+			  o->probe.async_jobs[0].attempt || o->probe.async_jobs[1].attempt);
 	if (!dc9_probe_ready(o, b) || o->probe.retry || o->probe.worker.id)
 		return 0;
 	for (int i = 0; i < 2; i++)
@@ -108,7 +111,7 @@ static inline unsigned long long
 dc9_probe_get(struct dc9_owner *o, unsigned long long b, unsigned long long a,
 	      enum dc9_probe_target target)
 {
-	if (!dc9_attempt(o, b, a) || o->withdrawing || o->blocked ||
+	if (!dc9_attempt(o, b, a) || dc9_gate_conflict(o, a) || o->withdrawing || o->blocked ||
 	    (unsigned int)target > DC9_SUPPLIER_PM || o->probe.pm[target] ||
 	    o->serial == ~0ULL)
 		return 0;
@@ -149,10 +152,13 @@ static inline int dc9_callback_done(struct dc9_owner *o, unsigned long long b,
 		dc9_withdraw(o, b, 1);
 		return 0;
 	}
+	if (job->rescan && job->rescan == o->probe.retry && !o->probe.published)
+		return 0;
 	if (job->attempt && job->attempt == o->probe.attempt)
 		return 0;
-	job->callback = job->attempt = 0;
-	job->entered = job->decided = 0;
+	*job = (struct dc9_async){
+		.issuer = job->issuer, .issuer_uncertain = job->issuer_uncertain
+	};
 	return 1;
 }
 #endif

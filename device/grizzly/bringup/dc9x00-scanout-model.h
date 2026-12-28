@@ -136,16 +136,30 @@ struct dc9_attachment {
  */
 struct dc9_retry_worker {
 	unsigned long long id, retry, attempt;
-	int uncertain;
+	int uncertain, checked;
+};
+
+enum dc9_gate_kind {
+	DC9_DRIVER_REGISTER, DC9_INTERFACE_REGISTER, DC9_BUS_ADD, DC9_BUS_REMOVE
+};
+
+struct dc9_gate {
+	unsigned long long id, attempt;
+	enum dc9_gate_kind kind;
+	int decided, uncertain;
 };
 
 struct dc9_async {
 	unsigned long long issuer, callback, attempt;
-	int entered, decided, issuer_uncertain, callback_uncertain;
+	unsigned long long rescan;
+	int entered, decided, overlap, issuer_uncertain, callback_uncertain;
 };
 
 struct dc9_probe {
 	struct dc9_async async_jobs[2];
+	struct dc9_gate gates[4];
+	unsigned long long rescan;
+	int retry_uncertain;
 	unsigned long long pm[2];
 	int pm_uncertain[2];
 	struct dc9_retry_worker worker;
@@ -181,9 +195,32 @@ static inline int dc9_async_pending(const struct dc9_owner *o)
 	return jobs[0].issuer || jobs[0].callback || jobs[1].issuer || jobs[1].callback;
 }
 
+static inline int dc9_gate_pending(const struct dc9_owner *o)
+{
+	for (int i = 0; i < 4; i++)
+		if (o->probe.gates[i].id)
+			return 1;
+	return 0;
+}
+
+/* Registration may wrap an add or inline callback. Removal and
+ * the tail of a different synchronous attempt are exclusive.
+ */
+static inline int dc9_gate_conflict(const struct dc9_owner *o, unsigned long long a)
+{
+	for (int i = 0; i < 4; i++) {
+		const struct dc9_gate *g = &o->probe.gates[i];
+
+		if (g->id && (g->kind == DC9_BUS_REMOVE || (g->attempt && g->attempt != a)))
+			return 1;
+	}
+	return 0;
+}
+
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return dc9_async_pending(o) || o->probe.attempt || o->probe.retry || o->probe.worker.id ||
+	return dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
+	       o->probe.worker.id ||
 	       dc9_resources_pending(&o->probe);
 }
 

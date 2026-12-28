@@ -14559,3 +14559,40 @@ owner but does not reschedule the probe. Replay driver registration
 and independent bus interface callbacks with typed admission before
 effects, including unmatched adds and delayed child work. Establish a
 safe retry path before binding.
+
+###### Offline registration admission after v115
+
+Added independent gates for driver registration, interface registration,
+add and remove callbacks. Gate return does not retire child work. Match
+code that touches power needs an admitted attempt before matching.
+Removal conflicts with activation and invalidates a racing link fence.
+No callback may enter after link closure. Admission error accounting
+is separate from a callback's ignored error return.
+
+A rejected overlapping callback may reserve a synchronous rescan before
+its final put. Existing deferred work wins. The rescan cannot dequeue
+before prior callback, issuer, registration and worker holds drain.
+Its fresh worker checks current device state once and cannot dispatch
+recursively. Dead or claimed refusal consumes the decision. Publish and
+cancel under queue serialization. Unknown publication remains pinned.
+
+**Checks.** Full host and Apple Clang ASan/UBSan suites passed with
+the saved v115 sequence. New admission tests passed on ARM64 Linux.
+Tests cover inline transfer, competing callbacks, ordinary retry
+collision, publication uncertainty, cancellation, stale identities,
+withdrawal, dead/claimed refusal, gate exhaustion and dirty fences.
+
+Replayed selected Linux `354d0a8ac` functions with mock PM and locks.
+All 24 driver registration, 38 bus and 21 synchronous rescan cases
+passed. Fifteen actual synchronous attach paths ran and six devices
+skipped as dead or claimed. Both driver registration rollback paths
+could dispatch pending probes during cleanup. Explicit withdrawal
+blocked the modeled activation.
+
+**Integration limits.** Admission hooks, list interleavings, PM results
+and final put evidence are simulated. The PM-free match assumption
+must be checked for each real bus. Place state revalidation and the
+rescan gate inside device serialization without taking the lock twice.
+Next replay device-core removal and failed registration cleanup with
+these gates to establish where withdrawal must precede callbacks.
+Keep frame-start masked. No new MMIO reads or device access.

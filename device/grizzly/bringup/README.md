@@ -1051,6 +1051,27 @@ and the attempt tail before reporting callback completion from outside
 the helper after the final device put and return. Keep both submission
 tickets independent of generic cleanup producers.
 
+**Registration and bus callbacks.** [The admission model](dc9x00-admission-model.h)
+tracks driver registration before publication and interface registration
+before iteration. Each add and remove has an independent gate. A missing
+remove does not discharge an add. Publish child producers before callback
+return. Removal is cleanup only, may invalidate a racing link fence and
+cannot enter after link closure. Withdraw before removal to stop new
+activation. Match functions that can touch PM must reserve an attempt
+before matching. A gate alone gives no power authority.
+
+**Inline retry.** A delivery rejected because another attempt or worker
+is active can reserve one synchronous rescan before its final put.
+Publish that ticket under queue serialization. A pre-existing deferred
+retry wins and cannot be overwritten. Claim the rescan only after issuer,
+callback, worker, registration and child work have drained. Recheck the
+pinned device under device serialization and scan the current driver
+list synchronously. A dead, claimed or withdrawn decision is consumed,
+and its worker still owes the final put. No recursive async scheduling
+is permitted during this rescan. The kernel `device_attach` path takes
+the device lock itself. Actual integration must place admission inside
+that locked path to avoid double locking or a stale state check.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

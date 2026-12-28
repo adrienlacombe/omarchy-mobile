@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Registration admission and inline retry](TRIALS-M1.md#offline-registration-admission-after-v115)
+now have tested model gates. Registration rollback can dispatch pending
+probes, so withdrawal must precede cleanup. A rejected inline delivery
+can transfer to a synchronous rescan after all prior owners drain.
+Keep frame-start masked.
+
 [Asynchronous ownership](TRIALS-M1.md#offline-asynchronous-ownership-after-v115)
 now separates scheduler return from callback completion and checks each
 parent and supplier activation in the model. The real driver and bus
