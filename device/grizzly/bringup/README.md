@@ -1289,6 +1289,27 @@ releases also differ. Early failures use the acquired-resource plan
 supplied by the adapter. Logged bus-group/bind-attribute errors that
 return success must not trigger fatal rollback.
 
+For failed registration, reserve `dc9_list_publish` before exposing a
+driver-list node. Protect an explicit starting pointer externally and
+reserve a reader ticket before dereferencing it. Stop new explicit
+starts at admission closure. Head walks can still select a visible node
+until withdrawal. Reserve under selection exclusion even for nodes
+skipped by callback dispatch. Hold the ticket through the last cursor
+use or confirmed abandonment. The eight slots model bounded capacity.
+Refusal forbids borrowing. Reader tickets do not delay worker drain,
+since detaching the node can be necessary for a reader to finish.
+
+Arm `dc9_rollback_delist` before dispatch. Record DELIST after return
+and `dc9_rollback_terminal` after the final node access, in either order.
+Both prevent new borrows. Outstanding external tickets may outlive
+node use. Separately certify lookup exclusion and drain, including for
+early kobject failure without list publication. Obtain one-shot
+`dc9_rollback_preput` permission before the private reference drop.
+On refusal pause at that boundary, preserving the existing plan and
+caller. Report KOBJ only after confirmed completion. Unknown outcomes
+pin the attempt. The model trusts these receipts and the external
+exclusion to hold through release.
+
 The registry stays closed and pinned through native cleanup and the
 registration caller's return. Raw registry retirement is refused
 while `rollback_hold` remains. At inner return, a result differing from

@@ -15625,3 +15625,38 @@ They establish neither real scheduling reachability nor a kernel bug.
 Next add a typed pre-put gate with separate start, delist and final-use
 evidence. Retain the saved error and worker join across that pause.
 Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline driver list pre-release checks after v115
+
+The failed-registration model now tracks publication and up to eight
+independent reader tickets per registry. Explicit starts close with
+admission. Head traversal remains possible until delist return or
+terminal acknowledgment, whichever comes first. Reader lifetime is
+independent of the worker join and can span native cleanup entry.
+
+A one-shot check before dropping the private reference requires the
+correct cleanup position, independent lookup closure and no remaining
+readers. Published sites additionally require both delist return and
+final node use. The terminal hook may complete inside delist. Early
+kobject failure requires lookup confirmation without a list node.
+Raw receipts cannot skip dispatch checks. The saved errno remains
+pinned through the pause and is delivered once after retirement.
+
+**Tests.** All 120 orders of delist return, terminal acknowledgment,
+explicit-start exit, head exit and lookup closure ran with inline and
+joined cleanup. The 240 schedules plus capacity and uncertain-drop
+tests passed under Apple Clang ASan/UBSan and ARM64 Linux, as did
+the 720 join permutations and 11 rollback schedules. The full host
+suite passed with the saved v115 sequence.
+
+Six private Linux `354d0a8ac` bus traversal replays held a ticket at
+delist, including two callback-free advances after predecessor error.
+All blocked premature release. The 64 threaded registration replays
+preserved caller join, operation order and exact error delivery.
+
+**Limits.** Cursor protection, final use and independent lookup closure
+are adapter evidence. Kernel locks, scheduling and real pins remain
+unverified. The publication protocol here covers failure rollback.
+Normal unregister still needs integration. Next trace how to exclude
+name lookups and drain retained users before accepting the independent
+lookup receipt. Keep frame-start masked. No new MMIO reads or device access.

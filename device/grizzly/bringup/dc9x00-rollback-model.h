@@ -20,6 +20,7 @@ struct dc9_rollback {
 	unsigned long long id, epoch, caller_issuer, worker;
 	enum dc9_rollback_phase phase;
 	int saved_error;
+	int delist_started, terminal, lookup_closed, put_started;
 	enum dc9_rollback_site site;
 	int index, entered, returned, uncertain;
 };
@@ -38,6 +39,7 @@ static inline unsigned long long dc9_rollback_begin(struct dc9_rollback *rb,
 	if(!rb || (rb->self && (rb->self!=rb || rb->registry!=r)) || rb->id ||
 	   !dc9_registry_valid(r,epoch) || r->uncertain || r->phase!=DC9_REG_OPEN ||
 	   r->rollback_hold || (unsigned int)site>DC9_RB_GROUP || error>=0 ||
+	   (site>=DC9_RB_ATTACH ? r->list!=DC9_LIST_VISIBLE : r->list!=DC9_LIST_NONE) ||
 	   error < -4095 || (delayed!=0 && delayed!=1) ||
 	   r->serial > ~0ULL - (delayed ? 2ULL : 1ULL)) return 0;
 	if(caller_issuer) {
@@ -125,6 +127,48 @@ static inline enum dc9_rollback_event dc9_rollback_expected(const struct dc9_rol
 	if((unsigned int)rb->site>DC9_RB_GROUP || rb->index<0 || rb->index>=7)return DC9_RB_END;
 	return plans[rb->site][rb->index];
 }
+/* Arm before the native call. The terminal hook may run synchronously
+ * inside delist or later on the last iterator's task. */
+static inline int dc9_rollback_delist(struct dc9_rollback *rb,unsigned long long id)
+{
+	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->delist_started ||
+	   dc9_rollback_expected(rb)!=DC9_RB_DELIST ||
+	   rb->registry->list!=DC9_LIST_VISIBLE)return 0;
+	rb->delist_started=1;
+	return 1;
+}
+/* Independent evidence of final node use, including any terminal hook.
+ * A pending start can still owe an external storage pin at this point. */
+static inline int dc9_rollback_terminal(struct dc9_rollback *rb,unsigned long long id)
+{
+	if(!dc9_rollback_valid(rb,id) || !rb->delist_started || rb->terminal)return 0;
+	rb->registry->list=DC9_LIST_WITHDRAWN;
+	rb->terminal=1;
+	return 1;
+}
+/* Adapter certifies independent lookup exclusion and outstanding user
+ * drain, including transient exposure on early kobject failure. */
+static inline int dc9_rollback_lookup_closed(struct dc9_rollback *rb,unsigned long long id)
+{
+	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->lookup_closed ||
+	   rb->site<DC9_RB_EARLY_KOBJ)return 0;
+	rb->lookup_closed=1;
+	return 1;
+}
+/* One-shot permission BEFORE the potentially final private reference drop.
+ * Reaching KOBJ in the plan proves that any required delist has returned.
+ */
+static inline int dc9_rollback_preput(struct dc9_rollback *rb,unsigned long long id)
+{
+	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->put_started ||
+	   dc9_rollback_expected(rb)!=DC9_RB_KOBJ || !rb->lookup_closed ||
+	   !dc9_registry_drained(rb->registry,rb->epoch) ||
+	   !dc9_list_quiet(rb->registry))return 0;
+	if(rb->site>=DC9_RB_ATTACH &&
+	   (!rb->terminal || rb->registry->list!=DC9_LIST_WITHDRAWN))return 0;
+	rb->put_started=1;
+	return 1;
+}
 /* Receipt AFTER each significant native operation's confirmed return.
  * enter authorizes one sequential native cleanup invocation. These receipts
  * do not authorize a retry of an already-dispatched reference decrement.
@@ -135,6 +179,14 @@ static inline int dc9_rollback_step(struct dc9_rollback *rb,unsigned long long i
 	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->returned ||
 	   event==DC9_RB_END || dc9_rollback_expected(rb)!=event ||
 	   !dc9_registry_drained(rb->registry,rb->epoch))return 0;
+	if(event==DC9_RB_DELIST) {
+		if(!rb->delist_started)return 0;
+		rb->registry->list=DC9_LIST_WITHDRAWN;
+	}
+	if(event==DC9_RB_KOBJ) {
+		if(!rb->put_started)return 0;
+		rb->registry->list=DC9_LIST_NONE;
+	}
 	rb->index++;return 1;
 }
 /* Native cleanup and the registration function have returned. Object and

@@ -49,13 +49,18 @@ static void events(struct dc9_rollback *rb,token t,int group)
  assert(!dc9_rollback_return(rb,t,-EIO));
  assert(!dc9_rollback_step(rb,t,DC9_RB_KOBJ));
  if(group){
+  assert(dc9_rollback_delist(rb,t));
   assert(dc9_rollback_step(rb,t,DC9_RB_DELIST));
   assert(dc9_rollback_step(rb,t,DC9_RB_DETACH));
   assert(dc9_rollback_step(rb,t,DC9_RB_MODULEPUT));
  }else{
   assert(dc9_rollback_step(rb,t,DC9_RB_DETACH));
+  assert(dc9_rollback_delist(rb,t));
   assert(dc9_rollback_step(rb,t,DC9_RB_DELIST));
  }
+ assert(dc9_rollback_terminal(rb,t));
+ assert(dc9_rollback_lookup_closed(rb,t));
+ assert(dc9_rollback_preput(rb,t));
  assert(dc9_rollback_step(rb,t,DC9_RB_KOBJ));
  assert(!dc9_rollback_step(rb,t,DC9_RB_KOBJ));
  assert(dc9_rollback_step(rb,t,DC9_RB_BUSPUT));
@@ -66,6 +71,7 @@ static void pending(int group,int handoff)
 {
  struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;struct fixture v[2]={0};
  token e=dc9_registry_open(&r,8);enroll(&r,e,&v[0],1);enroll(&r,e,&v[1],0);
+ assert(dc9_list_publish(&r,e));
  token caller=handoff?dc9_registry_admit(&r,e,&v[1].o,v[1].b):0;
  token t=dc9_rollback_begin(&rb,&r,e,group?DC9_RB_GROUP:DC9_RB_MODULE,caller,-EIO,1);
  assert(t&&!dc9_rollback_enter(&rb,t));
@@ -104,14 +110,21 @@ static void early(int which)
  enum dc9_rollback_site kind=which==0?DC9_RB_EARLY_NONE:which==1?DC9_RB_EARLY_BUS:DC9_RB_EARLY_KOBJ;
  token t=dc9_rollback_begin(&rb,&r,e,kind,0,-EIO,0);assert(t);
  assert(dc9_rollback_enter(&rb,t));
- if(which==2)assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+ if(which==2){
+  assert(!dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+  assert(!dc9_rollback_preput(&rb,t));
+  assert(dc9_rollback_lookup_closed(&rb,t));
+  assert(dc9_rollback_preput(&rb,t));
+  assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+ }
  if(which)assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
  assert(dc9_rollback_return(&rb,t,-EIO)&&dc9_rollback_finish(&rb,t,&out)&&out==-EIO);
 }
 static void unknown(int partial)
 {
  struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
- token e=dc9_registry_open(&r,8),t=dc9_rollback_begin(&rb,&r,e,DC9_RB_MODULE,0,-EIO,0);
+ token e=dc9_registry_open(&r,8);assert(dc9_list_publish(&r,e));
+ token t=dc9_rollback_begin(&rb,&r,e,DC9_RB_MODULE,0,-EIO,0);
  assert(t);
  if(partial)assert(dc9_rollback_enter(&rb,t)&&dc9_rollback_step(&rb,t,DC9_RB_DETACH));
  assert(dc9_rollback_unknown(&rb,t));
@@ -122,13 +135,18 @@ static void unknown(int partial)
 static void attach_failure(void)
 {
  struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
- token e=dc9_registry_open(&r,8),t=dc9_rollback_begin(&rb,&r,e,DC9_RB_ATTACH,0,-EIO,0);
+ token e=dc9_registry_open(&r,8);assert(dc9_list_publish(&r,e));
+ token t=dc9_rollback_begin(&rb,&r,e,DC9_RB_ATTACH,0,-EIO,0);
  assert(t&&dc9_rollback_enter(&rb,t));
  struct dc9_rollback copy=rb;
  assert(!dc9_rollback_step(&copy,t,DC9_RB_DELIST));
  assert(!dc9_registry_retire(&r,e));
  assert(!dc9_rollback_step(&rb,t,DC9_RB_DETACH));
+ assert(dc9_rollback_delist(&rb,t));
+ assert(dc9_rollback_terminal(&rb,t));
  assert(dc9_rollback_step(&rb,t,DC9_RB_DELIST));
+ assert(dc9_rollback_lookup_closed(&rb,t));
+ assert(dc9_rollback_preput(&rb,t));
  assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
  assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
  assert(dc9_rollback_return(&rb,t,-EIO)&&dc9_rollback_finish(&rb,t,&out)&&out==-EIO);
@@ -136,7 +154,7 @@ static void attach_failure(void)
 static void exhausted(void)
 {
  struct dc9_registry r={0};struct dc9_rollback rb={0};
- token e=dc9_registry_open(&r,8);r.serial=~0ULL;
+ token e=dc9_registry_open(&r,8);assert(dc9_list_publish(&r,e));r.serial=~0ULL;
  assert(!dc9_rollback_begin(&rb,&r,e,DC9_RB_MODULE,0,-EIO,0));
  assert(!rb.id&&!r.rollback_hold&&r.phase==DC9_REG_OPEN);
 }
