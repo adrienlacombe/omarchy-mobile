@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Delayed rollback](TRIALS-M1.md#offline-delayed-rollback-after-v115)
+should keep the registration caller live, join private drain work
+through its final use, then run native cleanup and return the saved
+error. Wait dependencies and driver-list readers still need proof.
+Keep frame-start masked.
+
 [Failed registration rollback](TRIALS-M1.md#offline-failed-registration-controller-after-v115)
 now closes and drains before native cleanup while retaining the
 registration caller through its final return. Source-hook replays

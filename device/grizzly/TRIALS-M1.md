@@ -15422,3 +15422,83 @@ Next investigate a safe execution context for delayed rollback,
 including caller lifetime and return propagation, then address
 quiescent owner migration across driver epochs. Keep frame-start
 masked. No new MMIO reads or device access.
+
+###### Offline delayed rollback after v115
+
+**Decision.** Delay the drain inside an audited synchronous registration
+call. Keep native cleanup and error return on the original task. Reject
+unsupported contexts before publication. A worker cannot return an error
+to an already departed caller.
+
+**Caller contract.** On Linux `354d0a8ac` the platform registration
+wrapper (drivers/base/platform.c, 988–996) passes through driver_register.
+The MIPI DSI wrapper (drivers/gpu/drm/drm_mipi_dsi.c, 2044–2058) also
+passes registration status back. The reviewed Malibu PHY, DSI bridge,
+DC9400 and panel use generated init wrappers. None supplies driver
+groups, so driver-group failure is a generic control. Module-link
+creation can fail after attach (drivers/base/module.c, 33–91).
+The model's MODULEPUT receipt denotes module_remove_driver unlinking
+sysfs links. It provides no module lifetime pin.
+
+Negative module init can reach free_module even with an extra private
+reference (kernel/module/main.c, 3117–3134 and 3206–3220). Preserve
+the original errno at the registration boundary, including -EEXIST
+which the loader separately maps to -EBUSY. A positive init result can
+still take the live path. Built-in init memory reclamation after
+async_synchronize_full (init/main.c) also requires private work to
+have stopped using init storage.
+
+**Proposed adapter protocol.**
+
+1. Before effects, reserve durable state and an independent drain path.
+   Check the caller can sleep and prove progress of every dependency.
+   Hold driver, callback code, owner storage and acquired resources
+   through their respective last uses. Keep init on the stack.
+2. On fatal failure save the exact error, cleanup site and epoch.
+   Transfer only the caller's own issuer, close admission and start
+   cancellation/drain outside locks. No worker may use borrowed stack
+   state beyond the join. Keep pending publishers independently counted.
+3. Wait outside registry, parent and device locks. Check the matching
+   attempt and actual drain predicate, including early delivery. Join
+   the final worker use separately unless signaling is provably its last
+   use. Never release on timeout, signal interruption or uncertain
+   dispatch. Without independent progress this can hang registration,
+   so an unproved context must be excluded up front.
+4. Execute the native cleanup plan exactly once on the caller. Confirm
+   reader exclusion before releasing private state. After the inner
+   registration function returns, an outer live adapter acknowledges
+   return and retires the epoch before handing the saved error back to
+   the init caller. No callback into departed init code is required.
+
+**Two independent hazards.** driver_detach may wait for all registered
+async work (drivers/base/dd.c, 1420–1421). Such an async caller remains
+pending until return (kernel/async.c, 129–139, 282–297). Sending detach
+to a worker and waiting for it still cycles. Exclude dependent queues,
+counted probe barriers and iterator self-waits as well.
+
+The driver klist has no object get/put hooks (drivers/base/bus.c, 990).
+A reader may already hold a node before match or admission, including
+a caller later denied. Module-link and attach cleanup use klist_del,
+which can return with readers outstanding. Group cleanup uses blocking
+klist_remove (lib/klist.c, 224–257). Registry drain alone cannot prove
+iterator exit. Require protection from before lookup through iterator
+release and a post-delist reader join or equivalent lifetime proof
+before private release. This is a separate adapter obligation.
+
+**Offline evidence.** Apple Clang ASan/UBSan passed 64 threaded schedules
+with selected registration and detach bodies, injected failure hooks
+and typed rollback. Module-link -EIO and driver-group -ENOSPC survived
+early completion or delayed delivery with a wrong-ticket wake. Each
+schedule deliberately held the worker past its drain signal. The caller
+observed a drained registry before worker last use, then joined before
+native cleanup. Separate platform wrapper replays passed 20 joined
+cases and 60 negative controls. Premature errno and -EINPROGRESS
+triggered 48 predecessor unregister calls while failure was pending.
+False success let registration report success. Bulk is a generic API
+control. The full sanitized host suite passed with saved v115 input.
+
+These are userspace replays with mocked kernel operations, reference
+pins and scheduling dependencies. They do not prove kernel progress,
+lock ordering or a live hardware path. Next model a distinct final-use
+join and saved result at the outer boundary, then exercise outstanding
+list readers. Keep frame-start masked. No new MMIO reads or device access.
