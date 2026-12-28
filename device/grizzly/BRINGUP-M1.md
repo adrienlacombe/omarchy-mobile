@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Driver-name lookup closure](TRIALS-M1.md#offline-driver-name-lookup-closure-after-v115)
+requires independent evidence of withdrawal and final caller use.
+Keep the bus and effective name reserved through rollback. The current
+pre-release model still trusts an external acknowledgment.
+Keep frame-start masked.
+
 [Failed registration pre-release checks](TRIALS-M1.md#offline-driver-list-pre-release-checks-after-v115)
 now hold the private reference until delist returns, all cursor tickets
 settle and the adapter confirms final node use and lookup exclusion.

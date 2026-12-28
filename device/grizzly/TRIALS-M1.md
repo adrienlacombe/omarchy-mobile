@@ -15660,3 +15660,105 @@ unverified. The publication protocol here covers failure rollback.
 Normal unregister still needs integration. Next trace how to exclude
 name lookups and drain retained users before accepting the independent
 lookup receipt. Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline driver name lookup closure after v115
+
+**Decision.** Separate three questions. Can a new lookup reach this
+particular object? Can an earlier lookup still return it or pass it to
+another user? Can a second registration reuse its name? A single
+negative search answers none of these reliably. Keep the existing
+lookup acknowledgment external until the adapter can prove all three
+conditions for the right bus and registration epoch.
+
+**Source scope.** At Linux `354d0a8ac` a scan found 17 direct
+driver_find calls across 12 C files. The generic duplicate check in
+drivers/base/driver.c 167–176 can reach the reviewed names. No direct
+retaining consumer was found for the reviewed Grizzly drivers. The
+two explicit platform lookups in drivers/gpu/drm/panthor/panthor_hw.c
+88–107 use a different name and pass the result into a device walk.
+As a separate example, drivers/s390/net/smsgiucv_app.c 160–168 and
+net/iucv/iucv.c 84–108 pass a driver into a device field. These are
+coverage examples. An exported API also admits callers outside this
+source inventory.
+
+**Publication and withdrawal.** drivers/base/bus.c 753–761 assigns
+the private pointer and adds the kobject before driver-list insertion.
+In lib/kobject.c 174–195, 210–255 and 908–924, kset join, leave and
+name selection serialize on the same list lock. Search tries a
+temporary reference on the first matching entry and stops even if
+the reference is already zero. A completed leave excludes a later
+selection of that incarnation, assuming no rejoin. It cannot revoke a
+selection already made. driver_find drops the temporary reference
+before returning the driver and requires caller lifetime protection
+(bus.c 1398–1428). A bus reference or a momentary reference count
+does not measure retained users.
+
+Distinguish these outcomes using the registration path itself.
+
+- Before publication, require evidence that no join occurred. A failed
+  directory creation can instead have joined and then left internally.
+  Drain possible borrowers in that case. Never repeat deletion on a
+  failed add. If the two failure cases cannot be distinguished, cover
+  the whole add window and require lookup drain on either result.
+- Following successful add, native rollback and removal normally drop
+  the reference (bus.c 797–805 and 827–842). Waiting for automatic
+  kset removal before that drop can wait for the very action being
+  gated. Cleanup can also be delayed (lib/kobject.c 663–721).
+  A candidate core change is one explicit kobject_del while retaining
+  the original reference, after required native detach and link
+  cleanup. It removes sysfs before kset leave and drops the parent
+  reference (586–629). Audit callback and event ordering first. A
+  driver-local alternative needs complete independent exclusion held
+  through actual withdrawal, including any delayed cleanup.
+
+**Proposed ownership checks.**
+
+1. Reserve the stable bus incarnation and effective name before the
+   duplicate check, with a non-reused attempt identity. Account for
+   slash becoming exclamation mark (lib/kobject.c 278–294). Give the
+   registering caller its own duplicate-check path. Competing attempts
+   must see busy while the name is reserved. A fabricated miss lets
+   driver_register proceed to bus_add_driver.
+2. Before search, reserve an issuer under the same exclusion used to
+   close lookup admission. Cover any search already pending at first
+   publication, including one that began while the name was absent.
+   Either serialize those searches against publication or track them
+   in a persistent bus/name record. Keep the original storage and
+   code live. Account for misses and aborts through their final use.
+3. On a hit, keep the issuer through pointer return and last direct
+   use. Transfer or split ownership into exact retained-user tickets
+   before exposing pointers to children. A late hit after close can
+   unwind under its existing ticket. Refuse new work. Never release
+   the parent first. Require final-use receipts for every child,
+   including cancellation or queued work. Pin unknown dispositions.
+4. Close new admissions before teardown. Stop users of mutable state
+   before dismantling that state. Require confirmed withdrawal or
+   equivalent durable exclusion, no pending issuers and no retained
+   users before accepting lookup closure. Keep the name busy through
+   caller return, epoch retirement and confirmed withdrawal. Never
+   wait under the kset spinlock or for the current callback itself.
+   Preserve the separate driver-list, worker join and error checks.
+
+Sysfs is a separate producer. Attribute handlers use the private
+driver directly (bus.c 105–127). Kernfs deactivation drains active
+callbacks (fs/kernfs/dir.c 508–547 and 1557–1579). Work they pass to
+other tasks needs its own lifetime. A name gate alone cannot replace
+this check or cover callers that never participate.
+
+**Offline evidence.** Private Apple Clang ASan/UBSan replays exercised
+the pinned kset_find_obj and driver_find bodies in 120 combinations
+plus zero-reference and missing-bus controls. Some miss cases follow
+equivalent paths. A hit survived withdrawal at list unlock. A fresh
+raw search still found a published name when only the external gate
+closed. Sixteen driver_register controls varied effective-name alias,
+mock lookup presence and zero to three retained users. A miss reached
+the mocked add, which deliberately failed before effects. The proposed
+busy check blocked competing attempts through rollback and preserved
+the original error. The harness supplied withdrawal and final-use
+evidence. All storage stayed live. No real lock, drain, callback
+coverage or kernel scheduling guarantee was tested.
+
+Next replace the opaque lookup receipt in the offline model with
+publication disposition, issuer and retained-user tracking, and a
+same-name reuse guard. Keep frame-start masked. No new MMIO reads
+or device access.
