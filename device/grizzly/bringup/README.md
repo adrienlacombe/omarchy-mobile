@@ -1072,6 +1072,27 @@ is permitted during this rescan. The kernel `device_attach` path takes
 the device lock itself. Actual integration must place admission inside
 that locked path to avoid double locking or a stale state check.
 
+**Bound teardown.** [The teardown model](dc9x00-teardown-model.h)
+admits two independent callers after withdrawal and before link closure.
+Reserve under device serialization for a pinned, bound incarnation.
+The driver key must include a non-reused binding generation. A raw
+driver pointer is insufficient across the unlocked consumer interval.
+
+Reserve the get before `pm_runtime_get_sync` and record its return
+even on error. Recheck the incarnation after consumer unbind may have
+dropped the device lock. A changed caller may only balance its old
+get. An unchanged caller balances before authorizing remove callback
+entry. Hold device serialization through the recheck and removal.
+
+A balance acknowledgment describes usage disposition, not the idle
+errno from `pm_runtime_put_sync`. It atomically reserves downstream
+supplier ownership before releasing the put debt. Never retry a put
+whose usage decrement is already confirmed. Unknown disposition pins
+the record permanently. A completed helper does not settle child
+work, scanout buffers or physical shutdown. Failure to reserve a
+teardown forbids its power request and requires external recovery.
+Forced loss cannot grant new teardown authority.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

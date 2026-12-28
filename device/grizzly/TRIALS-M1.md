@@ -14646,3 +14646,38 @@ obligation, with no established platform instance. The last case
 retained a queued callback identity until its final put acknowledgment.
 Class, bus, PM and references were mocked. Bound teardown PM was
 source-reviewed separately and is not authorized by this replay.
+
+###### Offline bound teardown ownership after v115
+
+Added two teardown records independent of probe attempts. Admission
+requires prior withdrawal, an open link stage and a pinned bound
+incarnation. Teardown spans the get, consumer unbind interval, exact
+usage balance, remove callback and helper return. Changed incarnation
+permits only the old put. Child supplier work remains separately held.
+Starting cleanup during a link fence invalidates that fence. Unknown
+balance or helper return remains pinned despite later success.
+
+**Verification.** Host and Apple Clang ASan/UBSan suites passed with
+the saved v115 sequence. New tests passed on ARM64 Linux. They cover
+nested callers, stale tokens, changed identity, dirty fences, duplicate
+puts, premature completion and uncertain acknowledgments.
+
+Replayed the actual Linux `354d0a8ac`
+`drivers/base/dd.c::__device_release_driver` in 24 schedules under
+ASan and UBSan. Negative, zero and positive get results each retained
+the balancing put. Same-driver paths used put_sync before removal.
+Changed or cleared driver paths used put without removing a replacement.
+Consumer children and the put's supplier child survived helper return
+and blocked their fence. Locks, device identities, runtime PM and
+consumer outcomes were synthetic. Nested callers were tested in the
+model, rather than a nested invocation of the extracted helper.
+
+**Integration obligation.** The current kernel helper compares raw
+driver pointers after reacquiring the lock. The adapter must supply a
+non-reused binding incarnation before treating equality as fresh.
+Neither usage balance nor put_sync proves hardware shutdown.
+Model remove admission only authorizes callback entry. Preserve
+independent fetch, backend, PHY, power and buffer obligations.
+Next investigate generation tracking across driver rebind and
+consumer unbind before integrating this into a live driver.
+Keep frame-start masked. No new MMIO reads or device access.

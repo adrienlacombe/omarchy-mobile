@@ -169,7 +169,13 @@ struct dc9_probe {
 	struct dc9_attachment domains[3];
 };
 
+struct dc9_teardown {
+	unsigned long long id, driver, get;
+	int phase, checked, same, removed, uncertain;
+};
+
 struct dc9_owner {
+	struct dc9_teardown teardown[2];
 	struct dc9_probe probe;
 	struct dc9_producer producers[4];
 	enum dc9_source stage;
@@ -217,9 +223,14 @@ static inline int dc9_gate_conflict(const struct dc9_owner *o, unsigned long lon
 	return 0;
 }
 
+static inline int dc9_tearing_down(const struct dc9_owner *o)
+{
+	return o->teardown[0].id || o->teardown[1].id;
+}
+
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
+	return dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
 	       o->probe.worker.id ||
 	       dc9_resources_pending(&o->probe);
 }

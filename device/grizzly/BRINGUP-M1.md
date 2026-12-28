@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Bound teardown ownership](TRIALS-M1.md#offline-bound-teardown-ownership-after-v115)
+now covers cleanup gets, balancing puts and callback return in the
+offline model. Real integration still needs a non-reused binding
+identity across consumer unbind. Keep frame-start masked.
+
 [Withdrawal ordering](TRIALS-M1.md#offline-withdrawal-ordering-after-v115)
 requires closing admission before removal notifications or registration
 rollback drains callbacks. Bound-driver removal can itself request
