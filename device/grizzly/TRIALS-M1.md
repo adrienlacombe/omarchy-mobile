@@ -14992,3 +14992,49 @@ All puts and child acknowledgments were synthetic. These schedules
 establish model admission rules, not a saved kernel continuation,
 reliable retry scheduling or a continuous real supplier usage hold.
 The existing model suite and saved v115 sequence also passed.
+
+###### Offline per-link supplier ownership after v115
+
+Added a two-entry preactivation ledger with non-reused acquisition
+tickets and externally pinned link-incarnation keys. It tracks get
+return, captured put reader, unlink, caller claim, release ownership,
+worker claim, known usage balance and final worker acknowledgment.
+A negative get_sync still creates a put debt.
+
+A caller that captured the link before unlink can finish its put.
+Release must wait for get return, reader exit and external proof of
+removal synchronization. If the caller balanced the preactivation,
+the worker cannot decrement it again. Otherwise it claims the debt.
+Separate supplier children retain potential follow-on work, including
+the worker's explicit idle request. Unknown disposition permanently
+pins the record. A stale acquisition cannot settle a replacement.
+
+Quiet surviving caller-owned preactivation can span debug inner
+generations of the same outer attempt. Pending unlink, traversal, put
+or uncertainty blocks restart. Full outer completion and cleanup
+still require all ledger records and child obligations settled.
+
+**Verification.** Host Apple Clang ASan/UBSan model suite passed with
+the saved v115 sequence. New supplier tests passed on ARM64 Linux.
+Twelve independent sanitizer schedules cover caller and worker claims,
+unlink during get, captured-reader races, replacement, duplicate and
+stale tokens, copied owner, uncertainty, capacity/serial exhaustion
+and debug-inner retention.
+
+Replayed actual Linux `354d0a8ac` supplier get/put and link-release
+functions in 15 cases under ASan and UBSan. Surviving, removed and
+replaced links each received exactly one preactivation decrement.
+A caller-balanced link's release worker performed no second put.
+Negative, zero and positive get results all retained exact balance.
+
+**Limits.** Effects, locks, SRCU confirmation and object pins are
+mocked. Additional rpm_active references are outside the preactivation
+ledger. A retired acquisition does not certify physical link removal
+or safe shutdown. An aggregate outer ticket must not also cause a
+second real get for the same acquisition. The ledger records who
+owes a put, not a continuous supplier-power hold.
+
+Next investigate a typed suspended continuation using this per-link
+ledger, preserving callback and object ownership through publication,
+claim, cancellation and final outer unwind. Keep frame-start masked.
+No new MMIO reads or device access.

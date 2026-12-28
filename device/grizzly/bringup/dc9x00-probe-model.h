@@ -10,7 +10,7 @@
 static inline int dc9_probe_ready(const struct dc9_owner *o, unsigned long long b)
 {
 	return dc9_bound(o, b) && !o->withdrawing && !o->blocked &&
-	       !o->debug.id && !dc9_identity_present(o) && !dc9_tearing_down(o) && !dc9_gate_conflict(o, 0) &&
+	       !dc9_suppliers_pending(o) && !o->debug.id && !dc9_identity_present(o) && !dc9_tearing_down(o) && !dc9_gate_conflict(o, 0) &&
 	       !o->scan.pipe.scanout_hold && !o->probe.attempt &&
 	       !dc9_resources_pending(&o->probe) && !o->work[0].id && !o->work[1].id &&
 	       !dc9_producing(o, DC9_SOURCE_COUNT) && o->serial != ~0ULL;
@@ -169,7 +169,7 @@ static inline int dc9_probe_tail(struct dc9_owner *o, unsigned long long b,
 	struct dc9_probe *p = &o->probe;
 
 	if (!dc9_bound(o, b) || !a || p->attempt != a || !p->failed ||
-	    p->pm[0] || p->pm[1] || (p->retry && !p->published))
+	    dc9_suppliers_pending(o) || p->pm[0] || p->pm[1] || (p->retry && !p->published))
 		return 0;
 	p->reserved = 0;
 	p->attempt = 0;

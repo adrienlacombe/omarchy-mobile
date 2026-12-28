@@ -1164,6 +1164,34 @@ Synthetic immediate child completion in a replay is not that recovery
 mechanism. The model conservatively drains old resources before
 restarting and does not permit overlapping inner membership.
 
+**Supplier preactivation.** [The per-link ledger](dc9x00-supplier-model.h)
+represents each outer supplier get separately. Reserve before flag
+publication and get_sync. A negative return still owes its decrement.
+The key is a pinned, non-reused link incarnation. Replacement endpoints
+receive a fresh key and acquisition ticket. Duplicate outstanding
+preactivation of one incarnation is refused.
+
+A captured put traversal has its own reader ticket. It may claim the
+caller put after unlink, but release ownership waits until get return,
+reader exit and external removal-synchronization proof. The worker
+claims a remaining debt exactly once. If the caller already balanced
+it, the worker performs no second preactivation put. Its explicit idle
+request and final references still require a separate release ACK.
+
+Known usage balance reserves downstream ownership before clearing
+the debt. Idle errors are not evidence of an unbalanced usage count.
+Unknown get, publication, put or worker disposition pins permanently.
+The ledger retires an acquisition, not the physical link. Later link
+release and unrelated rpm_active references retain their own lifetime
+and idle accounting in the existing link model.
+
+Quiet surviving caller-owned debt may span debug inner rounds under
+the same outer attempt. Removal, reader traversal, in-flight put and
+uncertainty block restart. Outer completion and closure still require
+ledger retirement and child settlement. Use this representation for
+the concrete supplier acquisitions instead of double-counting them as
+additional aggregate gets. Low-level helpers cannot infer that mapping.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

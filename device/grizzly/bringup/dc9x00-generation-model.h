@@ -88,7 +88,7 @@ static inline int dc9_generation_transfer(struct dc9_owner *o, unsigned long lon
 	struct dc9_probe *p = &o->probe;
 
 	if (!g || !g->committed || !dc9_attempt(o, b, g->attempt) ||
-	    p->pm[0] || p->pm[1] || dc9_producing(o, DC9_SOURCE_COUNT))
+	    dc9_suppliers_pending(o) || p->pm[0] || p->pm[1] || dc9_producing(o, DC9_SOURCE_COUNT))
 		return 0;
 	for (int i = 0; i < 2; i++) {
 		struct dc9_link_use *u = &p->links[i];
@@ -133,7 +133,7 @@ static inline int dc9_generation_tail(struct dc9_owner *o, unsigned long long b,
 	struct dc9_probe *p = &o->probe;
 
 	if (!g || !g->committed || g->attempt != a ||
-	    !dc9_attempt(o, b, a) || p->pm[0] || p->pm[1] ||
+	    !dc9_attempt(o, b, a) || dc9_suppliers_pending(o) || p->pm[0] || p->pm[1] ||
 	    p->retry || dc9_generation_untransferred(o, id) || dc9_producing(o, DC9_SOURCE_COUNT))
 		return 0;
 	p->attempt = 0;
@@ -158,7 +158,7 @@ static inline int dc9_generation_retire(struct dc9_owner *o, unsigned long long 
 {
 	struct dc9_generation *g = dc9_generation_find(o, b, id);
 
-	if (o->debug.id || !g || g->phase != DC9_GEN_INVALID || o->probe.attempt ||
+	if (dc9_suppliers_pending(o) || o->debug.id || !g || g->phase != DC9_GEN_INVALID || o->probe.attempt ||
 	    o->probe.retry || o->probe.worker.id || o->probe.pm[0] || o->probe.pm[1] ||
 	    o->work[0].id || o->work[1].id || o->scan.pipe.scanout_hold ||
 	    dc9_async_pending(o) ||

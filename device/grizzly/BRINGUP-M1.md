@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Supplier put ownership](TRIALS-M1.md#offline-per-link-supplier-ownership-after-v115)
+now distinguishes the caller's put from release-worker cleanup for
+each preactivation. Continuous power and resumable callback transfer
+remain separate obligations. Keep frame-start masked.
+
 [Restart investigation](TRIALS-M1.md#offline-outstanding-cleanup-restart-after-v115)
 found that a suspended probe needs an explicit callback continuation.
 Supplier-link release may balance an outer PM reference before outer

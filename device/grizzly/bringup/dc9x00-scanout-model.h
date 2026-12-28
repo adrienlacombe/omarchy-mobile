@@ -186,7 +186,15 @@ struct dc9_debug_outer {
 	int rounds, uncertain;
 };
 
+enum dc9_supplier_phase { DC9_SUP_GETTING, DC9_SUP_OWED, DC9_SUP_PUTTING, DC9_SUP_BALANCED };
+struct dc9_supplier {
+	unsigned long long id, key, attempt, reader;
+	enum dc9_supplier_phase phase;
+	int removed, release, worker, released, uncertain;
+};
+
 struct dc9_owner {
+	struct dc9_supplier suppliers[2];
 	struct dc9_debug_outer debug;
 	struct dc9_generation generations[2];
 	struct dc9_teardown teardown[2];
@@ -293,9 +301,30 @@ static inline int dc9_probe_resources_pending(const struct dc9_owner *o)
 	return 0;
 }
 
+static inline int dc9_suppliers_pending(const struct dc9_owner *o)
+{
+	return o->suppliers[0].id || o->suppliers[1].id;
+}
+
+/* A surviving caller-owned preactivation may span debug inner rounds.
+ * Any removal, read-side traversal or put must settle before restart.
+ */
+static inline int dc9_supplier_cleanup_pending(const struct dc9_owner *o,
+					       unsigned long long attempt)
+{
+	for (int i = 0; i < 2; i++) {
+		const struct dc9_supplier *s = &o->suppliers[i];
+
+		if (s->id && !(s->attempt == attempt && s->phase == DC9_SUP_OWED &&
+		    !s->removed && !s->reader && !s->release && !s->uncertain))
+			return 1;
+	}
+	return 0;
+}
+
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return o->debug.id || dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
+	return dc9_suppliers_pending(o) || o->debug.id || dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
 	       o->probe.worker.id ||
 	       dc9_probe_resources_pending(o);
 }

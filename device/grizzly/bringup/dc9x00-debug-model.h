@@ -46,7 +46,7 @@ dc9_debug_next(struct dc9_owner *o, unsigned long long b, unsigned long long id,
 	if (!dc9_debug_valid(o, b, id) || !object || outer->inner ||
 	    outer->rounds >= 2 || !dc9_attempt(o, b, outer->attempt) ||
 	    o->withdrawing || o->blocked || dc9_identity_present(o) ||
-	    dc9_resources_pending(&o->probe) || dc9_producing(o, DC9_SOURCE_COUNT) ||
+	    dc9_supplier_cleanup_pending(o, o->debug.attempt) || dc9_resources_pending(&o->probe) || dc9_producing(o, DC9_SOURCE_COUNT) ||
 	    dc9_tearing_down(o) || o->serial == ~0ULL)
 		return 0;
 	struct dc9_generation *g = &o->generations[0];
@@ -69,7 +69,7 @@ static inline int dc9_debug_drop(struct dc9_owner *o, unsigned long long b,
 
 	if (!dc9_debug_valid(o, b, id) || !g || o->debug.inner != inner ||
 	    g->phase != DC9_GEN_INVALID || g->committed ||
-	    dc9_resources_pending(&o->probe) || dc9_producing(o, DC9_SOURCE_COUNT) ||
+	    dc9_supplier_cleanup_pending(o, o->debug.attempt) || dc9_resources_pending(&o->probe) || dc9_producing(o, DC9_SOURCE_COUNT) ||
 	    dc9_tearing_down(o))
 		return 0;
 	*g = (struct dc9_generation){0};
@@ -91,7 +91,7 @@ static inline int dc9_debug_done(struct dc9_owner *o, unsigned long long b,
 		dc9_withdraw(o, b, 1);
 		return 0;
 	}
-	if (o->probe.attempt || o->probe.pm[0] || o->probe.pm[1] ||
+	if (dc9_suppliers_pending(o) || o->probe.attempt || o->probe.pm[0] || o->probe.pm[1] ||
 	    dc9_producing(o, DC9_SOURCE_COUNT))
 		return 0;
 	if (o->debug.inner) {
