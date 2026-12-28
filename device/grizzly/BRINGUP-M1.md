@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Persistent DSI0 ownership](TRIALS-M1.md#offline-persistent-dsi0-ownership-after-v115)
+now covers forced removal, delayed PM jobs and stale completions across
+rebind in the offline model. Platform ownership before publication and
+a fence against late PM producers remain integration requirements.
+
 [DSI0 admission and rebind](TRIALS-M1.md#offline-dsi0-admission-and-rebind-after-v115)
 requires ownership before display clock registration and device
 publication. Hold it across core detach and deferred PM cleanup.

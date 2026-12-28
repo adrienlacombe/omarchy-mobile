@@ -14114,3 +14114,28 @@ completion and owner replacement before permitting publication.
 
 No live driver changes, new MMIO reads or device access. Keep
 frame-start masked and the mainline driver unbound.
+
+###### Offline persistent DSI0 ownership after v115
+
+The [admission investigation](#offline-dsi0-admission-and-rebind-after-v115)
+found that two replacement drivers could issue identical local tickets.
+The [model](bringup/dc9x00-owner-model.h) now keeps the binding, client,
+work and scanout sequences in one persistent owner. Withdrawal revokes
+new gets and queued resumes. A sleeping get that succeeds still owes
+one put. Cleanup reservations invalidate older drain evidence even if
+the job finishes before release. Forced removal retains unresolved pins
+and blocks replacement. Clean rebind requires producer fencing, balanced
+clients, completed work and fresh final cleanup evidence.
+
+The host suite replayed the four v115 get types including the vote-free
+enable. Completion and shutdown evidence are synthetic. Two clients and
+two cleanup jobs gave 1,260 causal orders, each run clean and with forced
+removal at eight boundaries (11,340 serialized schedules). Separate tests
+cover delayed resumes, a pending flip, stale get and cleanup callbacks,
+failed work and rebind. Host sanitizer and ARM64 Linux runs passed.
+
+A real implementation must still establish unique ownership before clock
+registration, pin the original callback targets through core detach and
+prove the last producer has stopped. The model cannot certify safe power
+release or detect a second independently allocated authority. Keep the
+driver unbound and frame-start masked. No new MMIO reads or device access.

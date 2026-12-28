@@ -85,6 +85,8 @@ struct dc9_backend {
 };
 
 struct dc9_scanout {
+	struct dc9_owner *domain;
+	unsigned long long lease;
 	struct dc9_backend be;
 	struct dc9_pipeline pipe;
 	struct dc9_flip flip;
@@ -96,20 +98,66 @@ struct dc9_scanout {
 	int draining;
 };
 
+/* One non-copyable record per physical path, allocated before publication.
+ * Its address and counters survive all driver and supplier replacements.
+ * Two clients and two concurrent PM obligations bound the offline model.
+ */
+struct dc9_delayed {
+	unsigned long long id, lease;
+	int running;
+};
+
+struct dc9_owner {
+	struct dc9_scanout scan;
+	unsigned long long serial, binding, clients[2], cleanup;
+	struct dc9_delayed work[2];
+	unsigned int config;
+	int shared, withdrawing, sealed, blocked;
+};
+
+static inline int dc9_live(const struct dc9_scanout *s, unsigned long long lease)
+{
+	const struct dc9_owner *o = s->domain;
+
+	return o && &o->scan == s && o->binding && !o->withdrawing &&
+	       !o->blocked && lease && (o->clients[0] == lease || o->clients[1] == lease);
+}
+
+static inline int dc9_pm_quiet(const struct dc9_owner *o)
+{
+	return !o->blocked && !o->work[0].id && !o->work[1].id &&
+	       (!o->withdrawing || o->sealed);
+}
+
+static inline int dc9_last_client(const struct dc9_scanout *s)
+{
+	const struct dc9_owner *o = s->domain;
+
+	return dc9_pm_quiet(o) && s->lease &&
+	       ((o->clients[0] == s->lease && !o->clients[1]) ||
+		(o->clients[1] == s->lease && !o->clients[0]));
+}
+
 static inline int dc9_owned(const struct dc9_scanout *s, unsigned long long gen)
 {
-	return s->pipe.scanout_hold && s->pipe.powered && s->pipe.generation == gen;
+	return s->domain && &s->domain->scan == s &&
+	       s->pipe.scanout_hold && s->pipe.powered && s->pipe.generation == gen;
 }
 
 /* Model exclusive pins before any operation that could start fetch.
  * A null old mapping is permitted only for an idle cold start.
  */
-static inline int dc9_acquire(struct dc9_scanout *s, enum dc9_update path,
+static inline int dc9_acquire(struct dc9_scanout *s, unsigned long long lease,
+			      enum dc9_update path,
 			      const struct dc9_prereqs *proof,
 			      struct dc9_mapping *old, struct dc9_mapping *next)
 {
 	int ret;
 
+	if (!dc9_live(s, lease))
+		return -ESTALE;
+	if (!dc9_pm_quiet(s->domain))
+		return -EBUSY;
 	if (!proof || proof->timing != 1 || proof->completion != 1 ||
 	    proof->fetch_retirement != 1 || proof->backend_idle != 1 ||
 	    proof->power_release != 1 || proof->supplier_authority != 1 ||
@@ -128,6 +176,7 @@ static inline int dc9_acquire(struct dc9_scanout *s, enum dc9_update path,
 	ret = dc9_begin(&s->pipe);
 	if (ret)
 		return ret;
+	s->lease = lease;
 	s->pipe.scanout_hold = 1;
 	s->be.error = 0;
 	s->path = path;
@@ -159,7 +208,7 @@ static inline int dc9_stop(struct dc9_scanout *s, unsigned long long gen,
  */
 static inline int dc9_admitting(const struct dc9_scanout *s, unsigned long long gen)
 {
-	return dc9_owned(s, gen) && s->pipe.owner && !s->pipe.stopping &&
+	return dc9_live(s, s->lease) && dc9_owned(s, gen) && s->pipe.owner && !s->pipe.stopping &&
 	       !s->pipe.error && !s->draining && !s->be.error && !s->cookie;
 }
 
@@ -193,6 +242,8 @@ static inline int dc9_get_done(struct dc9_scanout *s, unsigned long long gen,
 		return -ESTALE;
 	if (result) {
 		s->be.phase = result < 0 ? DC9_PM_IDLE : DC9_PM_UNCERTAIN;
+		if (result > 0)
+			s->domain->blocked = 1;
 		s->be.error = result < 0 ? result : -EIO;
 		dc9_stop(s, gen, DC9_DISABLED);
 		return s->be.error;
@@ -235,6 +286,7 @@ static inline int dc9_put_done(struct dc9_scanout *s, unsigned long long gen,
 		return -ESTALE;
 	if (result) {
 		s->be.phase = DC9_PM_UNCERTAIN;
+		s->domain->blocked = 1;
 		s->be.error = result < 0 ? result : -EIO;
 		dc9_stop(s, gen, DC9_DISABLED);
 		return s->be.error;
@@ -325,7 +377,8 @@ static inline int dc9_retire(struct dc9_scanout *s, unsigned long long gen,
 static inline unsigned long long
 dc9_drain_begin(struct dc9_scanout *s, unsigned long long gen)
 {
-	if (!dc9_owned(s, gen) || !s->pipe.stopping || s->pipe.owner ||
+	if (!dc9_owned(s, gen) || !dc9_last_client(s) ||
+	    !s->pipe.stopping || s->pipe.owner ||
 	    s->pipe.pinned || s->be.phase != DC9_PM_IDLE ||
 	    s->draining || s->drain_id == ~0ULL)
 		return 0;
@@ -360,7 +413,8 @@ static inline int dc9_release(struct dc9_scanout *s, unsigned long long gen,
 {
 	struct dc9_pipeline *d = &s->pipe;
 
-	if (!dc9_owned(s, gen) || !d->stopping || d->owner || d->pinned ||
+	if (!dc9_owned(s, gen) || !dc9_last_client(s) ||
+	    !d->stopping || d->owner || d->pinned ||
 	    s->be.phase != DC9_PM_IDLE || !s->draining || ticket != s->drain_id)
 		return 0;
 	s->draining = 0;
@@ -375,6 +429,7 @@ static inline int dc9_release(struct dc9_scanout *s, unsigned long long gen,
 		s->old->pinned = 0;
 	s->next->pinned = 0;
 	s->old = s->next = 0;
+	s->lease = 0;
 	d->scanout_hold = 0;
 	return dc9_power_down(d) == 0;
 }

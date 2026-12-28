@@ -955,6 +955,30 @@ enable or register operations. Frame-start remains masked. The pins
 represent exclusive reservations of already mapped buffers. Actual
 DMA mapping, power, completion and stop guarantees remain unverified.
 
+**Persistent DSI0 owner.** [The ownership model](dc9x00-owner-model.h)
+assumes one pinned platform record per physical path before clock
+registration and device publication. Keep the same record, callback
+targets, work references and counters alive across detach. Never copy,
+reinitialize or replace it with fresh driver data. The backpointer catches
+copies but cannot enforce uniqueness across independently allocated
+records. A trusted caller must supply a fresh safe baseline at each bind.
+Use one lock for all transitions and drop it around sleeping operations.
+
+Each binding has one configuration and up to two compatible leases in
+shared mode. Only one scanout can run. Reserve delayed work before queueing.
+Resume requires a live lease again at dispatch. Cleanup is restricted to
+the platform owner and cannot start a new acquisition. Refuse untracked
+work before dispatch. If producers escape accounting, force withdrawal.
+Cancel only after confirming the job never started. Finish running work
+against its original binding and ticket, including any owed PM put.
+
+Withdraw before detach. Seal only after externally fencing every producer,
+including deferred probe and core PM cleanup. Wait for reserved jobs and
+other clients before releasing scanout. Drop its lease after release.
+Even a failed probe with no scanout requires a separate, fresh shutdown
+proof after seal and final departure. Forced loss or an uncertain put
+blocks reuse indefinitely. The model has no physical recovery authority.
+
 **Entry.** Serialize the shared transitions under one lock. Keep panel
 work, waits and hardware drain outside the lock. Use the shared entry
 points for flip and teardown. Do not separately submit or finish the
