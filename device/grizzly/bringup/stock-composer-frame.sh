@@ -295,6 +295,8 @@ stock_frame_enable() (
     hal=/grizzly-composer-root/vendor/bin/hw/android.hardware.composer.drm-hwc3-service
     printf '0\n' > "$ring/tracing_on" &&
         printf 'mono\n' > "$ring/trace_clock" &&
+        printf '1\n' > "$ring/options/context-info" &&
+        printf '0\n' > "$ring/options/raw" &&
         printf '1\n' > "$ring/options/record-tgid" &&
         printf '0\n' > "$ring/options/sym-addr" &&
         printf '1\n' > "$ring/options/sym-offset" &&

@@ -13792,3 +13792,34 @@ intersecting votes, unmatched windows, loss or ambiguity. Never infer
 ownership, safe power release or physical isolation from these timings.
 Keep both admission gates, resources pinned and frame-start masked.
 No device access, new register reads or policy changes.
+
+###### Offline v114 DSI0 get windows
+
+The [v113 investigation](#offline-supplier-evidence-after-v113) found
+denied sysfs opens, lost timestamp precision and a fourth get outside
+the three vote joins. The [v114 collector](bringup/README.md#v114-dsi0-get-windows)
+keeps the original runtime flag requirement. It records link structure
+and read failures separately, indexes each get outside the clipped
+panel history and validates a second rendering of the same stopped
+trace. See Linux `kernel/trace/trace.c`, `trace_output.c` and
+`trace_events.c` for timestamp conversion, rendering and event IDs.
+
+Synthetic three- and four-get replays covered clipped panel history,
+compacted votes, migration, missing boundaries and conflicting flags.
+A private ARM64 mock exercised the production clock reader with 240
+counted entries. All three synthetic ON replies preceded their active
+events by one nanosecond despite equal printed microseconds. The extra
+get had no vote. Simulated denied flag reads kept strict confirmation
+false. Tests rejected exact ties, swapped identities and incomplete
+raw captures. A synthetic overlay on saved v113 rows tested decoder
+compatibility only. It cannot resolve the original collisions.
+
+The signed ramdisk, AVB, D1 image pin and layout passed with saved
+inputs. Two static ARM64 collector builds matched byte for byte.
+Only the collector and probe script changed among 46 archive entries.
+The four other images, 131,027,802-byte payload, NV guard and
+120-second return are unchanged. Frame-start remains masked.
+No new register reads, policy changes or phone access. D1 access
+to event formats and raw output remains untested. Follow the
+[attended runbook](BRINGUP-M1.md#v114-dsi0-get-windows) only after
+separate approval.

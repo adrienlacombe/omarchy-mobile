@@ -1592,3 +1592,54 @@ This test attributes a named link at two observations. It cannot
 exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
+
+### v114 DSI0 get windows
+
+Follow the [v113 checks](#v113-dsi0-supplier-identity) for one tagged
+direct console including the independent frame, profile and Android
+copy checks. Keep OP, PV, RP, LP, DX, PH, RM, ST, SL, SF, GT and NT
+payload lines in order after removing log prefixes. Use
+`python3 decode-stock-gets.py < rows.local` for v114. Keep the inputs
+and output private. The recovery relay omits this detail. Never
+combine boots or substitute a synthetic clock or stock A observation.
+
+**Topology.** ST still requires the runtime flag to be enabled. SL
+reports structure before and after the capture and the subset stable
+at both samples. Bit 0 checks the backend parent. Bits 1–4 check
+domain indices 0–3. The readable and enabled pairs cover only domain
+bits, before then after. SF gives one character per domain at each
+sample. S means incomplete structure, L an invalid or inaccessible
+attribute, D a denied open, O another open error and R a failed or
+malformed read. Only 0 and 1 are known flag values. A stable link
+with an unreadable flag cannot pass strict confirmation.
+
+**Acquisitions.** GT records up to eight gets independently of the
+panel history. Each row gives reset (R) or enable (E), task, first
+one-based RM sample and count, four microsecond times and two return
+values. The times cover get entry, parent callback entry and exit,
+and get return. Both returns must succeed. Require RER or REER,
+contiguous coverage of every RM sample and agreement with RP and
+the visible PH prefix. Require three complete ON joins with CSP
+stacks, each clear of adjacent OFF transactions. In REER the second
+enable must have complete resume nesting and no vote between its
+boundaries. It must fall inside the second ON interval, before lane
+exit when present and before the shutdown poll. Report that get
+separately. A missing send alone cannot identify a power holder.
+
+**Clock.** The collector closes the normal iterator and checks the
+stopped private instance, context and event metadata before selecting
+raw formatting for a second read of the same trace. It checks up to
+8,192 records and 256 names against their ordinals, event IDs, tasks,
+CPUs and rounded times. Count each stack header once. Require strictly
+increasing nanoseconds even for other events. Restore and verify normal
+format before accepting the second read. No raw payload is logged.
+
+Each GT ns field has four three-digit hex residuals. NT gives up to
+32 residuals per row for all flattened RM samples followed by the
+12 DSI0 PV endpoints in retained order. Recover each timestamp as
+`1000 * us - 500 + residual` with residual in 0–999. Preserve the
+ordinary frame report if raw evidence fails. A dash in GT and an NT
+failure reason indicate missing precision. Reject incomplete windows,
+loss, unknown formats, clock conflicts and real ties. Never infer
+nanoseconds from row order. The v112 decoder can still check its own
+rows separately without granting v114 confirmation.

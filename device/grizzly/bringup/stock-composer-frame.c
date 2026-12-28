@@ -64,7 +64,7 @@ struct progress {
 };
 
 struct vote_note {
-    unsigned us, resource;
+    unsigned us, resource, ordinal;
     int tid, cpu, result;
     bool reply, on;
     unsigned depth, codes;
@@ -73,8 +73,14 @@ struct vote_note {
     char hops[4];
 };
 
+struct get_note {
+    int tid;
+    char kind, ns[13];
+    unsigned first, count, seen, ordinal[4], us[4], rc[2];
+};
+
 struct rpm_sample {
-    unsigned us;
+    unsigned us, ordinal;
     int value;
     char role, kind;
 };
@@ -87,6 +93,9 @@ struct rpm_row {
 
 struct window {
     struct rpm_row rm[64];
+    struct get_note gets[8];
+    unsigned get_count, rm_samples;
+    bool get_bad;
     unsigned rm_count;
     int rm_tid, rm_end;
     bool rm_seen, rm_bad;
@@ -126,6 +135,8 @@ struct window {
         double enter, pending;
     } cpu[MAX_CPUS];
 };
+
+#include "stock-composer-gets.h"
 
 static unsigned checkpoint(const struct window *w, unsigned flags)
 {
@@ -629,6 +640,7 @@ static bool vote_note(struct window *w, const struct record *r, bool reply)
     if (w->vote_count < COUNT(w->votes))
         w->votes[w->vote_count] = (struct vote_note){
             .us = (unsigned)(r->time * 1000000 + 0.5), .resource = resource,
+            .ordinal = w->events + 1,
             .cpu = r->cpu, .tid = r->tid, .reply = reply, .on = on, .result = (int)result};
     w->vote_count++;
     return true;
@@ -641,9 +653,11 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
     if (probe == TE_rp_sync || probe == TE_rp_syncret) {
         if (!w->te.rp_task || w->te.rp_task != r->tid)
             return;
-    } else if (probe != TE_pm_get && probe != TE_pm_got) {
-        return;
     }
+    get_boundary(w, r, probe);
+    if (probe != TE_pm_get && probe != TE_pm_got &&
+        probe != TE_rp_sync && probe != TE_rp_syncret)
+        return;
     if (probe == TE_pm_get || probe == TE_rp_sync) {
         if (w->rm_tid || !r->tid)
             w->rm_bad = true;
@@ -781,7 +795,9 @@ static bool rpm_note(struct window *w, const struct record *r)
         row = &w->rm[w->rm_count++];
         row->tid = r->tid;
     }
+    sample.ordinal = w->events + 1;
     row->samples[row->count++] = sample;
+    w->rm_samples++;
     return true;
 }
 
@@ -808,12 +824,12 @@ static bool consume(struct window *w, struct record *r)
         w->edge.route |= 8;
     int probe = te_index(e);
     if (probe >= 0) {
-        rpm_boundary(w, r, probe);
         if (!te_event(&w->te, r, probe)) {
             if (probe >= TE_pm_begin)
                 return false;
             w->te.invalid = true;
         }
+        rpm_boundary(w, r, probe);
         return true;
     }
     if (!strcmp(e, "grc_pending")) {
@@ -1074,6 +1090,9 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
             return "time";
         if (!strcmp(r.event, "kernel_stack") && !strcmp(r.data, "<stack trace>\n"))
             stack = true;
+#if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
+        clock114_note(&r, stack);
+#endif
         if (stack) {
             vote = stack_vote(w, &r);
             w->op_pending[r.cpu] = false;
@@ -1189,8 +1208,9 @@ static const char *sender(const struct window *w, const struct attempt *a)
 }
 #endif
 
-static const char *report(FILE *trace, FILE *profile, const char *map, void (*emit)(const char *))
+static const char *report(FILE **source, FILE *profile, const char *map, void (*emit)(const char *))
 {
+    FILE *trace = *source;
     struct window w = {0};
     for (size_t i = 0; i < COUNT(w.progress.part); ++i)
         w.progress.part[i] = BE_MISSING;
@@ -1202,7 +1222,16 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
     if (!parse_map(map, w.routes))
         return "irq";
     int irq = w.irq = w.routes[0];
+#if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
+    clock114_reset();
+#endif
     const char *failure = trace_failure(trace, profile, &w);
+#ifndef FRAME_REPLAY
+    /* Close the normal iterator before changing private rendering options. */
+    *source = NULL;
+    if (fclose(trace) && !failure)
+        failure = "trace-read";
+#endif
     if (failure)
         return failure;
     for (size_t i = 0; i < MAX_CPUS; ++i)
@@ -1341,6 +1370,7 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
             emit(line);
         }
     }
+    report_gets(&w, emit);
     if (t->lp_count > COUNT(t->lp)) {
         emit("LP unavailable");
     } else {
@@ -1418,6 +1448,7 @@ static const char *stats_failure(FILE *stats)
 static void print_line(const char *s) { puts(s); }
 int main(void)
 {
+    FILE *input = stdin;
     FILE *profile = tmpfile();
     char line[256];
     if (!profile)
@@ -1428,7 +1459,7 @@ int main(void)
     const char *failure = stats_failure(profile);
     rewind(profile);
     if (!failure)
-        failure = report(stdin, profile, "439,440,441,442", print_line);
+        failure = report(&input, profile, "439,440,441,442", print_line);
     if (failure)
         fprintf(stderr, "frame unavailable reason=%s\n", failure);
     return failure != NULL;
@@ -1485,7 +1516,7 @@ void collect_frame(const char *map, void (*emit)(const char *))
     if (!failure) {
         FILE *trace = fopen(RING "/trace", "r");
         FILE *profile = fopen(FS "/kprobe_profile", "r");
-        failure = report(trace, profile, map, emit);
+        failure = report(&trace, profile, map, emit);
         if (trace) fclose(trace);
         if (profile) fclose(profile);
     }

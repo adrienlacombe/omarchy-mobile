@@ -51,6 +51,9 @@ gate 'DSI0 ON paths' python3 test-stock-on-paths.py
 gate 'supplier topology' python3 test-stock-topology.py
 gate 'supplier identity' python3 test-stock-supplier.py
 gate 'supplier collector' python3 test-stock-supplier-trace.py
+gate 'raw clock rendering' python3 test-stock-clock.py
+gate 'get attribution' python3 test-stock-gets.py
+gate 'get collector' python3 test-stock-gets-trace.py
 gate 'platform vote replay' python3 test-stock-votes.py
 gate 'frame replay'            python3 test-stock-composer-frame.py
 gate 'v103 saved replay'       python3 test-v103-saved.py

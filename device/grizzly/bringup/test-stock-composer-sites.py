@@ -264,11 +264,13 @@ exec "$@"
         # Symbol rendering stays inside the owned instance. Neither
         # symbol option may silently fail while tracing continues.
         options = ring / "options"
-        for name, value in (("sym-addr", "0"), ("sym-offset", "1")):
+        for name, value in (("sym-addr", "0"), ("sym-offset", "1"),
+                            ("raw", "0"), ("context-info", "1")):
             assert list(root.rglob(name)) == [options / name]
             assert (options / name).read_text() == value + "\n"
         retry = body + "stock_frame_probes() { :; }\nstock_frame_enable\n"
         for knob in (options / "sym-addr", options / "sym-offset", trigger,
+                     options / "raw", options / "context-info",
                      rpm / "rpm_resume/filter", rpm / "rpm_status/enable"):
             saved = ring / (knob.name + ".saved")
             knob.rename(saved)

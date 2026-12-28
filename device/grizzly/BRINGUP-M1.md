@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[v114](#v114-dsi0-get-windows) is built offline. It measures each
+backend acquisition independently, separates link structure from
+runtime flags and cross-checks two renderings of one stopped trace.
+D1 visibility and supplier identity remain open.
+
 [v113](TRIALS-M1.md#attended-v113-dsi0-supplier-identity) put all
 three ON pairs inside index-zero resume intervals. The
 [offline investigation](TRIALS-M1.md#offline-supplier-evidence-after-v113)
@@ -121,6 +126,24 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v114 DSI0 get windows
+
+[Offline verification](TRIALS-M1.md#offline-v114-dsi0-get-windows).
+One separately approved attended attempt only. Keep the mainline
+driver unbound, resources pinned and frame-start masked.
+
+1. In bringup run `python3 check-v101-build.py --v114 V113_DIR V114_DIR`.
+   Verify the D1 boot pin, unique tag, AVB, signed ramdisk, layout and
+   unchanged payload. Stop on any mismatch.
+2. Apply [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v114 images. Require 20 GB free and both fresh verified copies of
+   all nine partitions. Keep the NV guard and 120-second return.
+3. Recover and verify stock A first. Follow the [get checks](bringup/README.md#v114-dsi0-get-windows).
+   Report the three ON joins, any extra get, structural stability and
+   flag visibility separately. Stop after one attempt even if the
+   second rendering or a link flag is unavailable.
 
 ## v113 DSI0 supplier identity
 

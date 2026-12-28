@@ -11,7 +11,24 @@ HERE = Path(__file__).resolve().parent
 DC = "f600000.dc9x00"
 BE = DC + ":dpu_be@80000"
 HARNESS = r"""
+#include <errno.h>
+#include <fcntl.h>
+#include <string.h>
+
+/* Reproduce inaccessible metadata even when tests run as root. */
+static char fault;
+static int test_openat(int root, const char *path, int flags)
+{
+    if (fault == 'D' || fault == 'O' ||
+        (fault == 'P' && strstr(path, "genpd:0:"))) {
+        errno = fault == 'D' ? EACCES : fault == 'P' ? EPERM : EIO;
+        return -1;
+    }
+    return openat(root, path, flags);
+}
+#define openat test_openat
 #include "stock-composer-topology.h"
+#undef openat
 static void emit(const char *s) { puts(s); }
 static struct st_snapshot sample(const char *path)
 {
@@ -22,11 +39,13 @@ static struct st_snapshot sample(const char *path)
 }
 int main(int argc, char **argv)
 {
-    if (argc != 2) return 1;
+    if (argc != 3) return 1;
+    fault = argv[2][0];
     struct st_snapshot a = sample(argv[1]);
     puts("ready");
     fflush(stdout);
     if (getchar() != 'x') return 1;
+    fault = argv[2][1];
     st_report(a, sample(argv[1]), emit);
     return 0;
 }
@@ -60,12 +79,13 @@ def tree(root):
 
 
 def exercise(exe):
-    def replay(change=None, post=31, stable=None, missing=False):
+    def replay(change=None, post=31, stable=None, missing=False,
+               faults="--", before=None, after=None):
         with TemporaryDirectory() as temporary:
             root = Path(temporary) / "fake"
             if not missing:
                 dc, be, domains = tree(root)
-            with subprocess.Popen([exe, root], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            with subprocess.Popen([exe, root, faults], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   text=True) as p:
                 assert p.stdout.readline() == "ready\n", p.wait(timeout=10)
                 if change:
@@ -75,10 +95,26 @@ def exercise(exe):
             pre = 0 if missing else 31
             if stable is None:
                 stable = pre & post
-            assert line == f"ST pre={pre} post={post} stable={stable}\n", line
+            def masks(mask, stages):
+                codes = stages or "".join("1" if mask & (2 << i) else "S" for i in range(4))
+                assert ((mask & 1) | sum(2 << i for i, c in enumerate(codes) if c != "S")) == mask
+                readable = sum(2 << i for i, c in enumerate(codes) if c in "01")
+                enabled = sum(2 << i for i, c in enumerate(codes) if c == "1")
+                return codes, readable, enabled, enabled | (mask & 1)
+
+            a, ra, ea, sa = masks(pre, before)
+            b, rb, eb, sb = masks(post, after)
+            expected = (f"ST pre={sa} post={sb} stable={stable & sa & sb}\n"
+                        f"SL pre={pre} post={post} stable={stable} readable={ra},{rb} enabled={ea},{eb}\n"
+                        f"SF pre={a} post={b}\n")
+            assert line == expected, (line, expected)
 
     replay()
     replay(post=0, missing=True)
+    replay(faults="DD", before="DDDD", after="DDDD")
+    replay(faults="D-", before="DDDD")
+    replay(faults="-P", after="D111")
+    replay(faults="OO", before="OOOO", after="OOOO")
 
     def redirect(path, target):
         path.rename(path.with_suffix(".orig"))
@@ -95,16 +131,19 @@ def exercise(exe):
         mask = 31 ^ (2 << i)
         replay(lambda d, b, pairs: replace(pairs[i][0]), stable=mask)
         replay(lambda d, b, pairs: replace(pairs[i][1]), stable=mask)
+        replay(lambda d, b, pairs: replace(pairs[i][1]), stable=mask,
+               faults="DD", before="DDDD", after="DDDD")
         replay(lambda d, b, pairs: redirect(pairs[i][1] / "consumer", b), mask)
         replay(lambda d, b, pairs: redirect(pairs[i][1] / "supplier", pairs[i-1][0]), mask)
         replay(lambda d, b, pairs: redirect(pairs[i][0] / ("consumer:platform:" + DC),
                                              pairs[i-1][1]), mask)
         replay(lambda d, b, pairs: redirect(d / f"supplier:genpd:genpd:{i}:{DC}",
                                              d / "absent"), mask)
-    for data in (b"", b"0\n", b"1", b"1\n0", b"1 \n"):
-        replay(lambda d, b, pairs: (pairs[0][1] / "runtime_pm").write_bytes(data), 29)
+    for data in (b"", b"0", b"1", b"1\n0", b"1 \n", b"2\n", b"0\n1"):
+        replay(lambda d, b, pairs: (pairs[0][1] / "runtime_pm").write_bytes(data), after="R111")
+    replay(lambda d, b, pairs: (pairs[0][1] / "runtime_pm").write_bytes(b"0\n"), after="0111")
     replay(lambda d, b, pairs: redirect(pairs[0][1] / "runtime_pm",
-                                        pairs[1][1] / "runtime_pm"), 29)
+                                        pairs[1][1] / "runtime_pm"), after="L111")
     replay(lambda d, b, pairs: replace(d), stable=0)
     replay(lambda d, b, pairs: replace(b), stable=30)
     replay(lambda d, b, pairs: redirect(d.parents[1] / "bus/platform/devices" / BE,
@@ -120,4 +159,4 @@ if __name__ == "__main__":
                         "-Werror", "-I", HERE, "-x", "c", "-", "-o", exe],
                        input=HARNESS, text=True, check=True)
         exercise(exe)
-    print("Topology parent, reciprocal links, PM flags, absent sysfs and changed identities passed")
+    print("Topology, structural stability, disabled, denied and unavailable PM flags passed")
