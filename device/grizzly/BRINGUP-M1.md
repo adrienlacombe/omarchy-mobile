@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Registration and duplicate detection](TRIALS-M1.md#offline-registration-and-duplicate-detection-after-v115)
+need a one-use presence check tied to the registering invocation.
+Keep public lookup closed through provisional publication. Record
+concurrent close requests until the caller can transfer ownership.
+This protocol has only been replayed offline. Keep frame-start masked.
+
 [Driver-name lookup closure](TRIALS-M1.md#offline-driver-name-lookup-closure-after-v115)
 requires independent evidence of withdrawal and final caller use.
 Keep the bus and effective name reserved through rollback. The [lookup model](TRIALS-M1.md#offline-driver-name-ownership-after-v115)

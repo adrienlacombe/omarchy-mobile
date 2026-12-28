@@ -15800,3 +15800,91 @@ Next examine how to interpose before publication and duplicate
 detection without blocking the registering caller itself. Normal
 unregister and sysfs work still need separate coverage. Keep
 frame-start masked. No new MMIO reads or device access.
+
+###### Offline registration and duplicate detection after v115
+
+**Decision.** Give the original registration invocation a one-use
+presence check. It ignores only its own reservation. Any matching
+native entry still counts as busy. The caller never needs an ordinary
+lookup ticket for its own name or a wait on its own completion.
+
+**Pinned Linux paths.** At `354d0a8ac`, drivers/base/driver.c 150–186
+uses driver_find only to decide whether to return -EBUSY. The next
+call is bus_add_driver. That function assigns the private pointer and
+adds the kobject before list insertion, attach and module links
+(drivers/base/bus.c 732–808). Driver groups can still fail after bus
+add succeeds. The add event and deferred-probe timeout extension also
+precede return. Registration must tolerate callbacks in this interval.
+
+In lib/kobject.c 174–195 and 227–255, kset join precedes directory
+creation. A failed create can leave the kset internally. A lookup
+miss alone cannot certify absence. kset_find_obj (908–924) stops on
+the first matching name even when it cannot acquire a reference.
+bus_to_subsys can also fail. Its reference keeps the subsystem alive
+while bus_unregister separately unregisters the driver kset (bus.c
+60–85, 1028–1048). Require an active bus incarnation and stable kset
+through check and add. Exclude teardown and name mutation. Generic
+kobject_rename requires external coordination (lib/kobject.c 465–473,
+510–525).
+
+**Proposed adapter.**
+
+1. Before duplicate detection reserve the effective bus/name, check
+   and rollback capacity, and a distinct invocation identity. Bind it
+   to the persistent registry, epoch, reservation, driver and pinned
+   bus incarnation. An ordinary contender, even a nested callback on
+   the same task with the same driver, gets busy. Name or task equality
+   never grants caller authority. Refuse missing capacity separately.
+2. Mark the check in flight under brief namespace exclusion. Pass the
+   invocation only at the duplicate call site. Outside that exclusion,
+   compare the stable effective name under the driver kset list lock.
+   Return presence only, retaining no driver pointer. Count even a
+   matching zero-reference entry as busy. Missing or changing state
+   cannot authorize add. Preserve the native error where known.
+3. Revalidate the exact attempt and name after dropping the list lock.
+   Consume the result once. Only confirmed absence permits one add.
+   Keep the reservation across this gap and require every writer to
+   participate. Do not hold either lock over sysfs, probe, event
+   dispatch, rollback or waits. A competing registration cannot be
+   converted into a synthetic lookup miss.
+4. Track possible kset exposure separately from public readiness.
+   Before the add can expose storage, arm withdrawal accounting.
+   Permit separately admitted attach work while ordinary lookups and
+   new retained users remain closed. Publish readiness only on the
+   successful outer path with no close pending. Check consumers that
+   may expect lookup during probe or the add event before integration.
+   On failure use the actual acquired-resource plan, including internal
+   leave after transient exposure. Preserve downstream -EEXIST.
+5. Latch a concurrent close request and stop fresh admission. Let only
+   the owning invocation settle its check or dispatched add. Before
+   dispatch a canceled attempt can unwind without add. After dispatch
+   consume the real result and atomically transfer the caller to the
+   matching failure plan or, on success, to normal unregister. Keep
+   the name busy throughout. Unknown outcomes stay pinned.
+
+**Model boundary.** Controls against `309182d` confirmed that a reserved
+name cannot use ordinary lookup, but exposure currently enables lookup
+before list publication. Raw registry close prevents rollback begin,
+which requires OPEN, while the reservation blocks raw retirement.
+Conversely an untracked duplicate check cannot prevent early rollback
+finish. An adapter needs an explicit in-flight record and a close
+request distinct from final registry closure.
+
+**Private Apple Clang ASan/UBSan replays.** Thirty cases ran the
+pinned driver_register and bus_add_driver bodies with a synthetic
+presence check and current name table. The harness rejected copied
+and repeated check attempts and tested competing reservations at
+182 points, including aliased names. Native error controls preserved
+-EINVAL, -EBUSY, -ENOMEM, -EEXIST and -EIO. Successful attempts kept
+the reservation.
+
+A separate 67-case replay injected cancellation around the check and
+add. It produced 35 pre-dispatch aborts using a synthetic -ECANCELED,
+28 native failures and four successes requiring normal unregister.
+Some early outcomes repeat across parameters. These are serialized
+harness decisions. Real namespace locking, consumer compatibility,
+module pins and successful unregister were not exercised.
+
+Next implement the invocation-bound check, provisional publication and
+close handoff in the offline model. Keep frame-start masked. No new
+MMIO reads or device access.
