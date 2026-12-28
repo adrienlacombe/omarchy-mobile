@@ -29,7 +29,7 @@ static inline unsigned long long
 dc9_generation_allocate(struct dc9_owner *o, unsigned long long b,
 			 unsigned long long a, unsigned long long object)
 {
-	if (!dc9_attempt(o, b, a) || !object || o->withdrawing || o->blocked ||
+	if (o->debug.id || !dc9_attempt(o, b, a) || !object || o->withdrawing || o->blocked ||
 	    dc9_generation_current(o) || o->serial == ~0ULL ||
 	    o->probe.pm[0] || o->probe.pm[1])
 		return 0;
@@ -56,7 +56,7 @@ dc9_generation_get(struct dc9_owner *o, unsigned long long b, unsigned long long
 {
 	struct dc9_generation *g = dc9_generation_find(o, b, id);
 
-	if (!g || g->phase == DC9_GEN_INVALID)
+	if (o->debug.id || !g || g->phase == DC9_GEN_INVALID)
 		return 0;
 	return dc9_probe_get(o, b, g->attempt, target);
 }
@@ -67,7 +67,8 @@ static inline int dc9_generation_commit(struct dc9_owner *o, unsigned long long 
 {
 	struct dc9_generation *g = dc9_generation_find(o, b, id);
 
-	if (!g || g->phase != DC9_GEN_ATTEMPT || g->attempt != a ||
+	if ((o->debug.id && (o->debug.rounds != 2 || o->debug.inner != id)) ||
+	    !g || g->phase != DC9_GEN_ATTEMPT || g->attempt != a ||
 	    !dc9_attempt(o, b, a) || o->withdrawing || o->blocked ||
 	    dc9_generation_current(o))
 		return 0;
@@ -157,7 +158,7 @@ static inline int dc9_generation_retire(struct dc9_owner *o, unsigned long long 
 {
 	struct dc9_generation *g = dc9_generation_find(o, b, id);
 
-	if (!g || g->phase != DC9_GEN_INVALID || o->probe.attempt ||
+	if (o->debug.id || !g || g->phase != DC9_GEN_INVALID || o->probe.attempt ||
 	    o->probe.retry || o->probe.worker.id || o->probe.pm[0] || o->probe.pm[1] ||
 	    o->work[0].id || o->work[1].id || o->scan.pipe.scanout_hold ||
 	    dc9_async_pending(o) ||

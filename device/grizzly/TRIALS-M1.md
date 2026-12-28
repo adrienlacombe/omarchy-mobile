@@ -14871,3 +14871,47 @@ because its independent records remain pinned.
 Next separate debug reprobe's inner incarnation from the surviving
 outer PM interval and test transfer or cleanup of each incarnation's
 resources. Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline debug reprobe ownership after v115
+
+Added a typed outer probe record retaining supplier and parent PM
+debts across two distinct inner generations. The enabled debug-remove
+path never commits its first inner. It invalidates during pointer
+clear and drops the old record only after old links, domains and
+independent children drain. The second inner may then start without
+releasing or borrowing the outer PM tickets.
+
+Only the second inner can commit successful binding. A third round
+is refused. First or second failure still settles the outer puts and
+failed-attempt tail. Withdrawal refuses new inner activation while
+preserving owed usage balance. Counter exhaustion refuses publication.
+Unknown outer completion remains permanently pinned. Outer completion
+waits for its attempt tail, PM disposition and child acknowledgments.
+
+**Checks.** Host Apple Clang ASan/UBSan model suite passed with
+the saved v115 sequence. New debug tests passed on ARM64 Linux.
+Six scenarios cover distinct same-object generations, delayed child
+cleanup, second failure, withdrawal, serial exhaustion and unknown
+completion. Five independently written sanitizer scenarios passed.
+
+Replayed three selected Linux `354d0a8ac` probe functions through
+the actual debug `re_probe` branch in 24 schedules under ASan and
+UBSan. They cover final success, first-callback failure, second-callback
+failure and second-pinctrl failure, with and without a parent and
+negative, zero or positive parent get results. The exact outer PM
+tokens survived the first inner invalidation and cleanup. Negative
+get_sync still received its balancing put.
+
+**Integration limits.** Pointer publication, generations, PM effects
+and cleanup acknowledgments are supplied by hooks or mocks. The
+kernel replay uses immediate synthetic child settlement and creates
+no retained membership. Retained-resource blocking is tested in the
+model suite. An enclosing async callback may span both rounds, while
+each inner child's lifetime must have its own producer ticket.
+Low-level helpers remain caller-trusting.
+
+A real adapter cannot wait for arbitrary cleanup under the device
+lock. Next investigate safe restart deferral or recovery when the
+first inner's cleanup remains outstanding, preserving outer PM and
+callback ownership until a confirmed disposition. Keep frame-start
+masked. No new MMIO reads or device access.

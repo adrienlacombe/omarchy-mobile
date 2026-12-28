@@ -1138,6 +1138,32 @@ The tail checks ownership tags while separate records retain the
 remaining cleanup obligations. Bound-time domain gets still need
 their own admission design; membership transfer alone grants no get.
 
+**Debug reprobe.** [The debug model](dc9x00-debug-model.h)
+represents the enabled one-shot driver-remove test. Reserve the outer
+record before supplier and parent PM. Those gets belong to the outer
+attempt, not to either pointer incarnation. Balance them once, after
+the full probe wrapper returns through its idle and put path.
+
+Each inner probe receives a distinct generation. The first is never
+committed as bound. Invalidate it on clear, then acknowledge its cleanup
+and independent children before dropping that inner record. Only then
+can the second incarnation start under the same outer PM tickets.
+Only that second incarnation may commit. A third round is refused.
+
+Ordinary generation allocation and PM helpers are refused during the
+debug outer lifetime. Use the typed debug path. Failed inner cleanup
+still requires the outer failure tail and PM balance. Unknown outer
+completion remains pinned. Inner child work must be represented by
+independent producer tickets; the enclosing async callback may
+legitimately span both rounds. The generic helpers do not infer which
+child belongs to an inner generation.
+
+A real adapter cannot wait for arbitrary cleanup while holding the
+device lock. Denied restart needs explicit recovery or rescheduling.
+Synthetic immediate child completion in a replay is not that recovery
+mechanism. The model conservatively drains old resources before
+restarting and does not permit overlapping inner membership.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

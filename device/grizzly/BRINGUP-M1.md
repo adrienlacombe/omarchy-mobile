@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Debug reprobe ownership](TRIALS-M1.md#offline-debug-reprobe-ownership-after-v115)
+now separates the outer PM interval from two inner generations.
+The first stays uncommitted and must drain before the second starts.
+Real restart recovery still needs integration. Keep frame-start masked.
+
 [Retained-resource transfer](TRIALS-M1.md#offline-retained-resource-transfer-after-v115)
 now lets settled link and domain memberships survive the probe tail
 under bound-generation ownership. Cleanup records and downstream

@@ -181,7 +181,13 @@ struct dc9_generation {
 	int committed;
 };
 
+struct dc9_debug_outer {
+	unsigned long long id, attempt, inner;
+	int rounds, uncertain;
+};
+
 struct dc9_owner {
+	struct dc9_debug_outer debug;
 	struct dc9_generation generations[2];
 	struct dc9_teardown teardown[2];
 	struct dc9_probe probe;
@@ -289,7 +295,7 @@ static inline int dc9_probe_resources_pending(const struct dc9_owner *o)
 
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
+	return o->debug.id || dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
 	       o->probe.worker.id ||
 	       dc9_probe_resources_pending(o);
 }
