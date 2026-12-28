@@ -15312,3 +15312,59 @@ Next replay real queue and unregister paths with these typed helpers
 and investigate quiescent owner migration across driver epochs before
 claiming general competing-driver coverage. Keep frame-start masked.
 No new MMIO reads or device access.
+
+###### Offline real queue and unregister after v115
+
+**Queue replay.** Replayed the unchanged Linux `354d0a8ac`
+`kernel/workqueue.c::queue_work_on` body with typed wake,
+continuation and PM helpers. All 120 event orders and four additional
+delivery controls passed twice under Apple Clang ASan and UBSan.
+Controls cover disabled recovery, confirmed cancellation recovery,
+old and new deliveries both executing before publisher ACK, and
+requeue during an executing handler.
+
+Typed classification uses mock evidence of pending and disabled
+state beyond the raw return value. PM balance, supplier receipts and
+wake drain precede continuation completion. IRQ state, pool queueing
+and dispatch are mocks. Pending-clear before callback is modeled from
+source, rather than executing the full process_one_work function.
+Cancellation is positive injected evidence, not execution of
+cancel_work_sync. These schedules do not prove actual dispatch or
+eventual wake delivery.
+
+**Unregister replay.** Replayed unchanged driver_unregister,
+bus_remove_driver and driver_detach from `drivers/base/driver.c`,
+`bus.c` and `dd.c` in 16 sanitizer schedules. A typed external
+preflight closed, drained and retired the driver registry before
+entering the void unregister path. It included unbound continuations,
+pending wake delivery, delayed original issuers and a late admission
+attempt. Registry closure refused the late issuer. Delayed ACKs kept
+drain incomplete until explicitly supplied.
+
+Without preflight, bound-device traversal missed two unbound
+continuations, or three with injected late admission. The simulated
+module release boundary observed those live records. The negative
+control performed no real destruction and cleaned its records
+afterward. The positive module-release stub only asserted that the
+registry had already retired. It did not secretly pause or suppress
+release inside the unchanged void function.
+
+Bound driver release, async_synchronize_full, object puts and module
+bookkeeping were mocked. This replay does not validate bound-teardown
+PM or a real async drain. Actual adapters must either defer unregister
+entry until preflight completes or explicitly modify its lifecycle
+contract. They must not treat a closed registry as already drained.
+Registration-error rollback still needs separate integration.
+
+**Delayed-work controls.** Four additional sanitizer controls execute
+the actual mod_delayed_work_on body with injected pending and disabled
+helpers. Its return described prior pending state, not completion or
+a guaranteed new executor. These controls do not establish that all
+mock state combinations are concurrently reachable, and do not
+compose delayed work with the typed wake model.
+
+The full current model suite and saved v115 sequence passed.
+Next integrate and replay the external unregister preflight across
+normal and failed registration, preserving real lifetime pins, then
+address quiescent owner migration between driver epochs. Keep
+frame-start masked. No new MMIO reads or device access.

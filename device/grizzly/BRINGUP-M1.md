@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Real queue and unregister replay](TRIALS-M1.md#offline-real-queue-and-unregister-after-v115)
+confirmed typed delivery accounting and a registry preflight before
+unregister. Actual scheduling, cancellation and adapter lifetime
+integration remain unverified. Keep frame-start masked.
+
 [Wake and driver registry models](TRIALS-M1.md#offline-wake-and-registry-models-after-v115)
 now track readiness, queue publishers, delivery runs and all enrolled
 owners in a bounded driver epoch. Completion waits for delivery and
