@@ -14380,3 +14380,67 @@ core reports, persistent external gates on surviving links and exclusion
 of nested reprobe. Next compare those assumptions with actual core
 unwind paths using injected failures and a mock owner adapter. Keep
 frame-start masked. No driver binding, new MMIO reads or device access.
+
+###### Offline kernel cleanup replay after v115
+
+Replayed selected Linux `354d0a8ac` functions and the saved #403
+`4e2130aa7` list-get block and cleanup helpers against the
+[failed probe model](bringup/dc9x00-probe-model.h) at `4c067a8`.
+Four host adapters passed 53 deterministic cases with Apple Clang
+ASan and UBSan. Repeated outputs matched. Dependencies including
+device objects, locks, registration, scheduling, PM effects and
+closure acknowledgments were mocked. These are control-flow tests,
+not a kernel boot or observations of concurrent execution.
+
+**Probe and retry (27).** In `drivers/base/dd.c` the deferred worker
+removes the entry and takes a device reference before dropping the
+mutex and calling the bus. The final put follows the bus call.
+Deleting the list entry cannot recall a worker already past dequeue.
+Early deferral and callback deferral with a retained or removed link
+each ran eight cuts. Other cases covered pin failure, group failure
+and debug reprobe. The adapter detected the second debug bind and
+blocked turnover. The kernel still needs admission before that entry.
+
+In each deferral path a negative control deliberately supplied a false
+cancellation acknowledgment inside the worker. The model allowed the
+first link fence to begin while the worker held the device. Forced
+withdrawal stopped the test before final cleanup. Keeping a separate
+link producer ticket through worker return prevented premature entry.
+This is a caller contract violation, not evidence that Linux reported
+successful cancellation or that the model released hardware.
+
+A generic producer ticket also prevents its own retry from starting.
+The positive control simulated a serialized exchange under one owner
+lock, retaining the retry until admission and reserving the worker tail
+before leaving the lock. A real adapter needs a distinct dequeue claim
+and atomic transition to a fresh attempt with continuous worker coverage.
+Never drop the hold around an unlocked retry. Deny duplicate or stale
+delivery, preserve the claim on exhaustion, and wait for the final put
+even if bus dispatch is refused or produces another deferred attempt.
+
+**Links (8).** Allocation failure and three registration failure cuts
+distinguished no object, early or late release and a last reference
+dropped after a flush. Four managed retention or autoremove cases
+varied reuse by a stateless user. In `drivers/base/core.c` and
+`drivers/base/power/runtime.c`, removing a link before the outer put
+can leave preactivation for the release worker. Account separately
+for idle at drop and release. A surviving link needed an external gate.
+
+**Domains (9).** Five `drivers/pmdomain/core.c` scenarios reached proof
+collection after synthetic acknowledgments. Prepared membership during
+OPP or power rollback, exhausted detach retries and a lost unlink report
+all blocked. Even zero remaining members did not replace the missing
+report. Virtual attach and detach generated two power-off requests.
+Separate accounting does not imply two worker executions.
+
+**#403 (9).** KMS skipped index zero for gets and puts, balanced only
+the successful prefix in reverse and detached every entry in reverse.
+Four cases reached proof collection. Three injected busy puts blocked
+the adapter even though the saved driver continued detaching. Two shared
+references kept closure pending despite successful puts. The adapter
+observed the results independently. The driver would need to retain
+that evidence and callback storage before relying on this protocol.
+
+No changes to live drivers, MMIO reads or device access. Keep frame-start
+masked. Next model dequeue, cancellation and repeated deferral with a
+worker ticket independent of the attempt and retry tickets.

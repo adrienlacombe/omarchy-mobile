@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Kernel cleanup replay](TRIALS-M1.md#offline-kernel-cleanup-replay-after-v115)
+found that deferred list deletion cannot certify worker cancellation.
+Retain ownership from dequeue through final device put. The retry
+needs an atomic handoff that preserves that hold. Keep display
+consumers unpublished and frame-start masked.
+
 [Failed probe tracking](TRIALS-M1.md#offline-failed-probe-tracking-after-v115)
 now blocks premature retry and cleanup in the offline model. Real
 attempt admission, surviving link gates and domain rollback evidence
