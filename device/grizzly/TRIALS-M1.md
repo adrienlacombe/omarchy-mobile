@@ -13669,3 +13669,51 @@ payload, NV guard and 120-second return are unchanged. Frame-start
 stays masked. No new register reads or device access. Follow the
 [attended runbook](BRINGUP-M1.md#v113-dsi0-supplier-identity) only
 after separate approval.
+
+###### Attended v113 DSI0 supplier identity
+
+On 2026-12-28 one approved slot B attempt at fork revision `54dbf40`
+ran the [v113 collector](bringup/README.md#v113-dsi0-supplier-identity).
+**Supplier identity remains unconfirmed.** The three DSI0 ON stacks
+again had callback, supplier, parent in unwind order. Each send and
+reply fell inside a same-sender resume of `genpd:0:f600000.dc9x00`.
+These are descriptive intervals from the two matching log copies.
+The strict decoder rejected the capture.
+
+| Request | Resuming to send (µs) | Send to reply (µs) | Reply to active (µs) | Reply to resume return (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| First postclose | 1,078 | 620 | 5 | 6 |
+| Atomic enable | 733 | 706 | 0 | 2 |
+| Last postclose | 380 | 641 | 1 | 2 |
+
+The middle reply and active status share a microsecond. Their order
+is unknown. Across 14 RM rows, 112 events describe four backend gets.
+An extra get between enable and the last reset had no DSI0 ON send.
+Its domain-three entry tied with resuming. In the last reset, domains
+one and two each tied at active and return. Twelve later PH rows were
+clipped, with the six required pre-enable notes intact. All six
+alternating DSI0 transactions succeeded.
+
+ST recorded 1 before, 1 after and 1 stable. Only the backend parent
+was verified. The masks cannot identify which supplier check failed.
+After recovery, stock A independently showed matching index-zero
+reciprocal links and endpoints. Its shell could not read the link's
+runtime_pm flag. That observation cannot establish slot B permissions
+or replace a missing slot B check. Preserve both acquisition gates,
+pinned resources and masked frame-start. No physical shutdown claim.
+
+Both fresh nine-partition backups, vendor boot readbacks and the
+131,027,802-byte payload verified. The guard covered five parents and
+nine targets. One USB framing error recovered during backup. The
+direct console had the unique trial tag. The new Android log omitted
+the early tag but matched the final 64 KiB, all 113 diagnostic rows
+and all eight frame rows. Binder profile was intact. The CRTC fence
+signaled inside IRQ 387. Warm return was requested at 120.005349 s.
+USB showed one fixture and Fastboot recorded Volume Down with B
+retries falling from three to two. Stock A matched its enforcing D1
+baseline. No second attempt. Keep the previous standalone backup.
+
+For offline follow-up, distinguish each topology failure stage,
+account for gets without votes separately and evaluate whether
+higher-resolution timestamps can resolve ties. Keep the original
+ordering and link requirements.

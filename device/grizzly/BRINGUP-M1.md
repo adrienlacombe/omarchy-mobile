@@ -5,9 +5,10 @@
 
 ## Where it stands
 
-[v113](#v113-dsi0-supplier-identity) is built offline. It tests the
-domain-index-zero hypothesis by matching named runtime PM events to
-sysfs links. Live confirmation is pending.
+[v113](TRIALS-M1.md#attended-v113-dsi0-supplier-identity) put all
+three ON pairs inside index-zero resume intervals. Timestamp ties,
+a fourth get without an ON vote and incomplete sysfs evidence leave
+identity open. Keep frame-start masked and guard both acquisitions.
 
 [v112](TRIALS-M1.md#attended-v112-runtime-resume-paths) confirmed
 parent then supplier recursion for all three DSI0 ON requests.
@@ -120,6 +121,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v113 DSI0 supplier identity
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v113-dsi0-supplier-identity).
 
 [Offline verification](TRIALS-M1.md#offline-v113-dsi0-supplier-identity).
 One separately approved attended attempt only. Keep the mainline
