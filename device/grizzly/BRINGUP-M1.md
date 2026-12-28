@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Failed probe closure](TRIALS-M1.md#offline-failed-probe-closure-after-v115)
+requires accounting outside the driver callback. A failed attach can
+hide unresolved cleanup, and a successful put can leave a supplier
+active. Keep display consumers unpublished and frame-start masked.
+
 [PM producer tracking](TRIALS-M1.md#offline-pm-producer-tracking-after-v115)
 now gates cleanup on ordered link, supplier and domain closure in the
 offline model. The real kernel still needs to supply these acknowledgments

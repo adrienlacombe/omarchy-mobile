@@ -14262,3 +14262,88 @@ integration check is whether the kernel can account for each issuer
 before publication and certify closure even across failed probe unwind.
 Leave display consumers unpublished and frame-start masked. No new
 MMIO reads, live kernel changes or device access.
+
+###### Offline failed probe closure after v115
+
+**Decision.** The [producer model](#offline-pm-producer-tracking-after-v115)
+needs acknowledgments from the driver core, runtime PM and generic power
+domains. The reviewed Linux `354d0a8ac` paths expose no single completion
+that covers all three. Keep the affected routes closed. The following
+are proposed instrumentation boundaries, not installed kernel hooks.
+Reviewed #397 `87477e271`, #402 `e9638b161` and #403 `4e2130aa7`.
+
+**Attempt lifetime.** Give each probe attempt a persistent ticket before
+parent or supplier activation, including outer attach and asynchronous
+paths. In `drivers/base/dd.c`, early deferral can skip unbind cleanup.
+Pin failure can skip the not-bound notification. Callback failure skips
+remove, while failure adding groups after callback success calls it.
+The optional debug remove path can even re-enter probe within one outer
+attempt. Give each inner binding its own identity and gate that retry.
+Device resources unwind before direct domain detach and PM reinit.
+The outer path still requests idle and drops parent and supplier
+references. Keep the ticket through that tail and any deferred retry
+handoff. Close retry ingress before waiting outside probe and device
+locks. Neither a final devres action nor a probe queue flush suffices.
+
+**Link closure.** Track creation attempts separately from physical
+links in `drivers/base/core.c`. An add can reuse an existing object.
+Failed link registration can return null after scheduling or enabling
+later final release. Even #402's stateless PHY link can request supplier
+idle on release, and `drivers/phy/phy-core.c` can return the PHY despite
+a link failure. Classify no object, surviving gated object and final
+release separately. Managed cleanup can retain links across probe
+failure and ignores stateless ownership. Track each remaining user.
+A retained link can drop preactivation in the outer supplier put.
+A removed one can owe it in `device_link_release_fn`. Transfer downstream
+idle and put obligations before acknowledging that worker's tail. Pin
+the external record without holding the last link reference needed for
+release. Never wait for surviving links to disappear as proof of gating.
+
+**Supplier closure.** Account for explicit #403 gets independently of
+links. Its multi-domain list disables automatic links and KMS can skip
+the first get. Track successful gets separately from all attachments.
+On late failure the managed device put precedes managed PM disable,
+clock cleanup, reverse prefix puts and reverse list detach. Register
+each obligation before the operation, including immediate action reset
+on registration failure. Both put helpers discard the result. In
+`drivers/base/power/runtime.c`, a put can consume usage even when
+suspend fails. Never repeat it based on the suspend error alone.
+Block new callers, balance each owed reference, retain independent
+authority and drain pending resumes, timers, callbacks and parent work
+under that gate. Account for reinit and final link release requests.
+Require explicit disposition of shared holds and transfer downstream
+domain obligations before reporting supplier closure.
+
+**Domain closure.** Track provider, specifier and attempt before each
+attach. Partial list unwind in `drivers/base/power/common.c` can discard
+the list before the caller sees it. In `drivers/pmdomain/core.c`,
+`__genpd_dev_pm_attach` ignores removal results on OPP and power errors.
+Record never added, removed or unresolved at the core. Even a provider
+detach callback precedes the tail that can queue power-off. Require
+tail completion, with virtual unregister accounted for where applicable.
+Include direct provider sync, late unused-domain work, synchronous
+rollback and recursive parent activity. A transition notification can
+reflect rollback. A returned worker can have skipped power-off.
+
+#397 publishes domains before fallible IRQ setup and child population.
+Withhold display publication through fallible setup. Withdrawing OF
+lookup alone cannot drain prior users. On provider destruction check
+child-first edge and domain removal through work cancellation, retaining
+callback storage and transport on busy or uncertain outcomes. For a
+surviving provider require an equivalent per-path gate and acknowledged
+drain. On any untracked activity force withdrawal. Keep physical
+shutdown evidence independent of these software acknowledgments.
+
+**Offline checks.** Two matching ASan and UBSan replays extracted the
+pinned Linux functions with mocked dependencies. Six probe paths
+covered early deferral, pin failure, callback deferral with retained
+and removed links, group failure and debug reprobe. Shared usage fell
+from two to one with success and no suspend call. The last put reached
+zero despite a simulated busy suspend. For both OPP and power failure,
+changing the prepared count at removal from zero to one left membership
+outstanding with the same respective caller error. This tests control
+flow, without establishing that those conditions occurred on Grizzly.
+
+Next model failed attempts and per-attachment dispositions, including
+retry handoff and surviving links. No live driver changes, register
+reads or device access. Keep frame-start masked.
