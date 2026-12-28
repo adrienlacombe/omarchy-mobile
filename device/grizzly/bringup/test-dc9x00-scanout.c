@@ -2,6 +2,7 @@
 /* Serialized model callbacks only, with no frame-start source. */
 #include "dc9x00-scanout-model.h"
 #include <assert.h>
+#include <string.h>
 
 #ifdef NDEBUG
 #error "The scanout simulation requires assertions"
@@ -19,7 +20,7 @@ struct fixture {
 	int triggers, fail;
 };
 
-static const struct dc9_prereqs proven = { 1, 1, 1, 1, 1 };
+static const struct dc9_prereqs proven = { 1, 1, 1, 1, 1, 1, 1 };
 static const struct dc9_quiet quiet = { 1, 1, 1, 1, 1 };
 
 static int retire(struct dc9_scanout *s, unsigned long long gen,
@@ -37,7 +38,7 @@ static struct dc9_shutdown evidence(unsigned long long ticket)
 		.backend = { ticket, 3 }, .power = { ticket, 4 },
 		.issue_frozen = 1, .all_reads_drained = 1, .writes_drained = 1,
 		.backend_idle = 1, .link_idle = 1, .panel_safe = 1,
-		.work_drained = 1, .quiet = quiet
+		.work_drained = 1, .suppliers_exclusive = 1, .quiet = quiet
 	};
 }
 
@@ -105,24 +106,33 @@ static unsigned long long start(struct fixture *t, enum dc9_update path)
 	struct dc9_scanout *s = &t->s;
 	struct drm_pending_vblank_event *event = &t->e;
 	struct dc9_quiet dirty = quiet;
-	unsigned long long gen;
+	unsigned long long gen, ticket;
 
 	assert(!dc9_acquire(s, path, &proven, &t->old, &t->next));
 	gen = s->pipe.generation;
 	held(t);
-	assert(!dc9_start(s, gen, 1, &event, &quiet));
+	ticket = dc9_get_begin(s, gen, DC9_BE_ENABLE);
+	assert(ticket && !dc9_get_done(s, gen, ticket, 0));
+	assert(dc9_work_begin(s, gen, ticket, DC9_BE_ENABLE));
+	assert(!dc9_start(s, gen, ticket, 1, &event, &quiet));
 	if (path == DC9_COLD_ENABLE)
 		s->pipe.panel.phase = DC9_AWAKE;
 	assert(!dc9_publish(&s->pipe, path, 0, 0));
 	dirty.overflow_clear = 0;
-	assert(!dc9_start(s, gen, 1, &event, &dirty));
-	assert(!dc9_start(s, gen, 0, &event, &quiet));
-	assert(!dc9_start(s, gen - 1, 1, &event, &quiet));
+	assert(!dc9_start(s, gen, ticket, 1, &event, &dirty));
+	assert(!dc9_start(s, gen, ticket, 0, &event, &quiet));
+	assert(!dc9_start(s, gen - 1, ticket, 1, &event, &quiet));
 	assert(dc9_no_observer(s, gen) < 0 && !t->triggers && event == &t->e);
-	assert(dc9_start(s, gen, 1, &event, &quiet) && !event);
+	assert(dc9_start(s, gen, ticket, 1, &event, &quiet) && !event);
 	event = &t->e;
-	assert(!dc9_start(s, gen, 1, &event, &quiet) && event == &t->e);
+	assert(!dc9_start(s, gen, ticket, 1, &event, &quiet) && event == &t->e);
 	assert(t->triggers == 1);
+	assert(dc9_put_begin(s, gen, ticket));
+	assert(!dc9_put_done(s, gen, ticket, 0));
+	assert(!dc9_get_begin(s, gen, DC9_BE_RESET));
+	assert(!dc9_get_begin(s, gen, DC9_BE_ENABLE));
+	assert(!dc9_get_begin(s, gen, DC9_BE_RECOVERY));
+	held(t);
 	return gen;
 }
 
@@ -140,12 +150,15 @@ static void gates(void)
 	struct dc9_scanout *s = &t.s;
 	struct dc9_prereqs p = proven;
 	int *checks[] = { &p.timing, &p.completion, &p.fetch_retirement,
-			  &p.backend_idle, &p.power_release };
+			  &p.backend_idle, &p.power_release, &p.supplier_authority,
+			  &p.supplier_hold };
 	struct drm_pending_vblank_event *e = &t.e;
 
 	setup(&t);
-	for (int i = 0; i < 5; i++) {
-		for (int bad = -1; bad <= 0; bad++) {
+	for (unsigned i = 0; i < sizeof(checks) / sizeof(checks[0]); i++) {
+		for (int bad = -1; bad <= 2; bad++) {
+			if (bad == 1)
+				continue;
 			*checks[i] = bad;
 			assert(dc9_acquire(s, DC9_COLD_ENABLE, &p, 0, &t.next) == -ENODEV);
 		}
@@ -159,7 +172,10 @@ static void gates(void)
 	t.next.mapped = 1;
 	assert(!dc9_acquire(s, DC9_COLD_ENABLE, &p, 0, &t.next));
 	assert(dc9_stop(s, 1, DC9_DISABLED));
-	assert(!dc9_start(s, 1, 1, &e, &quiet) && e == &t.e);
+	assert(!dc9_get_begin(s, 1, DC9_BE_ENABLE));
+	assert(!dc9_get_begin(s, 1, DC9_BE_RESET));
+	assert(!dc9_get_begin(s, 1, DC9_BE_RECOVERY));
+	assert(!dc9_start(s, 1, 0, 1, &e, &quiet) && e == &t.e);
 	assert(!drain(s, 1, &quiet, 1));
 	assert(dc9_owner_done(s, 1, 0) == -ECANCELED);
 	assert(!drain(s, 1, &quiet, 0));
@@ -169,7 +185,8 @@ static void gates(void)
 	released(&t);
 	assert(!dc9_acquire(s, DC9_COLD_ENABLE, &p, &t.old, &t.next));
 	assert(dc9_publish(&s->pipe, DC9_COLD_ENABLE, -EIO, 0) == -EIO);
-	assert(!dc9_start(s, 2, 1, &e, &quiet));
+	assert(!dc9_get_begin(s, 2, DC9_BE_ENABLE));
+	assert(!dc9_start(s, 2, 0, 1, &e, &quiet));
 	assert(dc9_owner_done(s, 2, 0) == -EIO);
 	assert(drain(s, 2, &quiet, 1));
 	released(&t);
@@ -386,6 +403,7 @@ static void shutdown_matrix(void)
 	struct dc9_shutdown p;
 	int *checks[] = { &p.issue_frozen, &p.all_reads_drained, &p.writes_drained,
 			  &p.backend_idle, &p.link_idle, &p.panel_safe, &p.work_drained,
+			  &p.suppliers_exclusive,
 			  &p.quiet.masked, &p.quiet.irq_drained, &p.quiet.source_off,
 			  &p.quiet.pending_clear, &p.quiet.overflow_clear };
 	struct dc9_sample_id *samples[] = { &p.freeze, &p.bus, &p.backend, &p.power };
@@ -442,8 +460,178 @@ static void shutdown_matrix(void)
 	released(&t);
 }
 
-int main(void)
+/* v115 call order only. The mock counts caller references separately
+ * from votes. The stock trace provides no independent put timestamps.
+ */
+static void supplier_paths(const char *paths)
 {
+	struct fixture t;
+	struct dc9_scanout *s = &t.s;
+	unsigned long long prior = 0, ticket;
+	int gets = 0, votes = 0, puts = 0;
+
+	assert(!strcmp(paths, "REeR"));
+
+	setup(&t);
+	assert(!dc9_get_begin(s, 0, DC9_BE_ENABLE));
+	assert(!dc9_acquire(s, DC9_COLD_ENABLE, &proven, &t.old, &t.next));
+	assert(!dc9_get_begin(s, 1, 0));
+	s->pipe.panel.phase = DC9_AWAKE;
+	assert(!dc9_publish(&s->pipe, DC9_COLD_ENABLE, 0, 0));
+	for (int i = 0; i < 4; i++) {
+		enum dc9_operation op = paths[i] == 'R' ? DC9_BE_RESET : DC9_BE_ENABLE;
+		int vote = paths[i] != 'e';
+
+		assert(!dc9_get_begin(s, 0, op));
+		ticket = dc9_get_begin(s, 1, op);
+		assert(ticket > prior);
+		gets++;
+		votes += vote;
+		assert(!dc9_get_begin(s, 1, DC9_BE_RECOVERY));
+		assert(!dc9_put_begin(s, 1, ticket));
+		assert(dc9_get_done(s, 1, prior, 0) == -ESTALE);
+		assert(dc9_get_done(s, 0, ticket, 0) == -ESTALE);
+		assert(!dc9_get_done(s, 1, ticket, 0));
+		assert(dc9_get_done(s, 1, ticket, -EIO) == -ESTALE);
+		assert(!dc9_work_begin(s, 1, prior, op));
+		assert(!dc9_work_begin(s, 1, ticket, DC9_BE_RECOVERY));
+		assert(dc9_work_begin(s, 1, ticket, op));
+		if (op == DC9_BE_RESET) {
+			struct drm_pending_vblank_event *e = &t.e;
+
+			assert(!dc9_start(s, 1, ticket, 1, &e, &quiet) && e == &t.e);
+		}
+		assert(!dc9_work_begin(s, 1, ticket, op));
+		assert(!dc9_put_begin(s, 1, prior));
+		assert(dc9_put_begin(s, 1, ticket));
+		puts++;
+		assert(!dc9_put_begin(s, 1, ticket));
+		assert(dc9_put_done(s, 1, prior, 0) == -ESTALE);
+		assert(!dc9_put_done(s, 1, ticket, 0));
+		assert(dc9_put_done(s, 1, ticket, -EIO) == -ESTALE);
+		held(&t);
+		prior = ticket;
+	}
+	assert(gets == 4 && puts == 4 && votes == 3);
+	assert(dc9_stop(s, 1, DC9_DISABLED));
+	assert(dc9_owner_done(s, 1, 0) == -ECANCELED);
+	assert(drain(s, 1, &quiet, 1));
+	assert(!dc9_acquire(s, DC9_ADOPT, &proven, &t.old, &t.next));
+	assert(!dc9_get_begin(s, 2, DC9_BE_RESET));
+	assert(!dc9_get_begin(s, 2, DC9_BE_RECOVERY));
+	ticket = dc9_get_begin(s, 2, DC9_BE_ENABLE);
+	assert(ticket > prior && dc9_get_done(s, 1, prior, 0) == -ESTALE);
+	assert(!dc9_get_done(s, 2, ticket, 0));
+	assert(dc9_put_begin(s, 2, ticket));
+	assert(!dc9_put_done(s, 2, ticket, 0));
+	s->be.ticket = ~0ULL;
+	assert(!dc9_get_begin(s, 2, DC9_BE_ENABLE));
+}
+
+/* Cut teardown into every sleeping phase. No late access, stale
+ * completion or caller-supplied shutdown proof can skip a debt.
+ */
+static void supplier_stop(enum dc9_operation op, int cut)
+{
+	struct fixture t;
+	struct dc9_scanout *s = &t.s;
+	unsigned long long ticket;
+
+	setup(&t);
+	assert(!dc9_acquire(s, DC9_COLD_ENABLE, &proven, &t.old, &t.next));
+	ticket = dc9_get_begin(s, 1, op);
+	assert(ticket);
+	if (cut >= 1)
+		assert(!dc9_get_done(s, 1, ticket, 0));
+	if (cut >= 2)
+		assert(dc9_work_begin(s, 1, ticket, op));
+	if (cut >= 3)
+		assert(dc9_put_begin(s, 1, ticket));
+	assert(dc9_stop(s, 1, DC9_DISABLED));
+	assert(!dc9_work_begin(s, 1, ticket, op));
+	assert(dc9_owner_done(s, 1, 0) == -ECANCELED);
+	assert(!dc9_drain_begin(s, 1));
+	if (!cut)
+		assert(!dc9_get_done(s, 1, ticket, 0));
+	assert(!dc9_work_begin(s, 1, ticket, op));
+	assert(!dc9_drain_begin(s, 1));
+	if (cut < 3)
+		assert(dc9_put_begin(s, 1, ticket));
+	assert(!dc9_drain_begin(s, 1));
+	held(&t);
+	assert(!dc9_put_done(s, 1, ticket, 0));
+	assert(!dc9_get_begin(s, 1, op));
+	assert(drain(s, 1, &quiet, 1));
+	released(&t);
+}
+
+static void supplier_errors(void)
+{
+	struct fixture t;
+	struct dc9_scanout *s = &t.s;
+	struct drm_pending_vblank_event *e = &t.e;
+	unsigned long long ticket;
+
+	setup(&t);
+	assert(!dc9_acquire(s, DC9_COLD_ENABLE, &proven, &t.old, &t.next));
+	ticket = dc9_get_begin(s, 1, DC9_BE_RECOVERY);
+	assert(dc9_get_done(s, 1, ticket, -EIO) == -EIO);
+	assert(!dc9_put_begin(s, 1, ticket));
+	assert(!dc9_get_begin(s, 1, DC9_BE_ENABLE));
+	assert(dc9_owner_done(s, 1, 0) == -EIO && s->be.error == -EIO);
+	assert(drain(s, 1, &quiet, 1));
+	assert(!dc9_acquire(s, DC9_ADOPT, &proven, &t.old, &t.next));
+	assert(!dc9_publish(&s->pipe, DC9_ADOPT, 0, 0));
+	assert(!dc9_start(s, 2, ticket, 1, &e, &quiet));
+	ticket = dc9_get_begin(s, 2, DC9_BE_ENABLE);
+	assert(!dc9_get_done(s, 2, ticket, 0));
+	assert(!dc9_start(s, 2, ticket, 1, &e, &quiet));
+	assert(dc9_work_begin(s, 2, ticket, DC9_BE_ENABLE));
+	assert(!dc9_start(s, 2, ticket - 1, 1, &e, &quiet));
+	assert(dc9_start(s, 2, ticket, 1, &e, &quiet));
+	assert(dc9_put_begin(s, 2, ticket));
+	assert(dc9_put_done(s, 2, ticket, -EBUSY) == -EBUSY);
+	assert(!dc9_put_begin(s, 2, ticket));
+	assert(dc9_put_done(s, 2, ticket, 0) == -ESTALE);
+	assert(dc9_owner_done(s, 2, 0) == -EBUSY);
+	assert(!dc9_get_begin(s, 2, DC9_BE_RECOVERY));
+	assert(!drain(s, 2, &quiet, 1));
+	assert(!t.e.deliveries && t.old.pinned && s->be.error == -EBUSY);
+	held(&t);
+}
+
+static void ambiguous_result(int at_put)
+{
+	struct fixture t;
+	struct dc9_scanout *s = &t.s;
+	unsigned long long ticket;
+
+	setup(&t);
+	assert(!dc9_acquire(s, DC9_COLD_ENABLE, &proven, 0, &t.next));
+	ticket = dc9_get_begin(s, 1, DC9_BE_ENABLE);
+	if (at_put) {
+		assert(!dc9_get_done(s, 1, ticket, 0));
+		assert(dc9_put_begin(s, 1, ticket));
+		assert(dc9_put_done(s, 1, ticket, 2) == -EIO);
+	} else {
+		assert(dc9_get_done(s, 1, ticket, 1) == -EIO);
+	}
+	assert(dc9_owner_done(s, 1, 0) == -EIO);
+	assert(!dc9_put_begin(s, 1, ticket));
+	assert(!dc9_drain_begin(s, 1));
+	held(&t);
+}
+
+int main(int argc, char **argv)
+{
+	assert(argc == 1 || argc == 2);
+	supplier_paths(argc == 2 ? argv[1] : "REeR");
+	ambiguous_result(0);
+	ambiguous_result(1);
+	supplier_errors();
+	for (int op = DC9_BE_RESET; op <= DC9_BE_RECOVERY; op++)
+		for (int cut = 0; cut < 4; cut++)
+			supplier_stop(op, cut);
 	gates();
 	independent_proofs();
 	shutdown_matrix();

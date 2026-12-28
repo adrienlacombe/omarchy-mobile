@@ -14005,3 +14005,26 @@ and nine read-only targets. Timed warm return was requested at
 120.005091 s. USB observed one fixture. Fastboot recorded Volume
 Down and one B attempt, with retries falling from three to two.
 Stock A matched its enforcing D1 baseline. No second attempt.
+
+###### Offline supplier ownership after v115
+
+Replayed the [v115 acquisition sequence](#attended-v115-dsi0-resume-entry-paths)
+through the [shared model](bringup/README.md#shared-scanout-ownership).
+The two resets and two enables each need admission, a distinct
+ticket and a matching put, including the second enable with no ON
+vote. Replay uses the decoded sequence only. It does not reconstruct
+stock releases or permit reset of an outstanding flip.
+
+The reviewed #403 `malibu-dc9x00.c` uses explicit domain gets with
+`PD_FLAG_NO_DEV_LINK` for its multi-domain list. Guard the caller
+before each get. Do not rely on a stock link, a supplier callback or
+a new vote. The independent power hold and authority over competing
+users, pre-probe activation and rebind remain external requirements.
+Keep the driver unbound, resources pinned and frame-start masked.
+
+Native and sanitized display tests passed with the saved rows. A
+static ARM64 Linux replay also passed. Tests covered twelve teardown
+cuts across reset, enable and recovery, failed gets, ambiguous puts,
+handoff, stale tickets and all 8,192 combinations of shutdown checks.
+Seven deliberate guard regressions failed as expected. No hardware
+access, new register reads or change to the live driver.

@@ -22,6 +22,10 @@ struct dc9_prereqs {
 	int fetch_retirement;
 	int backend_idle;
 	int power_release;
+	/* Covers pre-probe, competing consumers and rebind through release. */
+	int supplier_authority;
+	/* Independent of temporary backend refs, including pending DMA. */
+	int supplier_hold;
 };
 
 /* Live retirement concerns only the prior mapping. No global stop. */
@@ -53,10 +57,35 @@ struct dc9_shutdown {
 	int link_idle;
 	int panel_safe;
 	int work_drained;
+	int suppliers_exclusive;
 	struct dc9_quiet quiet;
 };
 
+/* Serialize backend operations even within one power generation. */
+enum dc9_operation {
+	DC9_BE_RESET = 1,
+	DC9_BE_ENABLE,
+	DC9_BE_RECOVERY,
+};
+
+enum dc9_pm_phase {
+	DC9_PM_IDLE,
+	DC9_PM_GETTING,
+	DC9_PM_HELD,
+	DC9_PM_WORK,
+	DC9_PM_PUTTING,
+	DC9_PM_UNCERTAIN,
+};
+
+struct dc9_backend {
+	unsigned long long ticket;
+	enum dc9_operation op;
+	enum dc9_pm_phase phase;
+	int error;
+};
+
 struct dc9_scanout {
+	struct dc9_backend be;
 	struct dc9_pipeline pipe;
 	struct dc9_flip flip;
 	struct dc9_mapping *old;
@@ -83,22 +112,24 @@ static inline int dc9_acquire(struct dc9_scanout *s, enum dc9_update path,
 
 	if (!proof || proof->timing != 1 || proof->completion != 1 ||
 	    proof->fetch_retirement != 1 || proof->backend_idle != 1 ||
-	    proof->power_release != 1 || !s->flip.ops || !s->flip.ops->trigger ||
+	    proof->power_release != 1 || proof->supplier_authority != 1 ||
+	    proof->supplier_hold != 1 || !s->flip.ops || !s->flip.ops->trigger ||
 	    !s->flip.ops->send)
 		return -ENODEV;
 	if ((path != DC9_COLD_ENABLE && path != DC9_ADOPT) ||
 	    (path == DC9_ADOPT && !old) || !next || old == next ||
 	    next->mapped != 1 || (old && old->mapped != 1))
 		return -EINVAL;
-	if (s->pipe.scanout_hold || s->flip.phase != DC9_IDLE || s->flip.event ||
-	    next->pinned || (old && old->pinned))
+	if (s->be.phase != DC9_PM_IDLE || s->pipe.scanout_hold ||
+	    s->flip.phase != DC9_IDLE || s->flip.event || next->pinned || (old && old->pinned))
 		return -EBUSY;
-	if (s->flip.id == ~0ULL || s->drain_id == ~0ULL)
+	if (s->be.ticket == ~0ULL || s->flip.id == ~0ULL || s->drain_id == ~0ULL)
 		return -EOVERFLOW;
 	ret = dc9_begin(&s->pipe);
 	if (ret)
 		return ret;
 	s->pipe.scanout_hold = 1;
+	s->be.error = 0;
 	s->path = path;
 	s->cookie = 0;
 	s->old = old;
@@ -122,17 +153,108 @@ static inline int dc9_stop(struct dc9_scanout *s, unsigned long long gen,
 	return 1;
 }
 
+/* Reserve under the owner lock BEFORE calling pm_runtime_resume_and_get
+ * outside it. A powered supplier still takes a reference. No vote or
+ * callback is required. Recovery cannot bypass a closed admission gate.
+ */
+static inline int dc9_admitting(const struct dc9_scanout *s, unsigned long long gen)
+{
+	return dc9_owned(s, gen) && s->pipe.owner && !s->pipe.stopping &&
+	       !s->pipe.error && !s->draining && !s->be.error && !s->cookie;
+}
+
+static inline unsigned long long
+dc9_get_begin(struct dc9_scanout *s, unsigned long long gen, enum dc9_operation op)
+{
+	if (!dc9_admitting(s, gen) || s->be.phase != DC9_PM_IDLE ||
+	    s->be.ticket == ~0ULL ||
+	    (op != DC9_BE_RESET && op != DC9_BE_ENABLE && op != DC9_BE_RECOVERY) ||
+	    (s->path == DC9_ADOPT && op != DC9_BE_ENABLE))
+		return 0;
+	s->be.phase = DC9_PM_GETTING;
+	s->be.op = op;
+	return ++s->be.ticket;
+}
+
+static inline int dc9_pm_matches(const struct dc9_scanout *s, unsigned long long gen,
+				 unsigned long long ticket, enum dc9_pm_phase phase)
+{
+	return dc9_owned(s, gen) && ticket && ticket == s->be.ticket &&
+	       s->be.phase == phase;
+}
+
+/* Return the normalized get error. Even a late success owes a put.
+ * A negative resume_and_get result has already balanced usage.
+ */
+static inline int dc9_get_done(struct dc9_scanout *s, unsigned long long gen,
+			       unsigned long long ticket, int result)
+{
+	if (!dc9_pm_matches(s, gen, ticket, DC9_PM_GETTING))
+		return -ESTALE;
+	if (result) {
+		s->be.phase = result < 0 ? DC9_PM_IDLE : DC9_PM_UNCERTAIN;
+		s->be.error = result < 0 ? result : -EIO;
+		dc9_stop(s, gen, DC9_DISABLED);
+		return s->be.error;
+	}
+	s->be.phase = DC9_PM_HELD;
+	return 0;
+}
+
+/* Revalidate after the sleeping get. The operation owner alone can
+ * transition to put, after its last use, including on cancellation.
+ */
+static inline int dc9_work_begin(struct dc9_scanout *s, unsigned long long gen,
+				 unsigned long long ticket, enum dc9_operation op)
+{
+	if (!dc9_pm_matches(s, gen, ticket, DC9_PM_HELD) ||
+	    s->be.op != op || !dc9_admitting(s, gen))
+		return 0;
+	s->be.phase = DC9_PM_WORK;
+	return 1;
+}
+
+static inline int dc9_put_begin(struct dc9_scanout *s, unsigned long long gen,
+				unsigned long long ticket)
+{
+	if (!dc9_pm_matches(s, gen, ticket, DC9_PM_HELD) &&
+	    !dc9_pm_matches(s, gen, ticket, DC9_PM_WORK))
+		return 0;
+	s->be.phase = DC9_PM_PUTTING;
+	return 1;
+}
+
+/* Model a confirmed reference drop as zero. A failed or ambiguous put
+ * can follow the usage decrement. Never retry it or infer isolation.
+ * The independent scanout hold remains until verified shutdown.
+ */
+static inline int dc9_put_done(struct dc9_scanout *s, unsigned long long gen,
+			       unsigned long long ticket, int result)
+{
+	if (!dc9_pm_matches(s, gen, ticket, DC9_PM_PUTTING))
+		return -ESTALE;
+	if (result) {
+		s->be.phase = DC9_PM_UNCERTAIN;
+		s->be.error = result < 0 ? result : -EIO;
+		dc9_stop(s, gen, DC9_DISABLED);
+		return s->be.error;
+	}
+	s->be.phase = DC9_PM_IDLE;
+	return 0;
+}
+
 /* Zero leaves the event with the caller. A failed trigger may have started
  * DMA, so it consumes the event and requires the same drain as a timeout.
  */
 static inline unsigned long long
-dc9_start(struct dc9_scanout *s, unsigned long long gen, int active,
+dc9_start(struct dc9_scanout *s, unsigned long long gen, unsigned long long ticket, int active,
 	  struct drm_pending_vblank_event **event, const struct dc9_quiet *q)
 {
 	struct dc9_pipeline *d = &s->pipe;
 
-	if (!dc9_owned(s, gen) || !d->owner || d->stopping || d->error ||
-	    active != 1 || !event || !q || s->cookie)
+	if (!dc9_pm_matches(s, gen, ticket, DC9_PM_WORK) ||
+	    s->be.op != DC9_BE_ENABLE || !dc9_admitting(s, gen) ||
+	    active != 1 || !event || !q)
 		return 0;
 	if (s->path == DC9_ADOPT ? d->panel.phase != DC9_INHERITED :
 	    (!d->ready || d->panel.phase != DC9_AWAKE))
@@ -173,7 +295,7 @@ static inline int dc9_owner_done(struct dc9_scanout *s, unsigned long long gen,
 	ret = dc9_end(&s->pipe, result);
 	if (ret)
 		dc9_stop(s, gen, DC9_DISABLED);
-	return ret;
+	return s->be.error ? s->be.error : ret;
 }
 
 /* Purely hypothetical independent completion, never sourced from TE,
@@ -204,7 +326,8 @@ static inline unsigned long long
 dc9_drain_begin(struct dc9_scanout *s, unsigned long long gen)
 {
 	if (!dc9_owned(s, gen) || !s->pipe.stopping || s->pipe.owner ||
-	    s->pipe.pinned || s->draining || s->drain_id == ~0ULL)
+	    s->pipe.pinned || s->be.phase != DC9_PM_IDLE ||
+	    s->draining || s->drain_id == ~0ULL)
 		return 0;
 	s->draining = 1;
 	return ++s->drain_id;
@@ -225,7 +348,8 @@ static inline int dc9_shutdown_ready(const struct dc9_shutdown *p,
 	       p->issue_frozen == 1 && p->all_reads_drained == 1 &&
 	       p->writes_drained == 1 && p->backend_idle == 1 &&
 	       p->link_idle == 1 && p->panel_safe == 1 &&
-	       p->work_drained == 1 && dc9_quiescent(&p->quiet);
+	       p->work_drained == 1 && p->suppliers_exclusive == 1 &&
+	       dc9_quiescent(&p->quiet);
 }
 
 /* Recheck the ticket after external stop and drain. On failure retain
@@ -237,7 +361,7 @@ static inline int dc9_release(struct dc9_scanout *s, unsigned long long gen,
 	struct dc9_pipeline *d = &s->pipe;
 
 	if (!dc9_owned(s, gen) || !d->stopping || d->owner || d->pinned ||
-	    !s->draining || ticket != s->drain_id)
+	    s->be.phase != DC9_PM_IDLE || !s->draining || ticket != s->drain_id)
 		return 0;
 	s->draining = 0;
 	if (!dc9_shutdown_ready(p, ticket))

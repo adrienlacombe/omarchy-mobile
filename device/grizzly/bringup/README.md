@@ -965,6 +965,30 @@ fails this preflight. The tests
 supply synthetic proofs. An idle cold start may omit the prior buffer.
 Handoff must reserve the inherited mapping and skip reset and TE wait.
 
+**Backend admission.** The [v115 result](../TRIALS-M1.md#attended-v115-dsi0-resume-entry-paths)
+shows why an ON vote cannot stand in for acquiring a reference.
+Require external authority covering activation before probe, other
+consumers and rebind. Require a separate power hold through verified
+shutdown. Both are assumed capabilities in this model. Neither is
+established on hardware. Unknown ownership fails preflight.
+
+1. Reserve one nonrepeating ticket under the shared lock before a
+   backend get for reset, enable or recovery. Serialize these calls.
+   Handoff permits enable only. Close admission on cancellation,
+   error or submission. No reset of a live flip is modeled.
+2. Run the sleeping get outside the lock. Report the normalized
+   `pm_runtime_resume_and_get` result. Negative errors already
+   balance usage. Recheck generation, ticket, operation and stop
+   state under the lock before starting work. Only enable can submit.
+3. The caller must put every successful get exactly once, including
+   a late success after cancellation or a get with no ON vote.
+   Reserve the put after last use, perform it outside the lock and
+   report zero only for a confirmed drop. An uncertain result pins
+   the generation indefinitely. Never retry a possibly consumed put.
+4. Neither the temporary put nor an OFF reply releases the persistent
+   scanout hold. Block drain during get, work and put. Require exclusion
+   of competing supplier users and drained deferred PM work at release.
+
 **Submission.** Acquire both mappings and a scanout power hold before
 panel setup. Publish the panel callback results and check active state
 and quiescence. A rejected submission leaves the event with its caller.
@@ -1017,11 +1041,17 @@ tests](test-dc9x00-scanout.c) check preflight rejection, callback failure,
 handoff, cancellation, observer outcomes, failed trigger, stale recovery
 and reuse. They enumerate 32,768 five-action schedules across retirement,
 timeout, disable, failed and successful drain, and invalid evidence.
-They also exercise all 4,096 subsets of the twelve shutdown checks,
+They also exercise all 8,192 subsets of the thirteen shutdown checks,
 noncanonical values, mismatched mappings and cookies, mixed tickets,
 missing reports and invalid order. Only a complete ordered report
 allows shutdown. These schedules test serialized transitions. The separate
 threaded TE suite exercises the wait and cancellation interleavings.
+
+Use `python3 test-dc9x00-paths.py --v115 rows.local` with private
+diagnostic rows from a separately verified v115 capture. Only the
+decoded operation order and presence of ON votes enter the replay.
+The four puts are model obligations. Stock put timing and the
+identity of the domain holder remain unknown.
 
 ### DC9400 fetch retirement and shutdown
 
