@@ -133,6 +133,12 @@ stock_te_sites='
         lp_leave mipi_dsi2h:dw_mipi_dsi2h_exit_ulps+0xe0
         lp_left mipi_dsi2h:dw_mipi_dsi2h_exit_ulps+0xe4 a=%x0:x32
         lp_hop mipi_cdphy:dw_dphy_set_mode_g301+0x3d4 a=%x0:x32
+        rp_be vs_drm:vs_dc_sw_reset+0x34
+        rp_begot vs_drm:vs_dc_sw_reset+0x38 a=%x0:x32
+        rp_fe vs_drm:vs_dc_sw_reset+0x44
+        rp_fegot vs_drm:vs_dc_sw_reset+0x48 a=%x0:x32
+        rp_sync vs_drm:dc_be_power_get+0x60
+        rp_syncret vs_drm:dc_be_power_get+0x64 a=%x0:x32
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124

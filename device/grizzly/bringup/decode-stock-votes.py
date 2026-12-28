@@ -56,7 +56,7 @@ def decode(lines):
                 raise ValueError("unmatched reply")
             _, start, sender = pending.pop(domain)
             pairs.append(dict(domain=domain, on=on, rc=rc, send_us=start, reply_us=us,
-                              same_sender_as_poll=bool(sender and sender == call["tid"]),
+                              sender_tid=sender, same_sender_as_poll=bool(sender and sender == call["tid"]),
                               relative_us={k: [start-v, us-v] for k, v in anchors.items()}))
     if pending:
         raise ValueError("missing reply")

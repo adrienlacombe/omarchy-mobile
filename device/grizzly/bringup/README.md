@@ -1423,3 +1423,48 @@ The decoder requires counts to reconcile and every retained row to
 belong to 203. More than 64 DSI0 events gives only `PV unavailable`
 with counts. Never infer OFF from an empty list or a failed reply.
 The frame join and trial identity checks remain separate prerequisites.
+
+### Postclose reset power comparison
+
+Use only a complete, tagged direct capture with a joined frame. Check
+the available Android copy before supplying the RP, PV, LP and DX
+payload lines, in order without log prefixes, to
+`python3 decode-stock-reset-power.py`. Never reconstruct missing rows
+from the compact relay. The existing [vote checks](#passive-platform-vote-comparison)
+still apply.
+
+In D1 `vs_drm.ko`, the device initialized by the BE component probe
+is the one passed to synchronous runtime resume by the BE power helper.
+The DC probe links power suppliers with runtime PM enabled. For the
+Linux ordering model see `drivers/base/power/runtime.c`, in particular
+`rpm_resume` and `__rpm_callback`. A child can bring up its parent
+and the parent can acquire its suppliers before entering its driver
+callback. Already active devices, disabled runtime PM and parents
+ignoring children can change the path. This model does not identify
+the firmware owner.
+
+The RP stream mirrors existing parent resume entry and return on the
+reset task between BE acquisition and FE acquisition return. It retains
+at most 32 rows, separately from panel history. Six probes in the
+saved module record the two gets and the inner synchronous call on
+both sides. Return values come from CPU registers. No device addresses,
+extra register reads or changes to IRQ masks are needed.
+
+Require all reset groups, a successful PHY shutdown sequence, a
+subsequent successful DSI0 OFF and exactly one successful same-task
+DSI0 ON pair wholly within the next postclose interval. Reject negative
+gets, failed callback returns, mixed or nested groups, lost rows, ties
+and votes crossing a boundary. A positive runtime PM result can mean
+the device was already active. Check `windows` as well as the stage.
+
+* `sync` with a parent interval places both vote endpoints inside
+  synchronous BE resume before the parent callback. This supports
+  supplier activation. Without a parent interval it only locates the
+  vote inside synchronous resume.
+* `parent` and `after_parent` separate activity during the callback
+  from later activity before synchronous resume returns.
+* `fe` places the vote in FE acquisition. The other intervals distinguish
+  BE helper entry and exit from the gaps before, between and after gets.
+
+Even a complete match cannot prove that DSI0 is electrically required
+for reset or that any resource is safe to release.

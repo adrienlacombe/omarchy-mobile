@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v110](#v110-reset-power-requests) is ready for an attended check
+of whether the backend power get resumes the parent and its DSI0
+supplier before postclose reset. The cause remains unconfirmed.
+
 [v109](TRIALS-M1.md#attended-v109-dsi0-vote-ordering) captured all
 six DSI0 vote pairs. An OFF reply followed PHY return by 1.447 ms.
 An ON reply preceded the next reset by 1.031 ms. Keep resources
@@ -96,6 +100,24 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v110 reset power requests
+
+[Offline evidence](TRIALS-M1.md#offline-v110-reset-power-requests).
+One separately approved attempt only. Keep the driver unbound,
+resources pinned and frame-start masked.
+
+1. Run `python3 check-v101-build.py --v110 V109_DIR V110_DIR` from
+   bringup. Check the pinned D1 module, six reviewed sites, unique
+   tag, signed contents, layout and original payload.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v110 images. Allow space for both fresh backups above the 20 GB
+   floor. Keep the NV guard and 120-second return. Recover A first.
+3. Apply the [postclose comparison](bringup/README.md#postclose-reset-power-comparison).
+   Compare the DSI0 ON send and reply with BE and FE acquisition,
+   synchronous runtime resume and the parent callback. Stop after
+   one attempt even if attribution fails.
 
 ## v109 bounded platform votes
 

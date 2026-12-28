@@ -13287,3 +13287,49 @@ The NV guard covered five parents and nine targets. Warm return
 was requested at 120.005101 s. Fastboot recorded Volume Down and
 one B attempt, with retries falling from three to two. Stock A
 matched its enforcing D1 baseline. This closes the attended check.
+
+###### Offline v110 reset power requests
+
+The [v109 result](#attended-v109-dsi0-vote-ordering) places DSI0 ON
+inside both postclose reset calls. On the first task the ON reply
+preceded parent DC resume entry by 850 µs. Resume returned 113 µs
+before the first FE0 reset marker. On the later task, after PHY
+shutdown, the send came 2,717 µs after postclose reached software
+reset. Its reply preceded the FE0 marker by 1,031 µs. The panel log
+omitted 15 later events. A missing late resume row proves nothing.
+
+In the saved D1 `vs_drm.ko`, postclose calls DRM atomic shutdown
+then software reset. The latter gets BE power synchronously, gets FE
+power, runs the hardware reset sequence, reinitializes state and puts
+FE then BE. The error paths can log a failed get and still reach reset.
+The BE helper resumes its component device. Its parent DC links DSI0,
+DSI1 and both FEs as runtime PM suppliers. The earlier stock parent
+resume also voted for all four with the DSI host and PHY disabled.
+See the [supplier observations](TRIALS-M1-HARDWARE.md#offline-mainline-mapping-of-the-stock-display-power-paths).
+
+A parent resume during the BE get could therefore account for DSI0 ON
+before the parent driver callback. Neither timing nor a shared sender
+alone proves the dependency edge or an electrical reset requirement.
+Keep power and mappings pinned, the driver unbound and frame-start masked.
+
+The frame fixture now adds 131 sites alongside the existing 21 frame
+sites and two fixed sites. Mock registration emitted 154 unique frame kprobes.
+Six new passive sites bracket the BE and FE requests and the synchronous
+runtime resume inside the BE helper. Existing parent callback markers
+are mirrored separately on the same task. No extra register access,
+power requests or interrupt changes. Use the [v110 checks](BRINGUP-M1.md#v110-reset-power-requests).
+
+Native and sanitized replay distinguished all nine ON intervals,
+including the callback boundaries. The decoder rejected lost rows,
+crossing and tied votes, mixed senders, overlapping gets, failed
+returns and excess records. The saved v109 trace failed without RP.
+Synthetic RP timings with the same saved votes and LP/DX rows placed
+ON in either synchronous BE resume or FE acquisition. The real
+interval needs hardware evidence.
+
+Two arm64 builds matched. Only the tagged collector and probe script
+changed among 46 archive entries. The signed ramdisk, AVB, saved
+slot checks and unchanged payload verified. The initrd allowance
+ends at 0x891ba801 below the FDT at 0x8a000000. The recovery relay
+accepted 7,680 bytes and refused 7,681. The NV guard and 120-second
+return remain unchanged. No device run yet.

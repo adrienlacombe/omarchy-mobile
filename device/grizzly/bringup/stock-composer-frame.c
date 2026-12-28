@@ -1014,6 +1014,17 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
             emit(line);
         }
     }
+    if (t->rp_bad || t->rp_task || t->rp_count > COUNT(t->rp)) {
+        emit("RP unavailable");
+    } else {
+        for (unsigned i = 0; i < t->rp_count; ++i) {
+            const struct panel_note *n = &t->rp[i];
+            snprintf(line, sizeof(line), "RP %u/%u us=%u cpu=%d tid=%d %s %x",
+                     i + 1, t->rp_count, n->us, n->cpu, n->tid,
+                     te_sites[n->site].name + 4, n->value);
+            emit(line);
+        }
+    }
     if (t->dx_count > COUNT(t->dx)) {
         emit("DX unavailable");
     } else {

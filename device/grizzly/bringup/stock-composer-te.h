@@ -110,6 +110,12 @@
     X(lp_leave, 0) \
     X(lp_left, 1) \
     X(lp_hop, 1) \
+    X(rp_be, 0) \
+    X(rp_begot, 1) \
+    X(rp_fe, 0) \
+    X(rp_fegot, 1) \
+    X(rp_sync, 0) \
+    X(rp_syncret, 1) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -229,6 +235,10 @@ struct te_state {
     unsigned dx_count;
     struct panel_note lp[32];
     unsigned lp_count;
+    struct panel_note rp[32];
+    unsigned rp_count;
+    int rp_task;
+    bool rp_bad;
     unsigned sender_value;
     struct panel_note before[16], after[32];
     unsigned pre_count, post_count;
@@ -357,6 +367,27 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    /* Mirror parent resume only on the reset caller. Keep the original
+     * panel history untouched and ignore unrelated synchronous gets. */
+    bool outer = i >= TE_rp_be && i <= TE_rp_fegot;
+    bool sync = i == TE_rp_sync || i == TE_rp_syncret;
+    bool parent = i == TE_pm_begin || i == TE_pm_end;
+    if (i == TE_rp_be) {
+        if (t->rp_task || !r->tid)
+            t->rp_bad = true;
+        t->rp_task = r->tid;
+    }
+    if (outer || ((sync || parent) && t->rp_task && t->rp_task == r->tid)) {
+        if (!t->rp_task || t->rp_task != r->tid)
+            t->rp_bad = true;
+        if (t->rp_count < COUNT(t->rp))
+            t->rp[t->rp_count] = (struct panel_note){us, (unsigned)v[0], r->cpu, r->tid, i};
+        t->rp_count++;
+        if (i == TE_rp_fegot)
+            t->rp_task = 0;
+    }
+    if (outer || sync)
+        return true;
     if (i >= TE_lp_state && i <= TE_lp_hop) {
         lp_note(t, r, i, i == TE_lp_hop ? (v[0] >> 1) & 1 : v[0]);
         return true;
