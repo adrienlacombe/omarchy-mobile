@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Kernel admission and PM cleanup](TRIALS-M1.md#offline-kernel-ownership-and-pm-fences-after-v115)
+need a boot-lifetime owner and a separate guarantee that its callback
+targets survive detach. Keep display consumers unpublished. A supplier
+PM disable or a flushed link queue cannot authorize replacement.
+
 [Persistent DSI0 ownership](TRIALS-M1.md#offline-persistent-dsi0-ownership-after-v115)
 now covers forced removal, delayed PM jobs and stale completions across
 rebind in the offline model. Platform ownership before publication and

@@ -14139,3 +14139,95 @@ registration, pin the original callback targets through core detach and
 prove the last producer has stopped. The model cannot certify safe power
 release or detect a second independently allocated authority. Keep the
 driver unbound and frame-start masked. No new MMIO reads or device access.
+
+###### Offline kernel ownership and PM fences after v115
+
+**Decision.** Keep the display path closed. Implement the
+[persistent owner](#offline-persistent-dsi0-ownership-after-v115) in
+built-in platform storage keyed by the physical path, initialized closed
+before clock registration. Never reset it from probe, devres or module
+reload. Keep separate binding and job identities. Admission must cover
+every backend get, including the vote-free v115 case. The reviewed
+sources are Linux `354d0a8ac`, #397 `87477e271`, #402 `e9638b161` and
+#403 `4e2130aa7`. This is a design for those snapshots.
+
+**Containment before publication.** On a verified isolated Grizzly
+graph, a static closed policy could omit #397 display gates 14–17
+before clock registration and the entire wrapper, BE and DSI0 subtree
+8–10 before domain initialization. Preserve indices, existing clock
+error slots, null domain slots and unrelated users including I2C, USB
+and UFS. Do not edit published arrays. Check every shared use first.
+Exclude display nodes, diagnostics, assigned clocks, late additions,
+alternate providers and aliases. In Linux `drivers/clk/clkdev.c` an OF
+lookup error can lead to a system lookup. Optional clock getters can
+accept absence, including those in #402 and #403. Missing resources
+alone cannot stop those consumers. A later open policy would need
+authority before exposing each route, including parent and link gets
+before driver entry. Leave it closed if graph coverage is unknown.
+
+**Keep callbacks alive.** A static record can survive CPM rebind but
+does not retain the devres-backed domains or transport. In #397
+`clk-google-malibu-cpm.c` the domain removal action warns on failure.
+Linux `drivers/pmdomain/core.c` can return busy before canceling domain
+work. Hiding bind attributes cannot prevent core removal. Either exclude
+provider teardown for the whole lifetime, including failed publication
+unwind, or separate callback storage and transport lifetime from devres
+and retain them until unlink and drain succeed. A device reference
+alone cannot preserve released driver resources. Forced loss must close
+the path permanently and retain obligations. A blocked bit cannot make
+a dangling callback safe.
+
+**Withdrawal protocol.**
+
+1. Under the owner lock revoke new admissions and invalidate old drain
+   evidence. Count each producer from reservation through the enqueue
+   result, including rearm and failure. Fence entrants before waiting
+   for workers. Keep bounded teardown and owed puts tied to the old
+   owner. Do not hold callback locks across waits.
+2. In #403 `malibu-dc9x00.c` atomic flush rearms the flip timer under
+   the display lock without checking `going_down`. Close rearm under
+   that same lock on removal and shutdown. Drain commit and IRQ callers
+   before freeing work storage. Outside the lock use synchronous disable
+   for owned delayed work at final teardown. Resolve pending cancellation
+   versus running completion once per ticket. Avoid using the return of
+   `mod_delayed_work` as proof of publication. A racing producer still
+   needs a lifetime pin even if its queue operation will fail.
+3. Keep supplier authority through core detach, including possible
+   synchronous resumes. #403 uses explicit gets with
+   `PD_FLAG_NO_DEV_LINK` for its multi-domain list. Balance those
+   separately. For actual links account for final reference release
+   and completion of removal work before draining downstream PM.
+   `device_link_wait_removal()` alone misses future final drops.
+4. Require provider or core acknowledgment of detach success and
+   closure of attach, sync, parent, peer and system PM producers.
+   Drain resulting supplier and domain work in dependency order,
+   including follow-on requests. Never disable foreign work from the
+   leaf. A shared domain worker can coalesce requests. Track outstanding
+   issuers and a monotonic activity generation, then recheck after
+   drain under the admission lock. Restart the proof on activity.
+   Without complete coverage keep the record unsealed. Only then can
+   a sealed, empty owner accept fresh independent shutdown evidence
+   before rebind. No hardware evidence is supplied by this protocol.
+
+**Offline replay.** Extracted Linux functions with mocked dependencies
+passed ASan and UBSan twice. In `drivers/base/power/runtime.c`,
+`rpm_get_suppliers` accepted a supplier get returning `-EACCES` and
+incremented the link reference. It rejected `-EIO`. Both a barrier and
+first disable invoked pending resume, while nested disable skipped the
+barrier. Link drop and later final release (`drivers/base/core.c`)
+requested idle twice with a queue flush between them. The second
+request does not prove idle ran. A failed virtual detach skipped
+unregister and domain work. A successful one queued power-off without
+waiting for completion. In `kernel/workqueue.c` a late modification
+queued after synchronous cancellation and stayed blocked after
+synchronous disable. Both returned false. These controlled schedules
+test branch behavior, not a race observed on the phone.
+
+Three negative controls deliberately violated the external seal
+contract in `a1a4457`. Premature cancellation during enqueue, an
+untracked final link reference and an untracked follow-on domain job
+each allowed proof collection to begin. None released without proof.
+The next model should explicitly track producer closure and completion
+before accepting the seal.
+No live kernel changes, new MMIO reads or device access. Keep
+frame-start masked.
