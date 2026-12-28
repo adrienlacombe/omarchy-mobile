@@ -1026,6 +1026,31 @@ Withdrawal permits confirmed cancellation and late results, never a new
 attempt. Defer nested reprobe until the prior attempt drains. Force
 withdrawal if a caller bypasses the gate.
 
+**Asynchronous probe.** [The async model](dc9x00-async-model.h)
+allows two outstanding submissions. Reserve the scheduler and callback
+tickets together before taking a device reference. Pass zero for an
+independent submission or name the active originating attempt. A failed
+reservation prohibits dispatch. Keep the scheduler ticket until return,
+including inline execution. Report no delivery only after confirmed
+refusal and reference rollback. Unknown or contradictory results block
+reuse permanently.
+
+Record callback entry even on withdrawal. Skip activation on dead or
+claimed devices. Otherwise consume one start decision before parent PM
+or matching. An active worker, overlapping attempt or unresolved prior
+callback attempt denies start. Never borrow the enclosing pass or spin
+inline. Skipping protects ownership but provides no eventual progress.
+
+Under the owner lock reserve each parent and supplier activation with
+`dc9_probe_get` immediately before releasing the lock for that call.
+Withdrawal bars later reservations. A previously admitted call may
+finish. Model one outstanding get per target per attempt. Even a failed
+`pm_runtime_get_sync` owes a usage drop. Transfer child activity before
+acknowledging the balance with `dc9_probe_put`. Resolve retry publication
+and the attempt tail before reporting callback completion from outside
+the helper after the final device put and return. Keep both submission
+tickets independent of generic cleanup producers.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

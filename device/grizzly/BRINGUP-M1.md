@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Asynchronous ownership](TRIALS-M1.md#offline-asynchronous-ownership-after-v115)
+now separates scheduler return from callback completion and checks each
+parent and supplier activation in the model. The real driver and bus
+interface paths still need admission hooks. Keep frame-start masked.
+
 [Asynchronous probe replay](TRIALS-M1.md#offline-asynchronous-probe-replay-after-v115)
 found that the parent power request can precede a second match even
 after the deferred worker finishes. Track the scheduling caller and

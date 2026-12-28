@@ -14528,3 +14528,34 @@ puts, and transfer any retry or downstream work before callback release.
 Keep the callback covered through its final put and return. Test both
 completion orders, inline recursion, withdrawal and ticket exhaustion.
 Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline asynchronous ownership after v115
+
+The offline model reserves distinct issuer and callback identities
+before dispatch. Either can finish first. A callback can enter for
+cleanup after withdrawal but cannot start a new attempt. Withdrawal
+between parent and supplier gets denies the second while preserving
+the first put. A failed get still requires balance. An uncertain final
+put or scheduling result stays unresolved even after a later success.
+
+**Verification.** Host and Apple Clang ASan/UBSan suites passed with
+the saved v115 sequence. The new suite also passed on ARM64 Linux.
+It covers 162 scheduler-return and withdrawal combinations plus
+overlap, nested delivery, retry handoff, exhaustion and uncertain
+acknowledgments. A separate Homebrew Clang sanitizer run timed out on
+the existing panel test. Apple Clang passed both with and without
+optimization.
+
+Replayed 27 scheduler and 64 device attach cases using selected Linux
+`354d0a8ac` functions in `kernel/async.c`, `drivers/base/dd.c` and
+`drivers/base/bus.c`. A simulated pre-parent gate denied 40 callback
+gets, skipped 18 dead or claimed devices and admitted six parent gets.
+One of those six then denied supplier activation. PM, reference
+disposition and timing were synthetic. No live kernel changes, new
+MMIO reads or device access. Keep frame-start masked.
+
+**Remaining gap.** Refusing overlapping inline delivery protects the
+owner but does not reschedule the probe. Replay driver registration
+and independent bus interface callbacks with typed admission before
+effects, including unmatched adds and delayed child work. Establish a
+safe retry path before binding.

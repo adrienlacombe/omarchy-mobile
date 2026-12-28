@@ -139,7 +139,15 @@ struct dc9_retry_worker {
 	int uncertain;
 };
 
+struct dc9_async {
+	unsigned long long issuer, callback, attempt;
+	int entered, decided, issuer_uncertain, callback_uncertain;
+};
+
 struct dc9_probe {
+	struct dc9_async async_jobs[2];
+	unsigned long long pm[2];
+	int pm_uncertain[2];
 	struct dc9_retry_worker worker;
 	unsigned long long attempt, retry;
 	int failed, published, reserved;
@@ -166,9 +174,16 @@ static inline int dc9_resources_pending(const struct dc9_probe *p)
 	       p->domains[1].id || p->domains[2].id;
 }
 
+static inline int dc9_async_pending(const struct dc9_owner *o)
+{
+	const struct dc9_async *jobs = o->probe.async_jobs;
+
+	return jobs[0].issuer || jobs[0].callback || jobs[1].issuer || jobs[1].callback;
+}
+
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return o->probe.attempt || o->probe.retry || o->probe.worker.id ||
+	return dc9_async_pending(o) || o->probe.attempt || o->probe.retry || o->probe.worker.id ||
 	       dc9_resources_pending(&o->probe);
 }
 
