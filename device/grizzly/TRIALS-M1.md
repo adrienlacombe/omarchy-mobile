@@ -13717,3 +13717,78 @@ For offline follow-up, distinguish each topology failure stage,
 account for gets without votes separately and evaluate whether
 higher-resolution timestamps can resolve ties. Keep the original
 ordering and link requirements.
+
+###### Offline supplier evidence after v113
+
+Replayed the [attended v113 capture](#attended-v113-dsi0-supplier-identity)
+without changing timestamps or relaxing the decoder. All 113 diagnostic
+rows matched the Android copy. The first reset passes the individual
+runtime window check. The enable and last reset each fail independently.
+The extra get also falls outside the last reset bracket. Three separate
+issues prevent confirmation.
+
+**Link metadata.** The direct console contains eight enforcing SELinux
+open denials for the collector in the init domain on the sysfs devlink
+`runtime_pm` attribute. Both samples cover indices zero through three.
+The shorter Android copy contains the second set. In
+`bringup/stock-composer-topology.h`, reaching that open requires bus
+aliases, reciprocal links, both endpoints and the regular leaf to have
+passed their checks. The leaf inode numbers agree across samples.
+The ST masks fold open failure into a missing supplier bit, so neither
+link-directory stability nor the flag values can be recovered.
+
+Linux `drivers/base/core.c` reports DL_FLAG_PM_RUNTIME there.
+In `drivers/base/power/runtime.c`, the supplier loop tests that flag
+before a synchronous get. A proven edge at execution time could support
+an inference about that instant only. Preserve separate masks for
+structure, stable directory identities, readable flags and enabled
+flags, plus bounded failure stages. Keep SELinux enforcing. An
+unreadable flag stays unknown and cannot pass the original check.
+
+**Time resolution.** The private instance uses the monotonic clock.
+Linux `kernel/trace/trace_output.c` and `kernel/trace/trace.c` round
+nanoseconds to the nearest microsecond for normal trace text. Changing
+the userspace parser cannot restore the lost precision. At 55.599942 s
+the second ON reply and index-zero active status tie. Within the extra
+get, index-three entry and resuming tie. Within the final reset, indices
+one and two each tie at active and return. RM omits CPU and is emitted
+separately from PV. Console row order cannot resolve these collisions.
+
+A candidate is a second rendering of the same stopped private `trace`
+buffer with raw formatting and context info. Validate option isolation
+and readback, restore settings and preserve the original profile and
+loss checks. Match every counted event by ordinal, event type ID, CPU,
+task and rounded time including stack headers. Keep only bounded timing
+detail for ambiguous boundaries. Reject mismatches, true nanosecond
+ties and unsupported formats. Do not drain a trace pipe. The matching
+D1 image contains the formatting strings, but access and output on
+this fixture remain untested.
+
+**Four gets, three ON votes.** The 112 RM events form four groups of
+28. All four include the SMMU and all four virtual domain devices.
+The index-zero resuming-to-active times in order were 1,703, 1,439,
+2 and 1,022 µs. Get three ran from 56.107678 to 56.111703 s, after
+the second ON reply and before the next OFF send at 56.463302 s.
+It reached active and returned zero. An already-active device shortcut
+would return one without that transition. Linux
+`drivers/pmdomain/core.c` allows a resuming device to reuse an already-on
+domain. This fits the observed interval without identifying the holder.
+
+The second atomic-enable selector in D1 `vs_drm.ko` was zero on the
+same task 18 µs before that get. The task reached lane low-power exit
+1,518 µs after the get returned. Only enable or reset-scoped synchronous
+gets arm RM, and both reset windows are elsewhere. A second enable is
+the likely caller. Twelve clipped PH rows prevent direct bracket proof.
+The v108 retry retained the second enable get and successful return
+1,178 µs before exit but lacked usable vote rows. v112 retained the
+selector 3,913 µs before exit. In v109 through v113, low-power entry
+and exit both fell between the second ON reply and next OFF send.
+
+Retain each get independently of PH, including kind, task, open and
+close times, parent callback, result and exact RM range. Require full
+nesting and account for every event. Separate a complete no-vote get
+inside a successful ON-to-OFF interval from the three ON joins. Reject
+intersecting votes, unmatched windows, loss or ambiguity. Never infer
+ownership, safe power release or physical isolation from these timings.
+Keep both admission gates, resources pinned and frame-start masked.
+No device access, new register reads or policy changes.

@@ -6,9 +6,11 @@
 ## Where it stands
 
 [v113](TRIALS-M1.md#attended-v113-dsi0-supplier-identity) put all
-three ON pairs inside index-zero resume intervals. Timestamp ties,
-a fourth get without an ON vote and incomplete sysfs evidence leave
-identity open. Keep frame-start masked and guard both acquisitions.
+three ON pairs inside index-zero resume intervals. The
+[offline investigation](TRIALS-M1.md#offline-supplier-evidence-after-v113)
+found denied link flag reads, four timestamp ties and a likely second
+enable inside an existing ON interval. Identity remains open.
+Keep frame-start masked and guard both acquisitions.
 
 [v112](TRIALS-M1.md#attended-v112-runtime-resume-paths) confirmed
 parent then supplier recursion for all three DSI0 ON requests.
