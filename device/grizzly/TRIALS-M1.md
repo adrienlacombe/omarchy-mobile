@@ -13217,3 +13217,27 @@ all 164 diagnostic rows. Warm return was requested at 120.005052 s.
 Fastboot recorded Volume Down and one B attempt, with retries falling
 from three to two. Stock A matched the enforcing D1 baseline. Keep the
 previous standalone backup. This closes the attended check.
+
+###### Offline v109 bounded platform votes
+
+The [v108 overflow](#attended-v108-platform-vote-overflow) lost all
+detail, including which domain filled the buffer. Its logs cannot
+recover that ordering. The [v109 collector](bringup/README.md#passive-platform-vote-comparison)
+keeps the existing trace filters and 64-row ceiling. Under pressure
+it preserves DSI0 detail and counts traffic for each domain. More than
+64 DSI0 events still precludes a verdict. The compact relay is unchanged.
+
+A 448-event synthetic replay retained all 64 DSI0 rows. A separate
+request at row 64 kept its reply at row 65. A 66-row DSI0 stream
+failed closed. Native and sanitized replay covered malformed events,
+overlap, loss and later ON activity. Five synthetic OFF pairs against
+the saved v108 LP/DX timestamps distinguished intervals before, across
+and after PHY return and the next reset. The original vote capture
+remained unavailable.
+
+Two arm64 builds matched. Only the tagged collector changed among 46
+archive entries. AVB, signed ramdisk readback, four unchanged images,
+the pinned payload and saved layout passed. The initrd allowance ends
+at 0x891ba692 below the FDT at 0x8a000000. No new register access,
+power or interrupt changes. The [attended check](BRINGUP-M1.md#v109-bounded-platform-votes)
+remains open. A firmware reply alone cannot prove physical isolation.

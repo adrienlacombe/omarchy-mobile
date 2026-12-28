@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v109](#v109-bounded-platform-votes) passed offline checks. The
+collector preserves DSI0 detail when sibling traffic fills the vote
+buffer. Hardware ordering remains open.
+
 [v108](TRIALS-M1.md#attended-v108-platform-vote-overflow) exceeded
 the 64-event platform vote limit and signaled the CRTC fence in
 software. The corrected rescue verified both backups on the usual
@@ -90,6 +94,27 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v109 bounded platform votes
+
+[Offline evidence and limits](TRIALS-M1.md#offline-v109-bounded-platform-votes).
+One separately approved attempt only. Keep the driver unbound and
+frame-start masked.
+
+1. Run `python3 check-v101-build.py V108_DIR V109_DIR` from bringup.
+   Require a collector-only change inside the archive, a new tag,
+   matching signed contents, pinned modules, layout and payload checks.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v109 images. Require 20 GB free and both fresh verified backups.
+   Keep the NV guard and 120-second return. Return to stock A first.
+3. Require the tagged direct console, joined frame, matching available
+   Android rows and complete LP/DX comparison. Apply the
+   [vote checks](bringup/README.md#passive-platform-vote-comparison).
+   Compare every DSI0 OFF send and reply against the poll, PHY off,
+   PHY return and next reset. Report any intervening or later ON.
+   An absent reset precludes ordering against reset. Stop even if the
+   comparison is inconclusive.
 
 ## v108 passive platform votes
 

@@ -70,7 +70,8 @@ struct vote_note {
 
 struct window {
     struct vote_note votes[64];
-    unsigned vote_count;
+    unsigned vote_count, vote_total;
+    unsigned domain_events[7]; /* wrapper, BE, FE0, FE1, DSI0, DSI1, DP0 */
     /* Direct console only. Keep the filtered signals too, including
      * unrelated timelines, so a second signal breaks the bracket. */
     struct {
@@ -589,6 +590,18 @@ static bool vote_note(struct window *w, const struct record *r, bool reply)
     }
     if (strcmp(p, "\n"))
         return false;
+    /* MAX_LINES bounds all counts. On the first excess event compact
+     * in place before considering the new row, even if it is a reply.
+     * Never roll the DSI0 sequence or discard a late ON. */
+    w->domain_events[resource == 8 ? 0 : resource - 0x200 + 1]++;
+    if (++w->vote_total == COUNT(w->votes) + 1) {
+        w->vote_count = 0;
+        for (unsigned i = 0; i < COUNT(w->votes); i++)
+            if (w->votes[i].resource == 0x203)
+                w->votes[w->vote_count++] = w->votes[i];
+    }
+    if (w->vote_total > COUNT(w->votes) && resource != 0x203)
+        return true;
     if (w->vote_count < COUNT(w->votes))
         w->votes[w->vote_count] = (struct vote_note){
             .us = (unsigned)(r->time * 1000000 + 0.5), .resource = resource,
@@ -970,9 +983,17 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
         emit(line);
     }
     if (w.vote_count > COUNT(w.votes)) {
-        emit("PV unavailable");
+        snprintf(line, sizeof(line), "PV unavailable dsi0=%u total=%u",
+                 w.vote_count, w.vote_total);
+        emit(line);
     } else {
-        snprintf(line, sizeof(line), "PV count=%u", w.vote_count);
+        if (w.vote_total > COUNT(w.votes)) {
+            const unsigned *d = w.domain_events;
+            snprintf(line, sizeof(line), "PV dsi0=%u total=%u events=%u,%u,%u,%u,%u,%u,%u",
+                     w.vote_count, w.vote_total, d[0], d[1], d[2], d[3], d[4], d[5], d[6]);
+        } else {
+            snprintf(line, sizeof(line), "PV count=%u", w.vote_count);
+        }
         emit(line);
         for (unsigned i = 0; i < w.vote_count; i++) {
             const struct vote_note *v = &w.votes[i];

@@ -1399,7 +1399,7 @@ The existing MBFS send and result tracepoints in the non-overwriting
 frame ring cover the wrapper (8), BE (200), FE0/1 (201/202), DSI0/1
 (203/204) and DP0 (205), all hexadecimal. The decoder requires a PV
 count and at most 64 numbered rows. A zero count means no matching
-events in the window. An overflow, incomplete pair, same-domain overlap,
+events in the reported scope. An unavailable capture, incomplete pair, same-domain overlap,
 direction mismatch, ambiguous timestamp or missing LP/DX comparison
 supplies no verdict. Results include failures. A matching domain and
 direction associate observations within the capture, without a firmware
@@ -1411,3 +1411,15 @@ DSI0 OFF pair, later ON activity and sibling traffic. The reset boundary
 is the first subsequent reset begin if present. A sender TID match is
 only a hint. Events after tracing stops are unknown. No outcome grants
 permission to unmap, release power or enable output.
+
+Through 64 events v109 preserves the v108 format and all seven domains.
+On event 65 the collector compacts buffered DSI0 rows in place, then
+retains every subsequent DSI0 event in order. The `PV dsi0=` header
+reports retained rows, total events and seven event counts in hexadecimal
+domain order 8, 200, 201, 202, 203, 204, 205. Counts are decimal and
+include sends and replies separately. Check `scope` before using pairs.
+In `dsi0_only` mode sibling counts give no timing, direction or outcome.
+The decoder requires counts to reconcile and every retained row to
+belong to 203. More than 64 DSI0 events gives only `PV unavailable`
+with counts. Never infer OFF from an empty list or a failed reply.
+The frame join and trial identity checks remain separate prerequisites.

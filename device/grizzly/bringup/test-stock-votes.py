@@ -57,6 +57,35 @@ def exercise(exe):
                 [send, pair("204")[1]], pair()*33):
         reject(run(power + seq))
     assert len(decode(run(power + pair()*32))["pairs"]) == 32
+    # Exercise both sides of compaction, including a request in slot 64
+    # and its reply in slot 65. Preserve negative results and later ON.
+    noise = pair("200") * 31 + [pair("8")[0]]
+    split = run(noise + [send] + power + [reply, pair("8")[1]] + reset + pair(on=1, rc=-5))
+    focused = decode(split)
+    assert focused["scope"] == "dsi0_only"
+    assert list(focused["domain_events"].values()) == [2, 62, 0, 0, 4, 0, 0]
+    off, on = focused["pairs"]
+    assert off["relative_us"]["poll"][0] < 0 < off["relative_us"]["phy_return"][1]
+    assert on["relative_us"]["next_reset"][0] > 0 and on["on"] and on["rc"] == -5
+    header = next(row for row in split if row.startswith("PV dsi0="))
+    for mutation in ("total=68", "dsi0=4", "events=2", "0,0,4", "send 203", "reply 203"):
+        assert any(mutation in r for r in split)
+        reject([r.replace(mutation, mutation[:-1] + "1") for r in split])
+    for i in range(len(split)):
+        reject(split[:i] + split[i+1:])
+    reject([header] + split)
+    flood = sum((pair(domain) for domain in ("8", "200", "201", "202", "204", "205")), []) * 32
+    assert decode(run(power + flood))["pairs"] == []
+    for events in (pair()*32 + flood, flood + pair()*32, pair()*16 + flood + pair()*16):
+        d = decode(run(power + events))
+        assert len(d["pairs"]) == 32 and d["scope"] == "dsi0_only"
+        assert list(d["domain_events"].values()) == [64]*7
+    too_many = run(power + flood + pair()*33)
+    assert "PV unavailable dsi0=66 total=450" in too_many
+    reject(too_many)
+    for seq in ([send], [reply], [send, send, reply, reply], [send, pair(on=1)[1]]):
+        reject(run(power + flood + seq))
+    run(power + flood + [pair("206")[0]], True)
     for bad in (pair("206")[0], pair(on=2)[0], pair(rc=2147483648)[1],
                 (30, reply[1] + " junk"), (30, reply[1].split(" (")[0])):
         run(power + [bad], True)
