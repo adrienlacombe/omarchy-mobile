@@ -66,11 +66,14 @@ struct vote_note {
     unsigned us, resource;
     int tid, cpu, result;
     bool reply, on;
+    unsigned depth, codes;
+    char path[33];
 };
 
 struct window {
     struct vote_note votes[64];
     unsigned vote_count, vote_total;
+    bool op_pending[MAX_CPUS], op_bad;
     unsigned domain_events[7]; /* wrapper, BE, FE0, FE1, DSI0, DSI1, DP0 */
     /* Direct console only. Keep the filtered signals too, including
      * unrelated timelines, so a second signal breaks the bracket. */
@@ -593,6 +596,8 @@ static bool vote_note(struct window *w, const struct record *r, bool reply)
     /* MAX_LINES bounds all counts. On the first excess event compact
      * in place before considering the new row, even if it is a reply.
      * Never roll the DSI0 sequence or discard a late ON. */
+    if (!reply && resource == 0x203)
+        w->op_pending[r->cpu] = true;
     w->domain_events[resource == 8 ? 0 : resource - 0x200 + 1]++;
     if (++w->vote_total == COUNT(w->votes) + 1) {
         w->vote_count = 0;
@@ -757,12 +762,78 @@ static const char *event_failure(const struct record *r)
     return "event";
 }
 
+/* Tracefs prints one counted stack entry followed by uncounted continuation
+ * lines. Preserve only exact recognized frame names as fixed codes in unwind
+ * order. A missing code is not evidence that the kernel did not visit a site. */
+static char caller_code(const char *text)
+{
+    static const struct { const char *symbol; char code; } sites[] = {
+        {"genpd_runtime_resume", 'G'}, {"genpd_power_on", 'P'},
+        {"__rpm_callback", 'C'}, {"rpm_callback", 'c'},
+        {"rpm_resume", 'R'}, {"__pm_runtime_resume", 'U'},
+        {"rpm_get_suppliers", 'S'}, {"dc_be_power_get", 'B'},
+        {"dc_fe_power_get", 'F'}, {"vs_dc_sw_reset", 'X'},
+        {"vs_drm_postclose", 'D'}, {"vs_sw_reset_ioctl", 'I'},
+        {"vs_crtc_atomic_enable", 'A'}, {"vs_dc_pm_runtime_resume", 'M'},
+        {"dc_be_pm_runtime_resume", 'H'}, {"device_link_add", 'L'},
+        {"pm_runtime_work", 'W'}, {"drm_atomic_commit", 'T'},
+        {"drm_atomic_helper_commit_modeset_enables", 'E'},
+        {"phy_power_on", 'V'}, {"phy_init", 'N'},
+    };
+    size_t n = strcspn(text, "+ \n");
+    const char *p = text + n;
+    if (*p == '+') {
+        for (unsigned i = 0; i < 2; i++) {
+            if (strncmp(p, i ? "/0x" : "+0x", 3))
+                return 0;
+            p += 3;
+            size_t digits = strspn(p, "0123456789abcdef");
+            if (!digits || digits > 16)
+                return 0;
+            p += digits;
+        }
+    }
+    if (!strncmp(p, " [", 2)) {
+        p += 2;
+        size_t m = strspn(p, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-");
+        if (!m || p[m] != ']')
+            return 0;
+        p += m + 1;
+    }
+    if (strcmp(p, "\n"))
+        return 0;
+    for (unsigned i = 0; i < COUNT(sites); i++)
+        if (strlen(sites[i].symbol) == n && !strncmp(sites[i].symbol, text, n))
+            return sites[i].code;
+    return 0;
+}
+
+/* Compaction may move earlier votes. Resolve against the live array only
+ * after recognizing the stack header. Nothing can move the row until the
+ * next real event, when the continuation pointer is dropped. */
+static struct vote_note *stack_vote(struct window *w, const struct record *r)
+{
+    if (w->op_pending[r->cpu] && r->tid && w->vote_count <= COUNT(w->votes))
+        for (unsigned i = w->vote_count; i; i--) {
+            struct vote_note *v = &w->votes[i - 1];
+            if (v->cpu == r->cpu && v->resource == 0x203 && !v->reply) {
+                if (v->tid == r->tid)
+                    return v;
+                break;
+            }
+        }
+    w->op_bad = true;
+    return NULL;
+}
+
 static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
 {
     char line[1024], name[80];
     unsigned have = 0, written = 0, headers = 0, seen = 0;
     unsigned long hits, missed;
     double last = 0;
+    bool stack = false;
+    struct vote_note *vote = NULL;
     for (unsigned n = 0; fgets(line, sizeof(line), trace); n++) {
         struct record r;
         if (n >= MAX_LINES)
@@ -771,6 +842,19 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
             return "short-line";
         if (strstr(line, "LOST EVENTS"))
             return "lost";
+        if (stack && !strncmp(line, " => ", 4)) {
+            if (vote) {
+                char code = caller_code(line + 4);
+                if (!strcmp(line + 4, "\n") || ++vote->depth > 128 ||
+                    (code && vote->codes >= sizeof(vote->path) - 1))
+                    w->op_bad = true;
+                else if (code)
+                    vote->path[vote->codes++] = code;
+            }
+            continue;
+        }
+        stack = false;
+        vote = NULL;
         if (*line == '#') {
             if (sscanf(line, "# entries-in-buffer/entries-written: %u/%u", &have, &written) == 2 &&
                 ++headers != 1)
@@ -779,13 +863,31 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
         }
         if (*line == '\n')
             continue;
+        /* Normalize the D1 bare marker to a short event with a payload
+         * for parse_record, without accepting a forged short event. */
+        char *marker = strstr(line, ": <stack trace>\n");
+        if (marker && marker == strchr(strstr(line, " [") ?: line, ':')) {
+            strcpy(marker, ": s: x\n");
+            stack = true;
+        }
         if (!parse_record(line, &r))
             return "parse";
         if (!isfinite(r.time) || r.time <= 0 || r.time < last || r.time >= 120)
             return "time";
-        if (!consume(w, &r))
-            return event_failure(&r);
-        track(w, &r);
+        if (!strcmp(r.event, "kernel_stack") && !strcmp(r.data, "<stack trace>\n"))
+            stack = true;
+        if (stack) {
+            vote = stack_vote(w, &r);
+            w->op_pending[r.cpu] = false;
+        } else {
+            if (w->op_pending[r.cpu]) {
+                w->op_bad = true;
+                w->op_pending[r.cpu] = false;
+            }
+            if (!consume(w, &r))
+                return event_failure(&r);
+            track(w, &r);
+        }
         last = r.time;
         w->events++;
     }
@@ -981,6 +1083,28 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
         snprintf(line, sizeof(line), "PH %u us=%u cpu=%d tid=%d %s %x", i,
                  n->us, n->cpu, n->tid, te_sites[n->site].name + 4, n->value);
         emit(line);
+    }
+    unsigned count = 0, index = 0;
+    for (unsigned i = 0; i < w.vote_count && i < COUNT(w.votes); i++) {
+        const struct vote_note *v = &w.votes[i];
+        if (v->resource == 0x203 && !v->reply) {
+            count += v->on;
+            if (!v->depth)
+                w.op_bad = true;
+        }
+    }
+    if (w.op_bad || count > 16 || w.vote_count > COUNT(w.votes)) {
+        emit("OP unavailable");
+    } else {
+        for (unsigned i = 0; i < w.vote_count; i++) {
+            const struct vote_note *v = &w.votes[i];
+            if (v->resource != 0x203 || v->reply || !v->on)
+                continue;
+            snprintf(line, sizeof(line), "OP %u/%u pv=%u us=%u cpu=%d tid=%d depth=%u path=%s",
+                     ++index, count, i + 1, v->us, v->cpu, v->tid, v->depth,
+                     v->codes ? v->path : "-");
+            emit(line);
+        }
     }
     if (w.vote_count > COUNT(w.votes)) {
         snprintf(line, sizeof(line), "PV unavailable dsi0=%u total=%u",

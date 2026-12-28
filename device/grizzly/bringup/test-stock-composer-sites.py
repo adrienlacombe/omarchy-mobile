@@ -146,6 +146,9 @@ with tempfile.TemporaryDirectory() as tmp:
             (ring / sub).mkdir(parents=True)
         (ring / "tracing_on").write_text("1")
         (ring / "events/enable").write_text("1")
+        trigger = ring / "events/power_controller/send_mail_mbfs/trigger"
+        trigger.parent.mkdir(parents=True)
+        trigger.write_text("stacktrace if pm_resource_id == 515\n")
         shim = root / "bb"
         shim.write_text("#!/bin/sh\nexec \"$@\" >/dev/null 2>&1 || true\n")
         shim.chmod(0o755)
@@ -159,6 +162,7 @@ with tempfile.TemporaryDirectory() as tmp:
                "stock_frame_sites": frame, "PATH": os.environ["PATH"]}
         done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
+        assert trigger.read_text().strip() == "!stacktrace"
         disarmed = (root / "kprobe_events").read_text()
         for name in [f"gte_{n}" for n in expected_te] + [f"grc_{c}" for c in expected_frame]:
             assert f"-:grizzly_frame/{name}" in disarmed, name
@@ -166,11 +170,13 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(lines) == 154, lines[-3:]
         # Without ownership cleanup must leave the kernel files alone.
         (root / "kprobe_events").write_text("p:x/y z+0x1 \n")
+        trigger.write_text("foreign\n")
         env.pop("frame_owned", None)
         unowned = subprocess.run(["sh", "-c", script.replace("frame_owned=yes\n", "")],
                                  env=env, capture_output=True, text=True)
         assert unowned.returncode == 0, unowned.stderr
         assert (root / "kprobe_events").read_text() == "p:x/y z+0x1 \n"
+        assert trigger.read_text() == "foreign\n"
 
         uprobe = (root / "uprobe_events").read_text()
         assert "mode" in uprobe and "returned" in uprobe and "submit" in uprobe
@@ -233,6 +239,11 @@ exec "$@"
             assert (vote / "filter").read_text().strip() == (
                 "pm_resource_id == 8 || (pm_resource_id >= 512 && pm_resource_id <= 517)")
             assert (vote / "enable").read_text().strip() == "1"
+        ring = root / "instances/grizzly_frame"
+        trigger = ring / "events/power_controller/send_mail_mbfs/trigger"
+        assert list(root.rglob("trigger")) == [trigger]
+        assert trigger.read_text().strip() == "stacktrace if pm_resource_id == 515"
+
         lane = root / "instances/grizzly_frame/events/regmap/regmap_reg_read"
         assert (lane / "filter").read_text().strip() == 'name == "f7d8000.dsi2host" && reg == 264'
         assert (lane / "enable").read_text().strip() == "1"
@@ -240,6 +251,16 @@ exec "$@"
         for event in ("irq_handler_entry", "irq_handler_exit"):
             actual = (root / f"instances/grizzly_frame/events/irq/{event}/filter").read_text()
             assert actual.strip() == " || ".join(f"irq == {n}" for n in range(439, 461))
+
+        # A tracefs trigger write failure must stop setup with tracing off.
+        # Run the production enable body with probe registration stubbed out.
+        trigger.rename(ring / "trigger.saved")
+        trigger.mkdir()
+        retry = body + "stock_frame_probes() { :; }\nstock_frame_enable\n"
+        refused = subprocess.run(["sh", "-c", retry], env={**env, "composer_display_irq": "439"},
+                                 capture_output=True, text=True)
+        assert refused.returncode and "trigger" in refused.stderr, refused
+        assert (ring / "tracing_on").read_text() == "0\n"
 
     # A pre-existing ring must make arm refuse (the enable would collide).
     with tempfile.TemporaryDirectory() as busy:

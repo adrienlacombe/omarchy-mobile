@@ -13372,3 +13372,31 @@ five parents and nine targets. Both vendor boot readbacks and the
 120.005766 s. Fastboot recorded Volume Down and one B attempt, with
 retries falling from three to two. Stock A matched its enforcing D1
 baseline. This closes the attended check.
+
+###### Offline v111 DSI0 ON call paths
+
+The middle of the three [v110](#attended-v110-reset-power-requests)
+DSI0 ON sends falls inside the backend power acquisition during
+atomic enable in D1 `vs_drm.ko`. The saved panel and vote rows show
+the same task crossing CPUs. The get on CPU 6 at 55.397906 s preceded
+the send on CPU 4 by 1,637 µs. The reply at 55.399830 s preceded
+parent resume by 1,623 µs. The get returned at 55.401567 s.
+The pre-enable rows are complete. Fifteen later panel rows were
+clipped. This brackets the request but leaves its call path open.
+
+v111 captures bounded stack summaries at the existing DSI0 sends.
+Compare both reset windows with the intervening enable window using
+the [direct comparison](bringup/README.md#dsi0-on-call-paths).
+The recovery relay retains the existing frame evidence only.
+Unmodified v110 data lacked stacks and failed the new check as
+expected. With synthetic stack rows added to the saved events,
+both the unknown and named examples rejected every single-row
+omission in the 98-row replay. No caller was measured in this test.
+
+The signed offline build changed only the collector and probe script
+among 46 archive entries. The kernel, NV guard, 120-second return
+and 131,027,802-byte payload stayed unchanged. AVB and layout checks
+passed using saved inputs. No new register reads. Keep frame-start
+masked and resources pinned. Neither timing nor a stack establishes
+firmware ownership or safe power release. The [v111 runbook](BRINGUP-M1.md#v111-dsi0-on-call-paths)
+requires separate approval. No device trial yet.

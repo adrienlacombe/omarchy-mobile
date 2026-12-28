@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v111](#v111-dsi0-on-call-paths) is built offline to distinguish the
+two reset requests from the intervening DSI0 ON request. Live call
+paths are still unknown. Keep frame-start masked.
+
 [v110](TRIALS-M1.md#attended-v110-reset-power-requests) placed DSI0
 ON inside synchronous backend resume before both parent callback
 entries. The later reply preceded reset by 1.862 ms. This supports
@@ -101,6 +105,25 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v111 DSI0 ON call paths
+
+[Offline evidence](TRIALS-M1.md#offline-v111-dsi0-on-call-paths).
+One separately approved attended attempt only. The driver stays unbound,
+resources pinned and frame-start masked. No new register reads.
+
+1. From bringup run
+   `python3 check-v101-build.py --v111 V110_DIR V111_DIR`.
+   Confirm the tag, signed ramdisk, AVB, layout, original payload
+   and exact two-member archive change before using the images.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v111 images. Preserve the 20 GB floor, fresh shared-store and
+   standalone backups, NV guard and 120-second return. Recover A first.
+3. Apply the [call path checks](bringup/README.md#dsi0-on-call-paths).
+   Compare all three sends against the reset and enable brackets.
+   Report missing or conflicting paths as inconclusive. Stop after
+   one attempt even if the trace is incomplete.
 
 ## v110 reset power requests
 

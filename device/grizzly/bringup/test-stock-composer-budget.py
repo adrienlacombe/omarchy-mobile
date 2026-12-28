@@ -163,13 +163,22 @@ def exercise(binary):
     later = rows([FRAME["te"]("ph_state", i) for i in range(34)])
     on = rows([FRAME["te"]("on")])
     sends = rows([FRAME["te"]("fs_flags", 0xffffffff), FRAME["te"]("fs_skip", 1)] * 32)
-    votes = rows([(115, "send_mail_mbfs: 0x203:test en:0"),
-                  (116, "recv_result_mbfs: 0x203:test en:0 (res:0)")] * 32)
+    # Send stack headers each count once in the ring. Continuations do
+    # not. Fill both the OP capture and its per-stack symbol/depth caps.
+    stack = "<stack trace>" + "\n => rpm_resume" * 32 + "\n => unknown_frame" * 96
+    votes = []
+    for direction in (1, 0) * 16:
+        votes += rows([(115, f"send_mail_mbfs: 0x203:test en:{direction}"),
+                       (115, stack),
+                       (116, f"recv_result_mbfs: 0x203:test en:{direction} (res:0)")])
     full = run(binary, frame(lead + on + later + on + mixed + sends + votes))
     assert full[-65] == "PV count=64"
     for i, line in enumerate(full[-64:], 1):
         assert line.startswith(f"PV {i} us=")
-    pv, full = full[-65:], full[:-65]
+    op, pv, full = full[-81:-65], full[-65:], full[:-81]
+    for i, line in enumerate(op, 1):
+        assert line.startswith(f"OP {i}/16 pv={4*i-3} us="), line
+        assert line.endswith(f" cpu=127 tid={MAX_INT} depth=128 path=" + "R"*32), line
     assert full[40].endswith("total=65 cut=1") and "path=unknown " in full[40]
     assert all(line.startswith("FS ") for line in full[41:105])
     detail = full[40:105]
@@ -186,7 +195,7 @@ def exercise(binary):
     control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 +
                                 on + mixed + neutral + votes))
     assert full[:8] == control[:8]
-    return full[:40] + detail + full[40:] + pv
+    return full[:40] + detail + full[40:] + op + pv
 
 
 def boundary(validator, lines, relay):

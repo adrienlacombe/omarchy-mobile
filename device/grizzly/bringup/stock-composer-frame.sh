@@ -224,6 +224,10 @@ stock_frame_cleanup() (
     [ "${frame_owned:-}" = yes ] || return 0
     printf '0\n' > "$ring/tracing_on" || :
     printf '0\n' > "$ring/events/enable" || :
+    trigger=$ring/events/power_controller/send_mail_mbfs/trigger
+    if [ -e "$trigger" ]; then
+        printf '%s\n' '!stacktrace' > "$trigger" || :
+    fi
     "$bb" rmdir "$ring" || :
     for site in mode submit returned; do
         printf '%s\n' "-:grizzly_frame/$site" >> "$composer_tracefs/uprobe_events" || :
@@ -308,6 +312,9 @@ stock_frame_enable() (
     # Observe only existing DSI0 PHY_STATUS reads, never issue a read.
     # Existing AP vote events only. No queries to the power controller.
     resources='pm_resource_id == 8 || (pm_resource_id >= 512 && pm_resource_id <= 517)'
+    # Trigger only on DSI0 sends. Keep OFF as a pairing control.
+    printf '%s\n' 'stacktrace if pm_resource_id == 515' > \
+        "$ring/events/power_controller/send_mail_mbfs/trigger" || return 1
     for site in send_mail_mbfs recv_result_mbfs; do
         dir=$ring/events/power_controller/$site
         printf '%s\n' "$resources" > "$dir/filter" &&

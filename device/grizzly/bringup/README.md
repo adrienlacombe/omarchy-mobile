@@ -1468,3 +1468,51 @@ the device was already active. Check `windows` as well as the stage.
 
 Even a complete match cannot prove that DSI0 is electrically required
 for reset or that any resource is safe to release.
+
+### DSI0 ON call paths
+
+v111 adds a stack trigger to the existing power-controller send
+event for DSI0 only (resource 515). Both ON and OFF sends need
+matching stacks. Use the OFF stacks as pairing controls. The trigger
+does not request power or access a register. No new kprobe is needed.
+The frame collector accepts both forms of the stack header and counts
+it once against tracefs entries. Continuation lines count against
+the input line budget. Pair each stack to the immediately preceding
+send on that CPU and require the same task. Other CPUs can interleave.
+
+The direct console OP row identifies the ON send by final PV index,
+microseconds, CPU and task, including after PV compaction. Up to 16
+ON rows fit. Each stack permits 128 frames and 32 recognized codes.
+Missing, empty, mismatched or excessive stacks prevent attribution.
+Only allowlisted symbols survive as codes in inner-to-outer order.
+Depth includes unrecognized frames. A dash means no recognized frame.
+An optional module label does not authenticate a symbol. Do not infer
+a direct call edge from adjacent codes or absence from a missing code.
+Inlining, symbol suffixes and truncated unwinds can hide callers.
+
+After the independent tag, frame join, profile and Android copy checks,
+extract only OP, PV, RP, LP, DX and PH payload lines from the direct
+console in emission order. Strip the log prefixes. Run
+`python3 decode-stock-on-paths.py < rows.local`. Keep private inputs
+and output out of Git. Require three ON paths and the six successful
+alternating DSI0 pairs, with one complete postclose reset on either
+side of PHY shutdown. Apply the [reset checks](#postclose-reset-power-comparison).
+The middle ON must fall after the first postclose and its following
+OFF, before the PHY shutdown poll. The older reset decoder alone
+cannot check the first and middle stacks.
+
+Supply the PH stream for the independent middle-window check. Require
+an intact pre-enable sequence, a zero vote selector, the same task,
+and both DSI0 endpoints strictly after pm_get and before pm_begin,
+with pm_iso, pm_end and pm_got in order. CPU migration is permitted.
+The post-enable tail can overflow independently. If PH is absent the
+decoder returns a null enable_window. Never claim that bracket without
+it. A different sequence, timing conflict or missing evidence means the
+v110 pattern is unconfirmed. Keep the original trace for review.
+
+Compare recognized reset and backend frames on the outer two sends
+against the enable frames on the middle send. Check for supplier
+acquisition and nested runtime resume independently in each stack.
+A power vote and a software stack cannot identify a firmware owner or
+establish physical isolation, fetch retirement or safe reset. OP and PH
+are direct-only. Never fill gaps from another boot or the compact relay.

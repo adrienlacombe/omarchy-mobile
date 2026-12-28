@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Offline v100 to v101 or v103 to v104 or v104 to v105 or v105 to v106 or v106 to v107 or v107 to v108 or v109 to v110 comparison of two private fixture directories."""
+"""Offline v100 to v101 or v103 to v104 or v104 to v105 or v105 to v106 or v106 to v107 or v107 to v108 or v109 to v110 or v110 to v111 comparison of two private fixture directories."""
 import argparse
 import hashlib
 from pathlib import Path
@@ -46,7 +46,7 @@ def check(old, new, *, v104=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--v104", "--v105", "--v106", "--v107", "--v108", "--v110", action="store_true", help="require both collector and probe script changes from the previous fixture")
+    parser.add_argument("--v104", "--v105", "--v106", "--v107", "--v108", "--v110", "--v111", action="store_true", help="require both collector and probe script changes from the previous fixture")
     parser.add_argument("old", type=Path)
     parser.add_argument("new", type=Path)
     args = parser.parse_args()
