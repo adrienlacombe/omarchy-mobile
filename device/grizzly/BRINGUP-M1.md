@@ -5,14 +5,16 @@
 
 ## Where it stands
 
-[v109](#v109-bounded-platform-votes) passed offline checks. The
-collector preserves DSI0 detail when sibling traffic fills the vote
-buffer. Hardware ordering remains open.
+[v109](TRIALS-M1.md#attended-v109-dsi0-vote-ordering) captured all
+six DSI0 vote pairs. An OFF reply followed PHY return by 1.447 ms.
+An ON reply preceded the next reset by 1.031 ms. Keep resources
+pinned across reset. Physical isolation remains unproven. Stock A
+recovered.
 
 [v108](TRIALS-M1.md#attended-v108-platform-vote-overflow) exceeded
 the 64-event platform vote limit and signaled the CRTC fence in
 software. The corrected rescue verified both backups on the usual
-disk layout. Stock A recovered. The DSI0 OFF timing remains unknown.
+disk layout. Stock A recovered. That capture lost vote timing.
 The [platform audit](bringup/README.md#platform-isolation-after-v107)
 found no independent proof of physical isolation.
 
@@ -96,6 +98,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v109 bounded platform votes
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v109-dsi0-vote-ordering).
 
 [Offline evidence and limits](TRIALS-M1.md#offline-v109-bounded-platform-votes).
 One separately approved attempt only. Keep the driver unbound and

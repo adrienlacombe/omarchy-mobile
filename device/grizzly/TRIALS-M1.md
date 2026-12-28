@@ -13241,3 +13241,49 @@ the pinned payload and saved layout passed. The initrd allowance ends
 at 0x891ba692 below the FDT at 0x8a000000. No new register access,
 power or interrupt changes. The [attended check](BRINGUP-M1.md#v109-bounded-platform-votes)
 remains open. A firmware reply alone cannot prove physical isolation.
+
+###### Attended v109 DSI0 vote ordering
+
+One approved attempt at fork revision `99a1cdb` exercised the
+[bounded collector](#offline-v109-bounded-platform-votes). Of 84
+events, all 12 DSI0 events survived. The six request and reply pairs
+alternated ON and OFF. All replies returned zero. The remaining
+counts were wrapper 12, BE 12, FE0 and FE1 16 each, DSI1 16 and DP0
+zero. Sibling timing is unavailable.
+
+The direct disable polled at 56.444969 s. PHY power-off began at
+56.444981 s and returned zero at 56.445036 s. The next reset began
+at 56.472625 s and ended at 56.475765 s. The table gives signed
+microseconds relative to PHY return and reset begin, respectively.
+
+| Vote | Send vs PHY | Reply vs PHY | Send vs reset | Reply vs reset |
+| --- | ---: | ---: | ---: | ---: |
+| ON | -907151 | -906864 | -934740 | -934453 |
+| OFF | -873385 | -873225 | -900974 | -900814 |
+| ON | -867589 | -867134 | -895178 | -894723 |
+| OFF | +1185 | +1447 | -26404 | -26142 |
+| ON | +26270 | +26558 | -1319 | -1031 |
+| OFF | +65373 | +65510 | +37784 | +37921 |
+
+The first OFF after PHY return was acknowledged 1.447 ms later.
+An ON reply followed 25.111 ms after that OFF reply, 1.031 ms
+before reset began. The ON sender shared the poll and reset task.
+The last OFF request came 34.644 ms after reset ended. This orders
+AP votes within one capture. It does not identify a firmware
+transaction owner or establish physical isolation. Do not use the
+first OFF reply to release resources across reset.
+
+The matching CRTC fence signaled inside IRQ 387 at 55.835136 s on
+the frame path. All five suspend sweeps accepted zero pairs across
+twelve layers. Neither proves fetch retirement or visible output.
+Keep resources pinned, frame-start masked and the driver unbound.
+
+The direct console matched the trial tag. The new Android DropBox
+entry omitted the early tag but matched the last 65,536 bytes and
+all 170 diagnostic rows. The fresh standalone and shared-store
+backups verified all nine targets after one serial recovery. Both
+vendor boot readbacks and all 131,027,802 payload bytes verified.
+The NV guard covered five parents and nine targets. Warm return
+was requested at 120.005101 s. Fastboot recorded Volume Down and
+one B attempt, with retries falling from three to two. Stock A
+matched its enforcing D1 baseline. This closes the attended check.
