@@ -76,6 +76,54 @@ static inline int dc9_generation_commit(struct dc9_owner *o, unsigned long long 
 	return 1;
 }
 
+/* All-or-nothing accounting handoff, including an invalidated committed
+ * generation whose original success tail has not returned yet. It creates
+ * no new membership and never restores current identity.
+ */
+static inline int dc9_generation_transfer(struct dc9_owner *o, unsigned long long b,
+					  unsigned long long id)
+{
+	struct dc9_generation *g = dc9_generation_find(o, b, id);
+	struct dc9_probe *p = &o->probe;
+
+	if (!g || !g->committed || !dc9_attempt(o, b, g->attempt) ||
+	    p->pm[0] || p->pm[1] || dc9_producing(o, DC9_SOURCE_COUNT))
+		return 0;
+	for (int i = 0; i < 2; i++) {
+		struct dc9_link_use *u = &p->links[i];
+
+		if (u->id && (u->attempt != g->attempt || u->generation ||
+		    !u->resolved || u->dropped || u->release_pending || u->early))
+			return 0;
+	}
+	for (int i = 0; i < 3; i++) {
+		struct dc9_attachment *d = &p->domains[i];
+
+		if (d->id && (d->attempt != g->attempt || d->generation ||
+		    (d->phase != DC9_MEMBER && d->phase != DC9_SETTLED)))
+			return 0;
+	}
+	for (int i = 0; i < 2; i++)
+		if (p->links[i].id)
+			p->links[i].generation = id;
+	for (int i = 0; i < 3; i++)
+		if (p->domains[i].id)
+			p->domains[i].generation = id;
+	return 1;
+}
+
+static inline int dc9_generation_untransferred(const struct dc9_owner *o,
+					       unsigned long long id)
+{
+	for (int i = 0; i < 2; i++)
+		if (o->probe.links[i].id && o->probe.links[i].generation != id)
+			return 1;
+	for (int i = 0; i < 3; i++)
+		if (o->probe.domains[i].id && o->probe.domains[i].generation != id)
+			return 1;
+	return 0;
+}
+
 /* A success has its own outer tail. Never report success as probe failure. */
 static inline int dc9_generation_tail(struct dc9_owner *o, unsigned long long b,
 				      unsigned long long a, unsigned long long id)
@@ -85,7 +133,7 @@ static inline int dc9_generation_tail(struct dc9_owner *o, unsigned long long b,
 
 	if (!g || !g->committed || g->attempt != a ||
 	    !dc9_attempt(o, b, a) || p->pm[0] || p->pm[1] ||
-	    p->retry || dc9_resources_pending(p) || dc9_producing(o, DC9_SOURCE_COUNT))
+	    p->retry || dc9_generation_untransferred(o, id) || dc9_producing(o, DC9_SOURCE_COUNT))
 		return 0;
 	p->attempt = 0;
 	p->reserved = 0;

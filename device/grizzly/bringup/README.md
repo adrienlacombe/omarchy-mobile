@@ -1118,6 +1118,26 @@ independently. New binding is refused during withdrawal or while old
 identity cleanup remains, rather than assuming a same-pointer rebind
 is an admitted transition.
 
+**Retained resources.** After binding commit and outer PM settlement,
+`dc9_generation_transfer` validates every resource before tagging any
+of them with its generation. Only resolved live link users and MEMBER
+or SETTLED domain memberships qualify. Each record must originate from
+that generation's attempt. In-flight gets, dropped links and pending
+release records refuse transfer without partial mutation.
+
+The resource records remain in their original slots with unchanged
+IDs, keys, provider specifiers and cleanup events. Only their ownership
+changes. A live bound generation's settled memberships stop counting
+as pending probe work. Invalidation restores blocking. Raw membership
+and child records continue to block retirement and cleanup fences.
+
+An already committed invalidated generation may transfer its remaining
+settled records to finish the old success tail. This never restores
+current identity. Cleanup may start between transfer and that tail.
+The tail checks ownership tags while separate records retain the
+remaining cleanup obligations. Bound-time domain gets still need
+their own admission design; membership transfer alone grants no get.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

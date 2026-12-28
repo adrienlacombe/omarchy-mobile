@@ -14830,3 +14830,44 @@ sequence passed. No device access or new MMIO reads.
 Next extend and test transfer of settled links and domain membership
 to the bound generation, then separate debug reprobe's inner identity
 from outer PM debt. Keep frame-start masked.
+
+###### Offline retained-resource transfer after v115
+
+Added atomic validate-then-tag transfer from a successful probe attempt
+to its committed generation. Eligible records are resolved live link
+users and MEMBER or SETTLED domain memberships. Each retains its
+original attempt, resource identity and physical alias relationships.
+Outstanding PM, pending child work, unresolved links and other domain
+phases refuse transfer without changing any ownership tags.
+
+The success tail accepts transferred records instead of requiring
+their destruction. Settled resources of a bound generation permit
+normal live-use admission. Invalidation restores blocking. Raw resource
+records continue to prevent retirement and closure until original
+cleanup events and downstream children settle. Transfer also permits
+a committed invalidated generation to settle an old success tail
+without restoring current authority.
+
+**Verification.** Host Apple Clang ASan/UBSan model suite passed with
+the saved v115 sequence. New retained-resource tests passed on ARM64
+Linux. The phase matrix covers all nine domain phases before and
+after invalidation. Additional cases cover atomic mixed-link refusal,
+shared-key alias cleanup, copied owner, stale tokens, outstanding PM
+and cleanup beginning before the outer success tail returns.
+
+Nine independent sanitizer cases passed. A replay of three selected
+Linux `354d0a8ac` probe functions passed all 24 cases, including
+four success transfers with live link and domain membership created
+by the probe callback mock. Invalidation restored blocking and normal
+cleanup events generated independently acknowledged supplier/domain
+children before retirement.
+
+**Limits.** Effects, locks, memberships and acknowledgments are
+synthetic. This is not kernel integration or hardware proof.
+The accounting handoff does not grant new domain gets after the
+probe tail. Cleanup may start after transfer but before tail return
+because its independent records remain pinned.
+
+Next separate debug reprobe's inner incarnation from the surviving
+outer PM interval and test transfer or cleanup of each incarnation's
+resources. Keep frame-start masked. No new MMIO reads or device access.

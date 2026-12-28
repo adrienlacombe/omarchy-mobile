@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Retained-resource transfer](TRIALS-M1.md#offline-retained-resource-transfer-after-v115)
+now lets settled link and domain memberships survive the probe tail
+under bound-generation ownership. Cleanup records and downstream
+work still block retirement. Keep frame-start masked.
+
 [Typed probe replay](TRIALS-M1.md#offline-typed-probe-replay-after-v115)
 covered success, early failure and direct bind. Successful retained
 resources need transfer to bound ownership before the probe tail can

@@ -210,6 +210,7 @@ dc9_link_begin(struct dc9_owner *o, unsigned long long b, unsigned long long a,
 
 		if (!u->id) {
 			u->key = key;
+			u->attempt = a;
 			return u->id = ++o->serial;
 		}
 	}
@@ -320,6 +321,7 @@ dc9_attach_begin(struct dc9_owner *o, unsigned long long b, unsigned long long a
 	}
 	if (!slot)
 		return 0;
+	slot->attempt = a;
 	slot->provider = provider;
 	slot->spec = spec;
 	return slot->id = ++o->serial;

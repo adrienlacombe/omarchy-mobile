@@ -116,7 +116,7 @@ struct dc9_producer {
 
 /* Typed reservations cannot be retired through generic PM completion. */
 struct dc9_link_use {
-	unsigned long long id, key;
+	unsigned long long id, key, attempt, generation;
 	int resolved, dropped, release_pending, early;
 };
 
@@ -126,7 +126,7 @@ enum dc9_attachment_phase {
 };
 
 struct dc9_attachment {
-	unsigned long long id, provider;
+	unsigned long long id, provider, attempt, generation;
 	unsigned int spec;
 	enum dc9_attachment_phase phase;
 };
@@ -257,11 +257,41 @@ static inline int dc9_identity_present(const struct dc9_owner *o)
 	return o->generations[0].id || o->generations[1].id;
 }
 
+static inline int dc9_retained_live(const struct dc9_owner *o, unsigned long long g)
+{
+	for (int i = 0; i < 2; i++)
+		if (g && o->generations[i].id == g && o->generations[i].phase == DC9_GEN_BOUND)
+			return 1;
+	return 0;
+}
+
+/* Transferred live memberships permit normal use, while their original
+ * records still retain all closure and cleanup obligations.
+ */
+static inline int dc9_probe_resources_pending(const struct dc9_owner *o)
+{
+	for (int i = 0; i < 2; i++) {
+		const struct dc9_link_use *u = &o->probe.links[i];
+
+		if (u->id && !(dc9_retained_live(o, u->generation) &&
+		    u->resolved && !u->dropped && !u->release_pending && !u->early))
+			return 1;
+	}
+	for (int i = 0; i < 3; i++) {
+		const struct dc9_attachment *d = &o->probe.domains[i];
+
+		if (d->id && !(dc9_retained_live(o, d->generation) &&
+		    (d->phase == DC9_MEMBER || d->phase == DC9_SETTLED)))
+			return 1;
+	}
+	return 0;
+}
+
 static inline int dc9_probing(const struct dc9_owner *o)
 {
 	return dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
 	       o->probe.worker.id ||
-	       dc9_resources_pending(&o->probe);
+	       dc9_probe_resources_pending(o);
 }
 
 static inline int dc9_live(const struct dc9_scanout *s, unsigned long long lease)
