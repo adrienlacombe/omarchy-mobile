@@ -14479,3 +14479,52 @@ The model tests separate producer coverage with synthetic callbacks.
 Next replay actual asynchronous scheduling, cancellation and callback
 completion to locate the required handoff. No new MMIO reads, device
 access or live driver changes. Keep frame-start masked.
+
+###### Offline asynchronous probe replay after v115
+
+**Scope.** Replayed selected Linux `354d0a8ac` functions with the
+`97a7c53` ownership model under Clang ASan and UBSan. All 55 cases
+passed twice, including controls that deliberately omit ownership.
+Locks, scheduling cuts, PM, references and callback outcomes were
+simulated. The four harnesses test separate boundaries. They neither
+establish concurrent platform reachability nor confirm hardware state.
+
+**Scheduling (10).** In `kernel/async.c`, allocation failure or
+overload can run the callback inline outside the pending list. Queued
+work can also finish before the scheduling caller returns. A wait for
+cookie C can pass while C itself remains pending. Close admission
+before draining. Reserve distinct caller and callback holds before
+publication, release the caller after return and reclaim an unused
+callback hold only on explicit refusal of a no-call submission.
+
+**Device attach (22).** In `drivers/base/dd.c` and
+`drivers/base/bus.c`, the first scan takes a device reference before
+unlock and schedules after unlock. The second scan can outlive the
+deferred worker. Dead and claimed devices skip the scan but still owe
+the final put. A live device requests parent power before rechecking
+matches, even when the match has disappeared. Model withdrawal alone
+did not prevent this request in the unguarded helper. Omitting its
+hold let the link fence start with the callback pending.
+
+**Driver attach (13).** In `drivers/base/dd.c`, clearing the pending
+driver pointer precedes probe and the final put. Single-device detach
+left queued work outstanding. Driver-wide detach synchronized queued
+work for the async driver. A synthetic drain before publication missed
+the callback. This does not demonstrate an unregister race since bus
+removal also excludes the driver from enumeration.
+
+**Bus interfaces (8).** In `drivers/base/bus.c`, both probing and
+independent interface registration ignored add errors. Registration
+injected after the removal callbacks unlocked but before list deletion
+saw one add without a matching remove. Gate each path independently,
+account for child work before return and drain outside the bus mutex.
+
+**Next model change.** A generic link hold blocks cleanup but also
+blocks ordinary probe admission. A late match deferral cannot reserve
+against the finished worker attempt. Give each callback a binding and
+single-use identity. Atomically authorize an attempt before parent or
+supplier PM, reject stale or withdrawn activation while allowing owed
+puts, and transfer any retry or downstream work before callback release.
+Keep the callback covered through its final put and return. Test both
+completion orders, inline recursion, withdrawal and ticket exhaustion.
+Keep frame-start masked. No new MMIO reads or device access.

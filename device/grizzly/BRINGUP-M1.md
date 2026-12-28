@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Asynchronous probe replay](TRIALS-M1.md#offline-asynchronous-probe-replay-after-v115)
+found that the parent power request can precede a second match even
+after the deferred worker finishes. Track the scheduling caller and
+callback independently and check admission before parent activation.
+Keep display consumers unpublished and frame-start masked.
+
 [Deferred worker ownership](TRIALS-M1.md#offline-deferred-worker-ownership-after-v115)
 now spans dequeue through the final device put in the offline model.
 Real asynchronous probe and interface callbacks still need independent
