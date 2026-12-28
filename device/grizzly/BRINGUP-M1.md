@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Typed probe replay](TRIALS-M1.md#offline-typed-probe-replay-after-v115)
+covered success, early failure and direct bind. Successful retained
+resources need transfer to bound ownership before the probe tail can
+finish. Debug reprobe also needs a fresh inner identity under outer PM.
+Keep frame-start masked.
+
 [Generation lifecycle](TRIALS-M1.md#offline-generation-lifecycle-after-v115)
 now has tested allocation, commit, invalidation and retirement in the
 offline model. Typed PM and teardown derive authority from generation

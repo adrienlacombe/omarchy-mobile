@@ -14783,3 +14783,50 @@ Next replay actual probe success, early failure and direct-bind
 publication using the typed identity path, including invalidation
 during consumer unbind and debug reprobe. Keep frame-start masked.
 No new MMIO reads or device access.
+
+###### Offline typed probe replay after v115
+
+**Probe paths.** Replayed selected Linux `354d0a8ac` functions
+`__driver_probe_device`, `really_probe` and
+`device_unbind_cleanup` from `drivers/base/dd.c` with typed
+generation helpers. All 24 schedules passed under Apple Clang ASan
+and UBSan. They covered success, pinctrl, callback, group and sysfs
+failure, residual devres, global deferral, missing supplier, dead,
+unregistered and unready device states, with and without a parent.
+Negative parent get_sync still received its balancing put.
+
+The harness allocated provisional identity outside the wrapper.
+Supplier and parent PM mocks used typed gets and balancing puts.
+The bound-publication mock committed identity. Driver clear invalidated
+it. Early failure before assignment still required the adapter to
+invalidate the provisional record and settle the outer PM interval.
+The successful path assumed no retained link or domain membership.
+It does not establish full bound-resource ownership.
+
+**Direct bind.** Five schedules passed under sanitizers using actual
+`driver_sysfs_add`, `driver_bound` and `device_bind_driver`.
+A simulated generation hook committed after the already-bound guard
+and before publication. Three sysfs failure sites returned without
+clearing the assigned driver pointer. The caller therefore cleared
+and invalidated it before settling the failed attempt. Invalidation
+during bound notification before outer return still allowed the old
+success tail to settle. Typed admission rejected repeated binding
+before sysfs effects. A raw repeated-helper control reached those
+effects before the later already-bound guard.
+
+**Confirmed model limits.** Two additional sanitizer controls showed
+that retained successful domain membership blocks
+`dc9_generation_tail`, and debug reprobe cannot allocate a fresh
+inner identity while the old attempt and outer PM survive. Neither
+control relaxed a guard. Resources need transfer from attempt to
+bound-generation ownership. Debug reprobe needs separate outer-PM
+and inner-incarnation lifetimes, rather than reusing an old identity.
+
+**Evidence boundary.** Hooks, PM, references and effect outcomes were
+simulated. The replays do not establish live driver readiness or
+hardware behavior. The full existing model suite and saved v115
+sequence passed. No device access or new MMIO reads.
+
+Next extend and test transfer of settled links and domain membership
+to the bound generation, then separate debug reprobe's inner identity
+from outer PM debt. Keep frame-start masked.
