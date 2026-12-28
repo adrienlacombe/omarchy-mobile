@@ -7,6 +7,11 @@
 #error "Rollback schedules require assertions"
 #endif
 typedef unsigned long long token;
+static int publish_list(struct dc9_names *names,struct dc9_registry *r,token e)
+{
+	token n=dc9_name_reserve(names,r,e,1,"display");
+	return n && dc9_name_publish(r,e,n) && dc9_list_publish(r,e);
+}
 struct fixture {struct dc9_owner o;token b,admit,issuer,cb,a,outer,g,c;};
 static void enroll(struct dc9_registry *r,token e,struct fixture *v,int live)
 {
@@ -59,6 +64,7 @@ static void events(struct dc9_rollback *rb,token t,int group)
   assert(dc9_rollback_step(rb,t,DC9_RB_DELIST));
  }
  assert(dc9_rollback_terminal(rb,t));
+ assert(dc9_name_withdraw(rb->registry,rb->epoch,rb->registry->name_id));
  assert(dc9_rollback_lookup_closed(rb,t));
  assert(dc9_rollback_preput(rb,t));
  assert(dc9_rollback_step(rb,t,DC9_RB_KOBJ));
@@ -69,9 +75,9 @@ static void events(struct dc9_rollback *rb,token t,int group)
 }
 static void pending(int group,int handoff)
 {
- struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;struct fixture v[2]={0};
+ struct dc9_names names={0};struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;struct fixture v[2]={0};
  token e=dc9_registry_open(&r,8);enroll(&r,e,&v[0],1);enroll(&r,e,&v[1],0);
- assert(dc9_list_publish(&r,e));
+ assert(publish_list(&names,&r,e));
  token caller=handoff?dc9_registry_admit(&r,e,&v[1].o,v[1].b):0;
  token t=dc9_rollback_begin(&rb,&r,e,group?DC9_RB_GROUP:DC9_RB_MODULE,caller,-EIO,1);
  assert(t&&!dc9_rollback_enter(&rb,t));
@@ -105,9 +111,10 @@ static void pending(int group,int handoff)
 }
 static void early(int which)
 {
- struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
+ struct dc9_names names={0};struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
  token e=dc9_registry_open(&r,8);
  enum dc9_rollback_site kind=which==0?DC9_RB_EARLY_NONE:which==1?DC9_RB_EARLY_BUS:DC9_RB_EARLY_KOBJ;
+ if(which==2)assert(dc9_name_reserve(&names,&r,e,1,"display"));
  token t=dc9_rollback_begin(&rb,&r,e,kind,0,-EIO,0);assert(t);
  assert(dc9_rollback_enter(&rb,t));
  if(which==2){
@@ -122,8 +129,8 @@ static void early(int which)
 }
 static void unknown(int partial)
 {
- struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
- token e=dc9_registry_open(&r,8);assert(dc9_list_publish(&r,e));
+ struct dc9_names names={0};struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
+ token e=dc9_registry_open(&r,8);assert(publish_list(&names,&r,e));
  token t=dc9_rollback_begin(&rb,&r,e,DC9_RB_MODULE,0,-EIO,0);
  assert(t);
  if(partial)assert(dc9_rollback_enter(&rb,t)&&dc9_rollback_step(&rb,t,DC9_RB_DETACH));
@@ -134,8 +141,8 @@ static void unknown(int partial)
 }
 static void attach_failure(void)
 {
- struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
- token e=dc9_registry_open(&r,8);assert(dc9_list_publish(&r,e));
+ struct dc9_names names={0};struct dc9_registry r={0};struct dc9_rollback rb={0};int out=0;
+ token e=dc9_registry_open(&r,8);assert(publish_list(&names,&r,e));
  token t=dc9_rollback_begin(&rb,&r,e,DC9_RB_ATTACH,0,-EIO,0);
  assert(t&&dc9_rollback_enter(&rb,t));
  struct dc9_rollback copy=rb;
@@ -145,6 +152,7 @@ static void attach_failure(void)
  assert(dc9_rollback_delist(&rb,t));
  assert(dc9_rollback_terminal(&rb,t));
  assert(dc9_rollback_step(&rb,t,DC9_RB_DELIST));
+ assert(dc9_name_withdraw(&r,e,r.name_id));
  assert(dc9_rollback_lookup_closed(&rb,t));
  assert(dc9_rollback_preput(&rb,t));
  assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
@@ -153,8 +161,8 @@ static void attach_failure(void)
 }
 static void exhausted(void)
 {
- struct dc9_registry r={0};struct dc9_rollback rb={0};
- token e=dc9_registry_open(&r,8);assert(dc9_list_publish(&r,e));r.serial=~0ULL;
+ struct dc9_names names={0};struct dc9_registry r={0};struct dc9_rollback rb={0};
+ token e=dc9_registry_open(&r,8);assert(publish_list(&names,&r,e));r.serial=~0ULL;
  assert(!dc9_rollback_begin(&rb,&r,e,DC9_RB_MODULE,0,-EIO,0));
  assert(!rb.id&&!r.rollback_hold&&r.phase==DC9_REG_OPEN);
 }

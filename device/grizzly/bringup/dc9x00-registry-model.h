@@ -14,6 +14,8 @@ enum dc9_registry_phase { DC9_REG_EMPTY, DC9_REG_OPEN, DC9_REG_CLOSING };
 enum dc9_list_phase { DC9_LIST_NONE, DC9_LIST_VISIBLE, DC9_LIST_WITHDRAWN };
 struct dc9_registry {
 	struct dc9_registry *self;
+	struct dc9_names *names;
+	unsigned long long name_id;
 	unsigned long long serial, epoch, driver, rollback_hold;
 	enum dc9_registry_phase phase;
 	enum dc9_list_phase list;
@@ -36,17 +38,6 @@ static inline unsigned long long dc9_registry_open(struct dc9_registry *r, unsig
 	    r->uncertain || !driver || r->serial==~0ULL) return 0;
 	r->self=r; r->driver=driver; r->phase=DC9_REG_OPEN;
 	return r->epoch=++r->serial;
-}
-/* One publication per failed-registration epoch. Reserve its storage
- * before exposing the node. Reader debt survives activation closure and
- * is deliberately independent of the issuer drain needed to start delist.
- */
-static inline int dc9_list_publish(struct dc9_registry *r, unsigned long long epoch)
-{
-	if(!dc9_registry_valid(r,epoch) || r->uncertain ||
-	   r->phase!=DC9_REG_OPEN || r->list!=DC9_LIST_NONE)return 0;
-	r->list=DC9_LIST_VISIBLE;
-	return 1;
 }
 /* Explicit starts reserve before touching start->p under external lifetime
  * protection. Head walkers reserve under selection exclusion before borrowing
@@ -202,7 +193,7 @@ static inline int dc9_registry_drained(const struct dc9_registry *r, unsigned lo
 /* Releases modeled registry pins only. Physical shutdown has separate proof. */
 static inline int dc9_registry_retire(struct dc9_registry *r, unsigned long long epoch)
 {
-	if(r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
+	if(r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
 	   !dc9_registry_drained(r,epoch)) return 0;
 	for(int i=0;i<4;i++) {
 		if(r->owners[i].id) r->owners[i].owner->registry_hold=0;

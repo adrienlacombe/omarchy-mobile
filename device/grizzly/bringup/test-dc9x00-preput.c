@@ -8,17 +8,22 @@
 #endif
 
 typedef unsigned long long token;
+static int publish_list(struct dc9_names *names,struct dc9_registry *r,token e)
+{
+	token n=dc9_name_reserve(names,r,e,1,"display");
+	return n && dc9_name_publish(r,e,n) && dc9_list_publish(r,e);
+}
 enum evidence { DELIST_RETURN, FINAL_USE, START_EXIT, HEAD_EXIT, LOOKUP, COUNT };
 
 /* Cursor tickets also protect the external borrow before acquisition
  * and after node release. Their final ACK can lag the terminal hook. */
 static void replay(const enum evidence order[COUNT], int delayed)
 {
-	struct dc9_registry r={0};
+	struct dc9_names names={0};struct dc9_registry r={0};
 	struct dc9_rollback rb={0};
 	token e=dc9_registry_open(&r,8);
 	assert(!dc9_rollback_begin(&rb,&r,e,DC9_RB_ATTACH,0,-EIO,delayed));
-	assert(dc9_list_publish(&r,e));
+	assert(publish_list(&names,&r,e));
 	assert(!dc9_list_publish(&r,e));
 	assert(!dc9_rollback_begin(&rb,&r,e,DC9_RB_EARLY_KOBJ,0,-EIO,delayed));
 	token start=dc9_list_get(&r,e,1);
@@ -63,6 +68,7 @@ static void replay(const enum evidence order[COUNT], int delayed)
 			break;
 		}
 		case LOOKUP:
+			assert(dc9_name_withdraw(&r,e,r.name_id));
 			assert(dc9_rollback_lookup_closed(&rb,t));
 			assert(!dc9_rollback_lookup_closed(&rb,t));
 			break;
@@ -79,7 +85,7 @@ static void replay(const enum evidence order[COUNT], int delayed)
 	assert(dc9_rollback_return(&rb,t,-EIO));
 	assert(dc9_rollback_finish(&rb,t,&out) && out==-EIO);
 	token fresh=dc9_registry_open(&r,8);
-	assert(fresh && fresh!=e && dc9_list_publish(&r,fresh));
+	assert(fresh && fresh!=e && publish_list(&names,&r,fresh));
 	token next=dc9_list_get(&r,fresh,0);
 	assert(next && !dc9_list_put(&r,e,next) && !dc9_list_put(&r,fresh,head));
 	assert(!dc9_rollback_terminal(&rb,t));
@@ -104,10 +110,10 @@ static int permute(enum evidence *order,int depth,unsigned used)
 
 static void capacity(void)
 {
-	struct dc9_registry r={0};
+	struct dc9_names names={0};struct dc9_registry r={0};
 	struct dc9_rollback rb={0};
 	token e=dc9_registry_open(&r,8), readers[8];
-	assert(!dc9_list_get(&r,e,0) && dc9_list_publish(&r,e));
+	assert(!dc9_list_get(&r,e,0) && publish_list(&names,&r,e));
 	for(int i=0;i<8;i++) {
 		readers[i]=dc9_list_get(&r,e,i%2);
 		assert(readers[i]);
@@ -119,6 +125,7 @@ static void capacity(void)
 	for(int i=0;i<8;i++)assert(dc9_list_put(&r,e,readers[i]));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_DELIST));
 	assert(dc9_rollback_terminal(&rb,t));
+	assert(dc9_name_withdraw(&r,e,r.name_id));
 	assert(dc9_rollback_lookup_closed(&rb,t));
 	assert(dc9_rollback_preput(&rb,t));
 	assert(dc9_rollback_unknown(&rb,t));

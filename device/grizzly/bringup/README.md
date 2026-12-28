@@ -1289,6 +1289,29 @@ releases also differ. Early failures use the acquired-resource plan
 supplied by the adapter. Logged bus-group/bind-attribute errors that
 return success must not trigger fatal rollback.
 
+**Driver-name ownership.** Use one persistent [name table](dc9x00-lookup-model.h)
+shared by competing registrations under the same exclusion as registry
+closure. Reserve the stable bus and effective name before duplicate
+detection. Refusal blocks registration. Treat absent keys as immediate
+guarded misses with no outstanding raw search. Never substitute a
+miss for a busy name. The model copies up to 63 bytes and maps slash
+to exclamation mark. It has four slots, each with eight searches and
+eight retained users. Exhaustion refuses new work.
+
+Call `dc9_name_publish` before possible kset exposure. A never-exposed
+attempt stays reserved. Report `dc9_name_withdraw` after confirmed
+withdrawal, including internal leave on add failure. A reservation
+survives withdrawal until the original caller finishes rollback.
+
+Reserve each lookup before search. Record a hit against the same
+incarnation and reserve each child before sharing the pointer. Keep
+the issuer through its last direct use and handoffs, then end it.
+Release each child separately after last use. Closure or withdrawal
+prevents new searches and transfers. An earlier search may still report
+a hit and unwind. Unknown disposition must retain ownership. The
+adapter must supply truthful publication and withdrawal receipts,
+cover all callers and prevent untracked access. No kernel hooks run.
+
 For failed registration, reserve `dc9_list_publish` before exposing a
 driver-list node. Protect an explicit starting pointer externally and
 reserve a reader ticket before dereferencing it. Stop new explicit
@@ -1302,7 +1325,7 @@ since detaching the node can be necessary for a reader to finish.
 Arm `dc9_rollback_delist` before dispatch. Record DELIST after return
 and `dc9_rollback_terminal` after the final node access, in either order.
 Both prevent new borrows. Outstanding external tickets may outlive
-node use. Separately certify lookup exclusion and drain, including for
+node use. Separately check lookup exclusion and drain, including for
 early kobject failure without list publication. Obtain one-shot
 `dc9_rollback_preput` permission before the private reference drop.
 On refusal pause at that boundary, preserving the existing plan and

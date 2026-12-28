@@ -15762,3 +15762,41 @@ Next replace the opaque lookup receipt in the offline model with
 publication disposition, issuer and retained-user tracking, and a
 same-name reuse guard. Keep frame-start masked. No new MMIO reads
 or device access.
+
+###### Offline driver name ownership after v115
+
+The failed-registration model now checks three conditions. Closing
+the registry or withdrawing the name stops new searches and pointer
+transfers. An admitted search can report a late hit, but every
+search and retained user must finish before the private reference
+drop. The effective name remains reserved on that bus until the
+original caller returns and the epoch retires. Raw retirement cannot
+discard a reservation. The model checks storage release separately
+from worker join and preserves the original error.
+
+The shared table binds each reservation to the registry address,
+epoch and a non-reused table identity. A never-exposed name and a
+withdrawn name are distinct. A transiently published name needs a
+withdrawal receipt even on early kobject failure. The table also
+covers effective-name aliases and refuses overlong keys and exhausted
+capacity.
+
+Apple Clang ASan/UBSan passed the full host suite with saved v115
+input. New tests covered 240 inline and delayed transient lookup
+orders, both orders of child completion and withdrawal on a listed
+driver, late hits, aliases, equal numeric epochs on different
+registries, stale tickets, uncertain cleanup and capacity limits.
+ARM64 Linux passed the lookup, reader, rollback and join suites.
+
+A private sanitizer replay used the pinned Linux `354d0a8ac`
+driver_find and kset_find_obj bodies in 120 combinations plus two
+controls. Closure at eight boundaries exercised pending return,
+transfer and last use. The harness kept storage live and simulated
+locks and withdrawal. A raw lookup outside the model could still
+find a published name. Real integration requires a common namespace
+and complete caller coverage.
+
+Next examine how to interpose before publication and duplicate
+detection without blocking the registering caller itself. Normal
+unregister and sysfs work still need separate coverage. Keep
+frame-start masked. No new MMIO reads or device access.

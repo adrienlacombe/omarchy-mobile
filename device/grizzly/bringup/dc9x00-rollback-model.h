@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #ifndef GRIZZLY_DC9X00_ROLLBACK_MODEL_H
 #define GRIZZLY_DC9X00_ROLLBACK_MODEL_H
-#include "dc9x00-registry-model.h"
+#include "dc9x00-lookup-model.h"
 
 enum dc9_rollback_site {
 	DC9_RB_EARLY_NONE, DC9_RB_EARLY_BUS, DC9_RB_EARLY_KOBJ,
@@ -42,6 +42,10 @@ static inline unsigned long long dc9_rollback_begin(struct dc9_rollback *rb,
 	   (site>=DC9_RB_ATTACH ? r->list!=DC9_LIST_VISIBLE : r->list!=DC9_LIST_NONE) ||
 	   error < -4095 || (delayed!=0 && delayed!=1) ||
 	   r->serial > ~0ULL - (delayed ? 2ULL : 1ULL)) return 0;
+	struct dc9_name *name=dc9_name_find(r,epoch,r->name_id);
+	if(site>=DC9_RB_EARLY_KOBJ && !name)return 0;
+	if(site<DC9_RB_EARLY_KOBJ && r->name_id &&
+	   (!name || name->phase!=DC9_RESERVED))return 0;
 	if(caller_issuer) {
 		int found=0;
 		for(int i=0;i<8;i++)if(r->issuers[i].id==caller_issuer)found=1;
@@ -146,12 +150,11 @@ static inline int dc9_rollback_terminal(struct dc9_rollback *rb,unsigned long lo
 	rb->terminal=1;
 	return 1;
 }
-/* Adapter certifies independent lookup exclusion and outstanding user
- * drain, including transient exposure on early kobject failure. */
+/* Validate the recorded publication disposition and every last use. */
 static inline int dc9_rollback_lookup_closed(struct dc9_rollback *rb,unsigned long long id)
 {
 	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->lookup_closed ||
-	   rb->site<DC9_RB_EARLY_KOBJ)return 0;
+	   rb->site<DC9_RB_EARLY_KOBJ || !dc9_name_quiet(rb->registry,rb->epoch))return 0;
 	rb->lookup_closed=1;
 	return 1;
 }
@@ -163,7 +166,7 @@ static inline int dc9_rollback_preput(struct dc9_rollback *rb,unsigned long long
 	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->put_started ||
 	   dc9_rollback_expected(rb)!=DC9_RB_KOBJ || !rb->lookup_closed ||
 	   !dc9_registry_drained(rb->registry,rb->epoch) ||
-	   !dc9_list_quiet(rb->registry))return 0;
+	   !dc9_list_quiet(rb->registry) || !dc9_name_quiet(rb->registry,rb->epoch))return 0;
 	if(rb->site>=DC9_RB_ATTACH &&
 	   (!rb->terminal || rb->registry->list!=DC9_LIST_WITHDRAWN))return 0;
 	rb->put_started=1;
@@ -209,11 +212,18 @@ static inline int dc9_rollback_finish(struct dc9_rollback *rb,unsigned long long
 	if(!out || !dc9_rollback_valid(rb,id) || !rb->returned ||
 	   !dc9_registry_drained(rb->registry,rb->epoch))return 0;
 	int error=rb->saved_error;
-	rb->registry->rollback_hold=0;
-	if(!dc9_registry_retire(rb->registry,rb->epoch)) {
-		rb->registry->rollback_hold=id;
+	/* Hold namespace exclusion across retirement and slot release. */
+	struct dc9_registry *r=rb->registry;
+	struct dc9_name *name=dc9_name_find(r,rb->epoch,r->name_id);
+	if(r->name_id && !dc9_name_quiet(r,rb->epoch))return 0;
+	r->name_id=0;
+	r->rollback_hold=0;
+	if(!dc9_registry_retire(r,rb->epoch)) {
+		if(name)r->name_id=name->id;
+		r->rollback_hold=id;
 		dc9_rollback_unknown(rb,id);return 0;
 	}
+	if(name)*name=(struct dc9_name){0};
 	rb->id=0;
 	*out=error;
 	return 1;
