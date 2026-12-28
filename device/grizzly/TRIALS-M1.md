@@ -15038,3 +15038,83 @@ Next investigate a typed suspended continuation using this per-link
 ledger, preserving callback and object ownership through publication,
 claim, cancellation and final outer unwind. Keep frame-start masked.
 No new MMIO reads or device access.
+
+###### Offline typed continuation after v115
+
+**Transfer boundary.** Pinned Linux `354d0a8ac` has no suspended-probe
+continuation. In `drivers/base/dd.c`, return from really_probe runs
+outer idle and puts; the next wrapper handles deferred admission and
+probe_count; the async helper unlocks, logs through the driver pointer
+and puts the device. A suspend result needs explicit transfer across
+each applicable epilogue before the old helper can return.
+
+Record caller kind. Ordinary driver_probe_device increments probe_count,
+while manual device_driver_attach invokes the inner wrapper without
+that increment. A continuation cannot blindly inherit a decrement.
+Preserve device, driver and module lifetimes independently of IDs.
+
+**Candidate record.** Capture owner binding, outer ID, active attempt,
+invalid inner generation, original callback, parent acquisition,
+per-link supplier acquisition IDs and a fresh continuation serial.
+Reserve before publication. Keep publisher, ownership-transfer,
+helper-return and worker-claim acknowledgments separate. A worker
+claimed inline cannot resume while its publisher could still perform
+the old epilogue. It also cannot wait inline for that publisher to
+return. An explicit later wake or requeue mechanism is necessary.
+
+A claimed worker rechecks pinned device and binding state under device
+serialization, confirms old inner cleanup and revalidates the required
+supplier set. Only then may it resume or unwind. The existing generic
+async start and callback completion helpers cannot express this
+same-attempt transfer. Ordinary failed-probe retry creates fresh
+outer PM ownership instead.
+
+**Per-link authority.** A surviving quiet caller-owned OWED acquisition
+can represent an outstanding reference. A removed acquisition may
+already be worker-owned, balanced and retired. Retirement establishes
+settlement, not a held reference. Missing slots must not be interpreted
+as old authority, nor may a replacement link reuse it. Preserve
+settlement receipts or explicit history for captured IDs, and acquire
+fresh admitted holds where required before any resumed effect.
+An empty cleanup predicate alone does not establish supplier power.
+
+**Cancellation and unregister.** Before transfer, canceled unclaimed
+work leaves the original caller responsible. After transfer, queued
+cancellation must assign final unwind to a specific live actor.
+After claim, cancellation is cooperative worker unwind. Unknown
+publication, transfer or put disposition stays pinned. Never delete
+the only actor able to perform owed puts.
+
+In `drivers/base/dd.c`, driver_detach drains the kernel async domain
+and then traverses already-bound devices. A continuation moved to
+another queue before binding can escape both. Its registry therefore
+needs admission closure, drain and cancellation integrated with driver
+unregister before module bookkeeping and driver kobject release in
+`drivers/base/bus.c`. An object reference alone is insufficient to
+prevent stale activation.
+
+**Next model step.** Add a typed continuation record with separate
+publication, transfer and old-helper-return acknowledgments. Begin
+with resume refusal and cooperative unwind, including per-link
+surviving, removed and replaced acquisition receipts, caller-specific
+probe-count accounting and unregister closure. Establish the later
+wake protocol before claiming eventual restart. Keep frame-start
+masked. No new MMIO reads or device access.
+
+**Offline replay.** Eleven deterministic boundary schedules passed
+under Apple Clang ASan and UBSan. Eight retained-callback runs varied
+surviving or removed supplier acquisition, withdrawal and issuer-return
+order during delayed cleanup. Two future-callback controls exercised
+confirmed no-call and delivered work. A final uncertain-ledger case
+kept the outer record pinned.
+
+The original callback could not complete its active attempt, and a
+future generic callback could not start that same attempt. Removed-link
+settlement allowed debug-next admission without leaving a supplier
+usage hold; the existing outer-get helper then refused new acquisition
+after the first inner round. That admission is not evidence that
+required hardware suppliers remain powered.
+
+All completion, PM and link outcomes were synthetic. The replay tests
+existing API boundaries, not an implemented continuation or kernel
+suspend result. The full model suite and saved v115 sequence passed.

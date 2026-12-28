@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Typed continuation investigation](TRIALS-M1.md#offline-typed-continuation-after-v115)
+requires explicit callback-transfer and helper-return acknowledgments,
+per-link hold revalidation and unregister enrollment. Settled supplier
+debt alone cannot authorize resumed hardware access.
+Keep frame-start masked.
+
 [Supplier put ownership](TRIALS-M1.md#offline-per-link-supplier-ownership-after-v115)
 now distinguishes the caller's put from release-worker cleanup for
 each preactivation. Continuous power and resumable callback transfer
