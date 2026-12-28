@@ -13871,3 +13871,62 @@ was requested at 120.006233 s. USB saw one fixture. Fastboot recorded
 Volume Down and one B attempt, with retries falling from three to two.
 Stock A matched its enforcing D1 baseline. The strict flag check is
 unresolved, so the previous standalone is retained. No second attempt.
+
+###### Offline supplier activation after v114
+
+[The four gets](#attended-v114-dsi0-get-windows) establish **four
+named software resumes and three observed supplier traversals**.
+This distinction needs no additional SELinux permission. Keep
+`named_chain_confirmed=false`. Both snapshots still lack all four
+`runtime_pm` values.
+
+The saved D1 boot kernel matched the pinned image. In its
+`rpm_resume` supplier loop, a clear runtime-PM link bit skips the
+recursive get. The supplier continuation requires the set branch.
+Parent recursion uses a different call site. Compare Linux
+`drivers/base/power/runtime.c` (`rpm_get_suppliers`) and
+`drivers/base/core.c` (`runtime_pm_show`). Both test
+`DL_FLAG_PM_RUNTIME`. The 4 in E4 is independently `RPM_GET_PUT`,
+a call argument that alone says nothing about a link flag.
+
+For gets 1, 2 and 4 the ON stack has adjacent callback, supplier
+and parent continuations in unwind order. The same task sent the
+vote and received success inside the named index-zero resume.
+The controller's first power domain in the merged D1 tree is DSI0.
+Together these identify an enabled supplier edge **at traversal**.
+They cannot establish unchanged link objects or flags at either
+snapshot. The other three links do not inherit that inference.
+
+All four index-zero sequences had entry, resuming, active and
+return zero (E4 R0 A0 X0). Require the supplier's own result.
+An already-active shortcut or successful outer get alone is
+insufficient. Supplier return preceded controller callback entry
+by 1,627,292, 903,168, 882,890 and 862,213 ns respectively.
+Get 3 completed inside an existing ON interval. Its 1,771 ns
+resume is consistent with reuse of a powered domain. There was
+no send to trigger a stack, so its recursive call site and the
+holder of the vote remain open.
+
+Both saved copies agreed on all 123 diagnostic rows. Replaying
+the decoder reproduced the saved result. All 48 negative cases
+were rejected, covering missing records, broken continuation
+order, wrong get flags and unsuccessful index-zero returns.
+
+**Next passive test.** On the private trace instance, try a
+second stack trigger on the existing `rpm_resume` event filtered
+to `genpd:0:f600000.dc9x00`. D1 emits this entry trace from
+outlined code. Validate its own symbol and return site followed
+by adjacent supplier and parent continuations. Keep the ON
+callback classifier unchanged. Associate each stack with exactly
+one triggering row on the same CPU and task before filtering.
+Reject interposed same-CPU events, missing or duplicate stacks,
+unknown sites, loss, clipping and mismatched renderings. Budget
+both trigger streams, retain the ON and OFF controls and verify
+trigger cleanup. Export only classifications. Trigger availability
+and stack rendering on the target remain untested.
+
+Keep execution evidence separate from the strict snapshot gate.
+Neither proves electrical state, lasting ownership or safe release.
+Guard acquisition before probe and before reset or enable requests.
+Waiting for the controller callback is too late. Keep resources
+pinned and frame-start masked. No policy or MMIO changes.

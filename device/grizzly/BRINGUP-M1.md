@@ -9,7 +9,10 @@
 backend gets at nanosecond precision. Three ON pairs matched the
 index-zero supplier. The second enable completed without another
 vote. Link structure was stable, but SELinux denied the runtime flag
-reads. Strict identity remains open. Guard reset and enable before
+reads. [Execution evidence](TRIALS-M1.md#offline-supplier-activation-after-v114)
+shows four successful named resumes. Gets 1, 2 and 4 traversed a
+runtime-enabled supplier link. Get 3 lacks a stack at resume entry.
+Strict snapshot identity remains open. Guard reset and enable before
 backend acquisition and keep frame-start masked.
 
 [v113](TRIALS-M1.md#attended-v113-dsi0-supplier-identity) put all
