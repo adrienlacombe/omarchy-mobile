@@ -114,7 +114,32 @@ struct dc9_producer {
 	enum dc9_source source;
 };
 
+/* Typed reservations cannot be retired through generic PM completion. */
+struct dc9_link_use {
+	unsigned long long id, key;
+	int resolved, dropped, release_pending, early;
+};
+
+enum dc9_attachment_phase {
+	DC9_ATTACHING, DC9_MEMBER, DC9_GETTING, DC9_HELD, DC9_PUTTING,
+	DC9_SETTLED, DC9_REMOVED, DC9_ROLLBACK
+};
+
+struct dc9_attachment {
+	unsigned long long id, provider;
+	unsigned int spec;
+	enum dc9_attachment_phase phase;
+};
+
+struct dc9_probe {
+	unsigned long long attempt, retry;
+	int failed, published, reserved;
+	struct dc9_link_use links[2];
+	struct dc9_attachment domains[3];
+};
+
 struct dc9_owner {
+	struct dc9_probe probe;
 	struct dc9_producer producers[4];
 	enum dc9_source stage;
 	unsigned long long fence;
@@ -126,12 +151,23 @@ struct dc9_owner {
 	int shared, withdrawing, sealed, blocked;
 };
 
+static inline int dc9_resources_pending(const struct dc9_probe *p)
+{
+	return p->links[0].id || p->links[1].id || p->domains[0].id ||
+	       p->domains[1].id || p->domains[2].id;
+}
+
+static inline int dc9_probing(const struct dc9_owner *o)
+{
+	return o->probe.attempt || o->probe.retry || dc9_resources_pending(&o->probe);
+}
+
 static inline int dc9_live(const struct dc9_scanout *s, unsigned long long lease)
 {
 	const struct dc9_owner *o = s->domain;
 
 	return o && &o->scan == s && o->binding && !o->withdrawing &&
-	       !o->blocked && lease && (o->clients[0] == lease || o->clients[1] == lease);
+	       !o->blocked && !dc9_probing(o) && lease && (o->clients[0] == lease || o->clients[1] == lease);
 }
 
 static inline int dc9_producing(const struct dc9_owner *o, enum dc9_source source)
@@ -145,7 +181,7 @@ static inline int dc9_producing(const struct dc9_owner *o, enum dc9_source sourc
 
 static inline int dc9_pm_quiet(const struct dc9_owner *o)
 {
-	return !o->blocked && !o->fence && !dc9_producing(o, DC9_SOURCE_COUNT) &&
+	return !o->blocked && !dc9_probing(o) && !o->fence && !dc9_producing(o, DC9_SOURCE_COUNT) &&
 	       !o->work[0].id && !o->work[1].id &&
 	       (!o->withdrawing || (o->sealed && o->stage == DC9_SOURCE_COUNT));
 }

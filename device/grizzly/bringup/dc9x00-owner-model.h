@@ -34,7 +34,7 @@ static inline unsigned long long
 dc9_join(struct dc9_owner *o, unsigned long long binding, unsigned int config)
 {
 	if (!dc9_bound(o, binding) || o->blocked || o->withdrawing ||
-	    o->scan.pipe.stopping || !config || (o->config && config != o->config) ||
+	    dc9_probing(o) || o->scan.pipe.stopping || !config || (o->config && config != o->config) ||
 	    o->serial == ~0ULL || (!o->shared && (o->clients[0] || o->clients[1])))
 		return 0;
 	for (int i = 0; i < 2; i++) {
@@ -87,7 +87,8 @@ dc9_reserve_work(struct dc9_owner *o, unsigned long long binding, unsigned long 
 	    o->stage != DC9_LINK || o->fence || o->serial == ~0ULL)
 		return 0;
 	if (lease) {
-		if (!dc9_live(&o->scan, lease) || o->scan.pipe.scanout_hold)
+		if (!dc9_live(&o->scan, lease) || o->scan.pipe.scanout_hold ||
+		    dc9_producing(o, DC9_SOURCE_COUNT))
 			return 0;
 	} else if (o->scan.pipe.scanout_hold && !o->scan.pipe.stopping) {
 		return 0;
@@ -158,7 +159,8 @@ static inline int dc9_dispatch_work(struct dc9_owner *o, unsigned long long bind
 	struct dc9_delayed *work = dc9_pending(o, binding, id);
 
 	if (!work || work->running || work->finished || o->blocked ||
-	    (work->lease && (!dc9_live(&o->scan, work->lease) || o->scan.pipe.scanout_hold)))
+	    (work->lease && (!dc9_live(&o->scan, work->lease) || o->scan.pipe.scanout_hold ||
+			     dc9_producing(o, DC9_SOURCE_COUNT))))
 		return 0;
 	work->running = 1;
 	return 1;
@@ -238,7 +240,7 @@ static inline unsigned long long
 dc9_fence_begin(struct dc9_owner *o, unsigned long long binding, enum dc9_source source)
 {
 	if (!dc9_bound(o, binding) || !o->withdrawing || o->blocked || o->fence ||
-	    o->stage != source || source == DC9_SOURCE_COUNT || o->serial == ~0ULL ||
+	    dc9_probing(o) || o->stage != source || source == DC9_SOURCE_COUNT || o->serial == ~0ULL ||
 	    o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE ||
 	    o->scan.pipe.owner || o->scan.pipe.pinned || dc9_producing(o, source))
 		return 0;
@@ -269,7 +271,7 @@ static inline int dc9_fence_done(struct dc9_owner *o, unsigned long long binding
 static inline int dc9_seal(struct dc9_owner *o, unsigned long long binding)
 {
 	if (!dc9_bound(o, binding) || !o->withdrawing || o->sealed || o->blocked ||
-	    o->stage != DC9_SOURCE_COUNT || o->fence || dc9_producing(o, DC9_SOURCE_COUNT) ||
+	    dc9_probing(o) || o->stage != DC9_SOURCE_COUNT || o->fence || dc9_producing(o, DC9_SOURCE_COUNT) ||
 	    o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE)
 		return 0;
 	o->sealed = 1;

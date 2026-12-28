@@ -14347,3 +14347,36 @@ flow, without establishing that those conditions occurred on Grizzly.
 Next model failed attempts and per-attachment dispositions, including
 retry handoff and surviving links. No live driver changes, register
 reads or device access. Keep frame-start masked.
+
+###### Offline failed probe tracking after v115
+
+Extended the [ownership model](bringup/dc9x00-probe-model.h) for the
+[failed probe paths](#offline-failed-probe-closure-after-v115).
+Attempt failure, outer cleanup and retry publication are distinct.
+Unresolved calls, queued retries, link users and domain attachments
+block the first closure fence. Dispatch requires a fresh attempt
+identity and no residual work. A late successful get during withdrawal
+still owes one put. Generic PM completion cannot retire resource tickets.
+
+A surviving link needs separate evidence that every remaining user is
+gated. Failed registration with a pending release cannot take that path.
+Worker completion can precede the add result. Unlink alone does not
+complete domain detach. Distinguish proven absence, internal rollback,
+normal detach and unresolved membership even for identical probe errors.
+The model transfers downstream obligations before clearing reservations.
+Uncertain outcomes and failed transfers after side effects block reuse.
+
+**Offline checks.** Host, ASan and UBSan, and ARM64 Linux tests passed.
+The retry suite exercised 240 schedules plus seven controls. The 18
+resource cases included shared and independent links, early release,
+partial lists, skipped index zero, a balanced failed get, rollback and
+producer slot exhaustion. Nine isolated guard mutations failed as
+expected. Existing ownership tests and saved v115 acquisition replay
+also passed. The v115 rows do not supply failed probe evidence.
+
+One serialized attempt, two link calls, three virtual attachments and
+four external producer slots bound this simulation. It assumes trusted
+core reports, persistent external gates on surviving links and exclusion
+of nested reprobe. Next compare those assumptions with actual core
+unwind paths using injected failures and a mock owner adapter. Keep
+frame-start masked. No driver binding, new MMIO reads or device access.

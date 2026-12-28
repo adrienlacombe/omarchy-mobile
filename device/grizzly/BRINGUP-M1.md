@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Failed probe tracking](TRIALS-M1.md#offline-failed-probe-tracking-after-v115)
+now blocks premature retry and cleanup in the offline model. Real
+attempt admission, surviving link gates and domain rollback evidence
+still require core integration. Keep display consumers unpublished.
+
 [Failed probe closure](TRIALS-M1.md#offline-failed-probe-closure-after-v115)
 requires accounting outside the driver callback. A failed attach can
 hide unresolved cleanup, and a successful put can leave a supplier

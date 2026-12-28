@@ -998,6 +998,36 @@ Even a failed probe with no scanout requires a separate, fresh shutdown
 proof after seal and final departure. Forced loss or an uncertain put
 blocks reuse indefinitely. The model has no physical recovery authority.
 
+**Failed probes.** [The probe model](dc9x00-probe-model.h) serializes
+one failed attempt per physical owner. Reserve before the first parent
+or supplier access. Mark failure separately from the outer tail after
+idle, puts and deferred scheduling. Reserve at most one retry before
+publication. Early dispatch must wait for publication, tail and all
+outstanding resources and PM issuers. Start consumes the retry ticket
+and issues a fresh attempt under the lock. Withdrawal permits confirmed
+cancellation and late results, never a new attempt. Defer nested reprobe
+until the prior attempt drains. Force withdrawal if that gate is bypassed.
+
+Two link calls can share a physical incarnation key. Give each call a
+unique reservation and report no object only with core confirmation.
+A failed registration can still owe a release worker. For a unique
+object whose worker finishes first, record early release and retain the
+call until its matching result. Track downstream idle independently.
+A survivor acknowledgment requires every tracked use dropped and all
+other users independently gated through turnover. The external gate
+must cover future release or reactivation. Reserve again before reuse.
+
+Track up to three virtual attachments by provider and specifier. Keep
+internal rollback distinct from a normal detach. The latter requires
+both unlink and tail acknowledgment, including unregister where needed.
+Record one explicit get at most per member. Only successful gets owe a
+put. Confirm usage separately from suspend. Report an unresolved
+disposition as unknown, never as absence. Successful virtual attach,
+balanced put, normal detach tail and link release return downstream
+producer tickets. Settle each with `dc9_produced` after the corresponding
+work drains. Reserve other follow-on activity before retiring its parent.
+A failed transfer after an effect blocks the owner permanently.
+
 **Entry.** Serialize the shared transitions under one lock. Keep panel
 work, waits and hardware drain outside the lock. Use the shared entry
 points for flip and teardown. Do not separately submit or finish the
