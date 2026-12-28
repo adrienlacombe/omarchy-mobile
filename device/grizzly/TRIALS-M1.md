@@ -13333,3 +13333,42 @@ slot checks and unchanged payload verified. The initrd allowance
 ends at 0x891ba801 below the FDT at 0x8a000000. The recovery relay
 accepted 7,680 bytes and refused 7,681. The NV guard and 120-second
 return remain unchanged. No device run yet.
+
+###### Attended v110 reset power requests
+
+On 2026-12-28 one approved slot B attempt at fork revision `e550077`
+ran the [bounded collector](#offline-v110-reset-power-requests) on
+`6.12.81-android16-6-gf5369e7496cb-ab16467452-4k`. Both postclose
+resets placed the DSI0 ON send and reply inside synchronous BE runtime
+resume, before the parent DC callback. The replies led parent entry
+by 879 and 869 µs respectively. All six power get and resume results
+were zero. The decoder accepted 16 RP rows and all six DSI0 pairs
+from 84 platform events.
+
+After direct PHY shutdown, the OFF reply followed PHY return by
+1,591 µs. The next postclose had this ordering in microseconds
+relative to reset start. The ON sender and reset caller matched.
+
+| Event | Begin | End |
+| --- | ---: | ---: |
+| BE acquisition | −4,834 | −27 |
+| Synchronous resume inside BE | −4,829 | −33 |
+| DSI0 ON request and reply | −2,152 | −1,862 |
+| Parent DC resume callback | −993 | −125 |
+| FE acquisition | −24 | −3 |
+
+The last OFF request followed reset completion by 32,228 µs.
+This supports supplier activation during BE resume. The FE request
+came later. A vote cannot establish firmware ownership, electrical
+necessity or isolation. Account for the parent supplier path before
+enabling either driver. Keep resources pinned and frame-start masked.
+
+The CRTC fence signaled inside IRQ 387. The tagged direct console and
+new Android DropBox entry matched across the last 65,536 bytes and all
+61 frame, RP, PV, LP and DX rows. The Android copy omitted the early
+tag. Both fresh backups passed all nine checks. The NV guard covered
+five parents and nine targets. Both vendor boot readbacks and the
+131,027,802-byte payload verified. Warm return was requested at
+120.005766 s. Fastboot recorded Volume Down and one B attempt, with
+retries falling from three to two. Stock A matched its enforcing D1
+baseline. This closes the attended check.

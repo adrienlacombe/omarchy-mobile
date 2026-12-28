@@ -5,9 +5,10 @@
 
 ## Where it stands
 
-[v110](#v110-reset-power-requests) is ready for an attended check
-of whether the backend power get resumes the parent and its DSI0
-supplier before postclose reset. The cause remains unconfirmed.
+[v110](TRIALS-M1.md#attended-v110-reset-power-requests) placed DSI0
+ON inside synchronous backend resume before both parent callback
+entries. The later reply preceded reset by 1.862 ms. This supports
+supplier activation. Ownership and safe isolation remain open.
 
 [v109](TRIALS-M1.md#attended-v109-dsi0-vote-ordering) captured all
 six DSI0 vote pairs. An OFF reply followed PHY return by 1.447 ms.
@@ -102,6 +103,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v110 reset power requests
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v110-reset-power-requests).
 
 [Offline evidence](TRIALS-M1.md#offline-v110-reset-power-requests).
 One separately approved attempt only. Keep the driver unbound,
