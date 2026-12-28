@@ -13159,3 +13159,28 @@ reported Volume Down and one B attempt with retries falling from
 three to two. Stock A returned to its enforcing D1 baseline. No
 backup was created or rotated. The v108 images were never staged,
 so platform vote ordering remains unknown.
+
+###### Offline v108 rescue reader correction
+
+The [aborted rescue](#attended-v108-rescue-stopped-at-snapshot-validation)
+and v107 logs agree on every target's logical unit, partition number
+and size. The main disk changed from `sda` to `sdc`. The updated
+[reader](bringup/NV-STORE.md#d1-rescue-identity-after-disk-renumbering)
+checks the controller, common SCSI host, five distinct logical units
+and the exact D1 target assignments. The guard script is unchanged.
+
+Offline replay accepted all 120 disk assignments. In an isolated
+arm64 Linux test with synthetic sysfs, mount records and a pseudo-TTY,
+the old binary accepted the v107 layout and refused the v108 layout.
+The rebuilt binary completed PROBE and DONE for both and for the
+earlier devinfo renumbering. A misplaced logical unit failed before
+probe. A late mount or writable target failed the next probe. No real
+partition data was transferred.
+
+Two static builds matched. Only the reader payload changed among 15
+archive entries. The stock ramdisk prefix, four other images and
+sealed host tools matched the prior rescue. AVB and the saved slot
+and board layout checks passed. The initrd allowance ends at
+0x88fc4184 below the FDT at 0x8a000000. The 180-second rescue
+no-host return and the separate v108 120-second return are unchanged.
+Hardware acceptance and a fresh verified pair of backups remain open.

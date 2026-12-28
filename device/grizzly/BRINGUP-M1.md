@@ -7,7 +7,8 @@
 
 The [v108 rescue](TRIALS-M1.md#attended-v108-rescue-stopped-at-snapshot-validation)
 rejected a changed SCSI disk assignment before backup. Stock A
-recovered. Resolve reader identity checks before retrying the
+recovered. The [corrected rescue](TRIALS-M1.md#offline-v108-rescue-reader-correction)
+passed offline checks. Require fresh verified backups before the
 [platform vote capture](#v108-passive-platform-votes). The
 [platform audit](bringup/README.md#platform-isolation-after-v107)
 found no independent proof of physical isolation.
@@ -92,6 +93,9 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v108 passive platform votes
+
+Use the [LUN-aware rescue](bringup/NV-STORE.md#d1-rescue-identity-after-disk-renumbering).
+Verify the rebuilt bundle and retain the current v108 fixture unchanged.
 
 1. Check the [scope](TRIALS-M1.md#offline-v108-platform-vote-ordering)
    and run `python3 check-v101-build.py --v108 V107_DIR V108_DIR` from

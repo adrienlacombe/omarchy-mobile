@@ -74,3 +74,27 @@ This creates a verified standalone directory without writing to the
 phone. To create a compact copy from an existing standalone D1 rescue
 backup, use `compact` in place of `materialize` with a new destination.
 Both operations preserve their source. Neither renews backup freshness.
+
+## D1 rescue identity after disk renumbering
+
+Use a rescue built with the LUN-aware `stock-nv-reader.c` for the
+[next v108 attempt](../BRINGUP-M1.md#v108-passive-platform-votes).
+The five disk letters identify devices only within one guarded
+snapshot. Require each logical unit 0 through 4 exactly once under
+the same UFS controller and host. The eight main targets must stay
+on logical unit 0 and `devinfo` on logical unit 3. Each label has a
+fixed partition number and sector count on D1. A different layout
+requires separate qualification. Never substitute another partition
+because its size matches.
+
+Before serving a probe or transferring data, the reader still checks
+the live paths, device numbers, holders, read-only state, labels,
+sizes and mounts. The live partition number must also match. Changes
+during a session must fail closed. Keep the original guard and both
+backup verifications. Use the canonical absolute path of the private
+socket directory on macOS, resolving the temporary directory first.
+
+Run `python3 test-stock-nv-reader.py` and
+`python3 test-stock-nv-transport.py` from this directory offline.
+The reader replay uses synthetic paths and files. It does not open
+block devices or qualify the rescue on hardware.

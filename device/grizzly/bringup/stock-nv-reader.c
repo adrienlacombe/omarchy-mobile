@@ -53,25 +53,25 @@ static size_t entry_count;
 static const struct {
     const char *label;
     uint64_t sectors;
-    const char *parents;
+    unsigned lun;
+    unsigned partition;
 } allowed[] = {
-    { "persist", 262144, "a" },
-    { "nvdata", 409600, "a" },
-    { "nvram", 188416, "a" },
-    { "protect_f", 40960, "a" },
-    { "protect_s", 40960, "a" },
-    { "modemdp", 2048, "a" },
-    { "modem_a", 2840576, "a" },
-    { "modem_b", 2840576, "a" },
-    /* SCSI scan order put the same uniquely labeled devinfo on sdc1
-     * in one boot and sdd1 in another. Keep both positions bounded. */
-    { "devinfo", 16, "cd" },
+    { "persist", 262144, 0, 1 },
+    { "nvdata", 409600, 0, 7 },
+    { "nvram", 188416, 0, 8 },
+    { "protect_f", 40960, 0, 5 },
+    { "protect_s", 40960, 0, 6 },
+    { "modemdp", 2048, 0, 9 },
+    { "modem_a", 2840576, 0, 22 },
+    { "modem_b", 2840576, 0, 32 },
+    { "devinfo", 16, 3, 1 },
 };
 
 #define TARGET_COUNT (sizeof(allowed) / sizeof(allowed[0]))
 
 static const struct entry *targets[TARGET_COUNT];
-static const struct entry *parents[5];
+#define LUN_COUNT 5
+static const struct entry *parents[LUN_COUNT];
 
 /* Fixed stage names only: never put requests, partition data, or paths in kmsg. */
 static void reader_note(const char *stage, int error)
@@ -84,8 +84,11 @@ static void reader_note(const char *stage, int error)
         return;
     length = snprintf(line, sizeof(line), "<6>grizzly-nv-reader: stage=%s errno=%d\n",
                       stage, error);
-    if (length > 0 && (size_t)length < sizeof(line))
-        (void)write(fd, line, (size_t)length);
+    if (length > 0 && (size_t)length < sizeof(line)) {
+        /* Best effort only. Never retry a partial diagnostic. */
+        ssize_t written = write(fd, line, (size_t)length);
+        (void)written;
+    }
     (void)close(fd);
 }
 
@@ -196,7 +199,7 @@ static bool snapshot_row(char *line)
             int index = target_index(word[1]);
 
             if (index < 0 || targets[index] || entry->sectors != allowed[index].sectors ||
-                !strchr(allowed[index].parents, entry->name[2]))
+                partition != allowed[index].partition)
                 return false;
             entry->kind = TARGET;
             entry->label = allowed[index].label;
@@ -212,34 +215,65 @@ static bool snapshot_row(char *line)
     return true;
 }
 
+/* Disk letters follow scan order. Require a bijection between the five
+ * guarded disks and D1 LUNs on one controller and one SCSI host. */
 static bool snapshot_paths(void)
 {
+    const struct entry *by_lun[LUN_COUNT] = {0};
+    static const char controller[] = "/3c2d0000.ufs/host";
+    const char *path, *host;
+    char number[11];
+    uint64_t id;
+    size_t digits;
+
+    if (!parents[0])
+        return false;
+    path = parents[0]->path;
+    host = strstr(path, "/3c2d0000.ufs/");
+    if (!host || strncmp(host, controller, sizeof(controller) - 1) ||
+        strstr(path, "//") || strstr(path, "/../") || strstr(path, "/./"))
+        return false;
+    host += sizeof(controller) - 1;
+    digits = strspn(host, "0123456789");
+    if (!digits || digits >= sizeof(number) || host[digits] != '/')
+        return false;
+    memcpy(number, host, digits);
+    number[digits] = '\0';
+    if (!decimal(number, &id) || id > UINT_MAX)
+        return false;
+
+    for (unsigned disk = 0; disk < LUN_COUNT; disk++) {
+        const struct entry *parent = parents[disk];
+        unsigned lun;
+
+        if (!parent)
+            return false;
+        for (lun = 0; lun < LUN_COUNT; lun++) {
+            char expected[sizeof(parent->path)];
+            int n = snprintf(expected, sizeof(expected), "%.*s%s/target%s:0:0/%s:0:0:%u/block/%s",
+                             (int)(host - path), path, number, number, number, lun, parent->name);
+
+            if (n > 0 && (size_t)n < sizeof(expected) && !strcmp(parent->path, expected))
+                break;
+        }
+        if (lun == LUN_COUNT || by_lun[lun])
+            return false;
+        by_lun[lun] = parent;
+    }
     for (size_t i = 0; i < entry_count; i++) {
         const struct entry *entry = &entries[i];
         char expected[sizeof(entry->path) + sizeof(entry->name)];
         const struct entry *parent = parents[entry->name[2] - 'a'];
 
-        if (!parent)
+        if (entry->kind == PARENT)
+            continue;
+        snprintf(expected, sizeof(expected), "%s/%s", parent->path, entry->name);
+        if (strcmp(expected, entry->path))
             return false;
-        if (entry->kind == PARENT) {
-            char suffix[sizeof(entry->name) + sizeof("/block/")];
-            size_t length = strlen(entry->path);
-
-            snprintf(suffix, sizeof(suffix), "/block/%s", entry->name);
-            if (length < strlen(suffix) ||
-                strcmp(entry->path + length - strlen(suffix), suffix))
-                return false;
-        } else {
-            snprintf(expected, sizeof(expected), "%s/%s", parent->path, entry->name);
-            if (strcmp(expected, entry->path))
-                return false;
-        }
     }
-    for (size_t i = 0; i < sizeof(parents) / sizeof(parents[0]); i++)
-        if (!parents[i])
-            return false;
     for (size_t i = 0; i < TARGET_COUNT; i++)
-        if (!targets[i])
+        if (!targets[i] || allowed[i].lun >= LUN_COUNT ||
+            parents[targets[i]->name[2] - 'a'] != by_lun[allowed[i].lun])
             return false;
     return true;
 }
@@ -424,7 +458,8 @@ static bool entry_live(const struct entry *entry)
         return false;
     if (entry->kind == TARGET) {
         snprintf(expected, sizeof(expected), "%" PRIu64, entry->sectors);
-        if (!sysfs_value(entry, "size", expected))
+        if (!sysfs_value(entry, "partition", entry->name + 3) ||
+            !sysfs_value(entry, "size", expected))
             return false;
     }
     return uevent_matches(entry);

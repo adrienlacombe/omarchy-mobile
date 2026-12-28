@@ -53,7 +53,7 @@ gate 'relay budget'            python3 test-stock-composer-budget.py
 
 if [ "$1" = --all ]; then
     for extra in test-dc9x00-latch.py test-dc9x00-overflow.py test-dc9x00-v95.py \
-                 test-dc9x00-v98.py test-stock-nv-transport.py test-stock-return.py \
+                 test-dc9x00-v98.py test-stock-nv-reader.py test-stock-nv-transport.py test-stock-return.py \
                  test-stock-ufs-shutdown.py test-stock-ufs-startup.py; do
         gate "$extra" python3 "$extra"
     done
