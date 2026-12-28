@@ -13439,3 +13439,61 @@ Warm return was requested at 120.005932 s. USB showed one fixture.
 Fastboot recorded Volume Down and one B attempt, with retries falling
 from three to two. Stock A matched its enforcing D1 baseline.
 This closes the attended check.
+
+###### Offline shared backend acquisition after v111
+
+Replayed the tagged [v110](#attended-v110-reset-power-requests) and
+[v111](#attended-v111-dsi0-on-call-paths) records separately. In each
+capture the first reset, enable and final reset replies preceded the
+parent callback. The smallest measured lead was 869 µs. On both resets
+only 5 µs in v110 and 6 µs in v111 separated backend get entry from
+synchronous resume. These intervals are observations, never a deadline
+for an observer to intervene. Only v111 supplied call stacks.
+
+**Acquire ownership before the backend get.** In D1 `vs_drm.ko` both
+postclose software reset and atomic enable reach backend acquisition.
+Guarding reset alone misses enable. Waiting for the parent callback,
+frontend get or PHY shutdown is too late. Reject an unowned operation
+before it can request runtime PM. Propagate a failed get without
+running reset or enable. Use the same admission decision for recovery
+work, with a generation and an in-flight reference held across sleeping
+PM calls. Do not hold a lock needed by resume callbacks while waiting.
+
+**Close admission before draining.** The first OFF reply preceded the
+next enable get by only 1,117 µs on v110 and 37,348 µs on v111.
+After PHY shutdown the OFF reply still preceded another postclose get
+by about 22 ms on both boots. Final OFF requests followed reset
+completion by over 32 ms. An OFF reply, reset return or quiet timer
+cannot authorize release. Fence out new consumers and rebind, drain
+admitted calls and pending PM work, then require independent evidence
+of fetch retirement, backend idle and safe power release. If shared
+users or a failed transition leave ownership uncertain, keep resources
+pinned and refuse further activation.
+
+**Distinguish recursion from identity.** Linux
+`drivers/base/power/runtime.c` can resume a parent and acquire linked
+suppliers before the callback. In the saved D1 kernel `Image` two
+recursive call sites in `rpm_resume` correspond to parent and supplier
+processing. Supplier traversal can be inlined. The three nested names
+in each v111 summary therefore fit a parent followed by a supplier,
+but other chains give the same names. Only nine frames were recognized
+in each stack of 21, 23 and 21. The collector discarded symbol offsets
+and unrecognized frames. No retrospective edge assignment is possible.
+
+A future passive comparison could classify return sites on the exact
+kernel build. First validate tracefs stack formatting and return-PC
+semantics against `kernel/trace/trace_output.c`. Require adjacent raw
+frames, exact core symbols, spans and validated continuations. Emit
+bounded classes only. Treat missing offsets, module aliases, gaps,
+truncation or unfamiliar sites as unknown. Even an identified supplier
+hop needs independent endpoint evidence before naming a device link.
+
+**Mainline constraint.** The proposed Grizzly refusal in #403 protects
+the driver body. In the reviewed Linux tree `drivers/base/dd.c` can
+resume suppliers and a parent before probe. `drivers/base/platform.c`
+can apply clock defaults and attach a power domain first. The reviewed
+multi-domain path in `malibu-dc9x00.c` also uses explicit domain gets
+without automatic links for that list. Do not transplant the stock
+link graph. Keep the affected devices disabled until ownership covers
+pre-probe activation as well as explicit gets. Keep frame-start masked.
+No new hardware access or device trial.

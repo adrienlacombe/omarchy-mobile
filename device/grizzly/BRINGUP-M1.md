@@ -7,8 +7,9 @@
 
 [v111](TRIALS-M1.md#attended-v111-dsi0-on-call-paths) traced all three
 DSI0 ON requests through backend power acquisition. Cover atomic enable
-as well as postclose reset before that acquisition. The exact supplier
-edge remains open. Keep frame-start masked.
+as well as postclose reset before that acquisition. The
+[ownership check](TRIALS-M1.md#offline-shared-backend-acquisition-after-v111)
+must also cover pre-probe activation. The exact supplier edge remains open. Keep frame-start masked.
 
 [v110](TRIALS-M1.md#attended-v110-reset-power-requests) placed DSI0
 ON inside synchronous backend resume before both parent callback
