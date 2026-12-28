@@ -13,7 +13,7 @@ struct dc9_registry_issuer { unsigned long long id, enrollment; };
 enum dc9_registry_phase { DC9_REG_EMPTY, DC9_REG_OPEN, DC9_REG_CLOSING };
 struct dc9_registry {
 	struct dc9_registry *self;
-	unsigned long long serial, epoch, driver;
+	unsigned long long serial, epoch, driver, rollback_hold;
 	enum dc9_registry_phase phase;
 	int uncertain;
 	struct dc9_registry_owner owners[4];
@@ -157,7 +157,7 @@ static inline int dc9_registry_drained(const struct dc9_registry *r, unsigned lo
 /* Releases modeled registry pins only. Physical shutdown has separate proof. */
 static inline int dc9_registry_retire(struct dc9_registry *r, unsigned long long epoch)
 {
-	if(!dc9_registry_drained(r,epoch)) return 0;
+	if(r->rollback_hold || !dc9_registry_drained(r,epoch)) return 0;
 	for(int i=0;i<4;i++) {
 		if(r->owners[i].id) r->owners[i].owner->registry_hold=0;
 		r->owners[i]=(struct dc9_registry_owner){0};

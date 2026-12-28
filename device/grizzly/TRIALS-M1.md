@@ -15368,3 +15368,57 @@ Next integrate and replay the external unregister preflight across
 normal and failed registration, preserving real lifetime pins, then
 address quiescent owner migration between driver epochs. Keep
 frame-start masked. No new MMIO reads or device access.
+
+###### Offline failed registration controller after v115
+
+Added a typed rollback controller spanning fatal error detection,
+registry closure, spawned-issuer drain, one native cleanup invocation
+and final registration-caller return. Optional explicit handoff of
+the caller's own admission ticket avoids self-wait. Other publishers
+remain independently visible. The registry cannot retire while its
+rollback controller is active.
+
+The module-link plan detaches before delist. The driver-group plan
+delists before detach and has distinct module/reference drops.
+Cleanup entry precedes the whole native invocation, including
+attribute callbacks before the first listed group-error receipt.
+Ordered receipts follow confirmed native operations. Return ACK
+requires the complete plan, and finish retires the registry only
+after that ACK. Unknown dispositions remain pinned.
+
+**Model checks.** Full host Apple Clang ASan/UBSan suite passed with
+the saved v115 sequence. New rollback tests passed on ARM64 Linux.
+Eleven independent scenarios cover early none/bus/kobject cleanup,
+attach traversal error, module/group pending callbacks, late issuers,
+caller handoff, duplicate/incorrect cleanup receipts, stale/copied
+records, uncertainty and counter exhaustion. Cleanup entry remained
+refused until all required acknowledgments arrived.
+
+**Source replay.** Thirty-two sanitizer schedules used selected Linux
+`354d0a8ac` driver registration and detach functions, with in-memory
+hooks at module-link and driver-group error boundaries plus native
+operation receipts. Closure preceded native cleanup, refused late
+admission and waited for delayed original async issuers. Caller
+lifetime was either separate or explicitly handed off. The registry
+remained closed through the real source return and retired afterward.
+
+**Source distinctions.** Missing bus/allocation/kobject errors precede
+publication and require different acquired-resource cleanup. An
+attach traversal error skips native detach; ordinary match/probe
+errors are generally ignored by __driver_attach rather than taking
+that branch. Logged bus drv_groups or bind-attribute errors return
+success and are not fatal rollback sites.
+
+**Limits.** Effects, locks, object/module pins, async drain and cleanup
+acknowledgments are mocked. Hooks synchronously perform model actions
+and do not establish that production may wait at these error labels.
+A real adapter needs a legal wait/deferral protocol and retained caller
+state. It must reserve rollback capacity before effects or keep
+explicit recovery ownership on refusal, not run untyped cleanup.
+Bound-driver teardown PM and every native callback are outside the
+ordered-action abstraction.
+
+Next investigate a safe execution context for delayed rollback,
+including caller lifetime and return propagation, then address
+quiescent owner migration across driver epochs. Keep frame-start
+masked. No new MMIO reads or device access.

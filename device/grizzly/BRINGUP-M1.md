@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Failed registration rollback](TRIALS-M1.md#offline-failed-registration-controller-after-v115)
+now closes and drains before native cleanup while retaining the
+registration caller through its final return. Source-hook replays
+cover module-link and driver-group errors. Keep frame-start masked.
+
 [Real queue and unregister replay](TRIALS-M1.md#offline-real-queue-and-unregister-after-v115)
 confirmed typed delivery accounting and a registry preflight before
 unregister. Actual scheduling, cancellation and adapter lifetime

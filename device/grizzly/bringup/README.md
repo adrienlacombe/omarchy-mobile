@@ -1263,6 +1263,37 @@ of kernel entry points and actual dispatch remain adapter obligations.
 Raw reservation and debt helpers remain trusted primitives outside
 the typed composition. Registry drain is not physical shutdown proof.
 
+**Failed registration rollback.** [The rollback controller](dc9x00-rollback-model.h)
+takes over the registration caller's lifetime at a verified fatal
+error boundary and closes the registry. A caller-owned admission
+ticket can be explicitly handed into this record before drain.
+Spawned publishers retain independent tickets. This avoids waiting
+for the registration function's own return while keeping its cleanup
+and final return obligations pinned.
+
+Enter native cleanup only after every owner and spawned issuer has
+drained. Entry authorizes one sequential cleanup invocation, including
+attribute removal before a group-error delist. Significant operations
+have ordered completion receipts. Module-link failure detaches then
+delists. Driver-group failure delists then detaches. Their reference
+releases also differ. Early failures use the acquired-resource plan
+supplied by the adapter. Logged bus-group/bind-attribute errors that
+return success must not trigger fatal rollback.
+
+The registry stays closed and pinned through native cleanup and the
+registration caller's return. Raw registry retirement is refused
+while `rollback_hold` remains. Final return acknowledgment permits
+controller finish to retire the registry. Unknown native/reference
+disposition prevents retry and keeps ownership pinned.
+
+The model does not itself wait or suspend a kernel error frame.
+Production adapters need a permissible execution context and real
+pins for delayed drain. Reserve rollback capacity before effects or
+retain explicit recovery ownership if admission fails. Attach-error
+plans describe the traversal-error branch, not ordinary match/probe
+failure. The action receipts cover significant source operations,
+not a complete model of every native callback or reference.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique
