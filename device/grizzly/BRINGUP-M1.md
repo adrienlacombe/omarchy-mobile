@@ -5,9 +5,10 @@
 
 ## Where it stands
 
-[v111](#v111-dsi0-on-call-paths) is built offline to distinguish the
-two reset requests from the intervening DSI0 ON request. Live call
-paths are still unknown. Keep frame-start masked.
+[v111](TRIALS-M1.md#attended-v111-dsi0-on-call-paths) traced all three
+DSI0 ON requests through backend power acquisition. Cover atomic enable
+as well as postclose reset before that acquisition. The exact supplier
+edge remains open. Keep frame-start masked.
 
 [v110](TRIALS-M1.md#attended-v110-reset-power-requests) placed DSI0
 ON inside synchronous backend resume before both parent callback
@@ -107,6 +108,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v111 DSI0 ON call paths
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v111-dsi0-on-call-paths).
 
 [Offline evidence](TRIALS-M1.md#offline-v111-dsi0-on-call-paths).
 One separately approved attended attempt only. The driver stays unbound,

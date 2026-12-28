@@ -13400,3 +13400,42 @@ passed using saved inputs. No new register reads. Keep frame-start
 masked and resources pinned. Neither timing nor a stack establishes
 firmware ownership or safe power release. The [v111 runbook](BRINGUP-M1.md#v111-dsi0-on-call-paths)
 requires separate approval. No device trial yet.
+
+###### Attended v111 DSI0 ON call paths
+
+On 2026-12-28 one approved B attempt with the
+[v111 collector](BRINGUP-M1.md#v111-dsi0-on-call-paths)
+at `9258219` captured all three DSI0 ON requests. In D1 `vs_drm.ko`,
+the first and last stacks included postclose and software reset.
+The middle stack included atomic commit and CRTC enable. All three
+included backend power acquisition, synchronous runtime resume,
+three nested resume frames and generic power domain activation.
+The same task sent all three, on CPUs 2, 3 and 0 respectively.
+
+| ON request | Send to reply (µs) | Reply before parent resume entry (µs) |
+| --- | ---: | ---: |
+| First postclose | 411 | 1,221 |
+| Atomic enable | 306 | 1,221 |
+| Postclose after PHY shutdown | 283 | 882 |
+
+All six alternating ON and OFF pairs succeeded. The middle send
+followed the enable power get by 1,829 µs. Its prehistory was intact.
+The panel log clipped 15 later rows. Both outer pairs fell inside
+the synchronous backend resume intervals before reset.
+
+A reset-only guard misses atomic enable. Gate both paths before
+backend acquisition. The parent callback is already too late.
+No distinct supplier-get frame was recognized. Filtered stacks
+cannot establish the exact dependency edge, firmware ownership or
+physical isolation. Keep resources pinned and frame-start masked.
+
+The direct tag verified. The new Android DropBox entry omitted the
+early tag but matched the final 64 KiB, all 98 diagnostic rows and
+all eight frame rows. The CRTC fence signaled inside IRQ 387.
+Both fresh backups passed all nine checks after one recovered transport
+framing error. Both vendor boot readbacks and the 131,027,802-byte
+payload verified. The NV guard covered five parents and nine targets.
+Warm return was requested at 120.005932 s. USB showed one fixture.
+Fastboot recorded Volume Down and one B attempt, with retries falling
+from three to two. Stock A matched its enforcing D1 baseline.
+This closes the attended check.
