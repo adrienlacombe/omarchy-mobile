@@ -15502,3 +15502,34 @@ pins and scheduling dependencies. They do not prove kernel progress,
 lock ordering or a live hardware path. Next model a distinct final-use
 join and saved result at the outer boundary, then exercise outstanding
 list readers. Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline worker join and error return after v115
+
+Extended the rollback controller with a saved failure result and an
+optional worker ticket allocated before caller handoff. An inline
+attempt has no worker. Delayed cleanup requires three ordered receipts
+for the same attempt and worker. The worker signals after registry
+drain, records its last use, then the original caller confirms join.
+Cleanup still checks registry drain. The controller rejects an inner
+return that differs from the original failure and keeps the registry
+pinned on that mismatch. Successful retirement delivers the saved
+errno to the outer caller exactly once.
+
+The host suite passed under Apple Clang ASan/UBSan with saved v115
+input. Both rollback tests also passed on ARM64 Linux. The 720 orders
+of signal, last use, join, cleanup entry, return and finish used an
+empty native plan. Separate cases covered pending issuers, caller
+handoff, ordered native operations, stale and copied records, uncertain
+outcomes, unchanged output on refusal and ticket exhaustion.
+
+The private threaded replay passed 64 schedules with selected Linux
+`354d0a8ac` registration and detach bodies. Hooks captured the
+original module-link or driver-group error. Cleanup stayed blocked
+through the drain signal and final worker use until the caller joined.
+The outer result matched -EIO or -ENOSPC. Native effects and kernel
+pins remain mocked. The serialized model trusts the adapter to supply
+authentic receipts and a legal wait context.
+
+Next check readers holding a driver-list node across admission closure
+and delist before private storage release. Keep frame-start masked.
+No new MMIO reads or device access.

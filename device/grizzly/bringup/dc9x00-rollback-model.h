@@ -11,10 +11,15 @@ enum dc9_rollback_event {
 	DC9_RB_END, DC9_RB_DETACH, DC9_RB_DELIST, DC9_RB_KOBJ,
 	DC9_RB_BUSPUT, DC9_RB_MODULEPUT
 };
+enum dc9_rollback_phase {
+	DC9_RB_INLINE, DC9_RB_PENDING, DC9_RB_SIGNALED, DC9_RB_DONE, DC9_RB_JOINED
+};
 struct dc9_rollback {
 	struct dc9_rollback *self;
 	struct dc9_registry *registry;
-	unsigned long long id, epoch, caller_issuer;
+	unsigned long long id, epoch, caller_issuer, worker;
+	enum dc9_rollback_phase phase;
+	int saved_error;
 	enum dc9_rollback_site site;
 	int index, entered, returned, uncertain;
 };
@@ -22,22 +27,30 @@ struct dc9_rollback {
 /* The registration caller and rollback actor are one pinned lifetime.
  * A nonzero caller_issuer explicitly transfers that issuer before drain;
  * spawned publishers retain distinct tickets. Never wait for self-return.
+ * Select inline only when there will be no worker. Reserve both identities
+ * under the admission lock before publishing any delayed work.
  * Caller verifies the fatal site and acquired resources against source.
  */
 static inline unsigned long long dc9_rollback_begin(struct dc9_rollback *rb,
 	struct dc9_registry *r, unsigned long long epoch, enum dc9_rollback_site site,
-	unsigned long long caller_issuer)
+	unsigned long long caller_issuer, int error, int delayed)
 {
 	if(!rb || (rb->self && (rb->self!=rb || rb->registry!=r)) || rb->id ||
 	   !dc9_registry_valid(r,epoch) || r->uncertain || r->phase!=DC9_REG_OPEN ||
-	   r->rollback_hold || (unsigned int)site>DC9_RB_GROUP || r->serial==~0ULL) return 0;
+	   r->rollback_hold || (unsigned int)site>DC9_RB_GROUP || error>=0 ||
+	   error < -4095 || (delayed!=0 && delayed!=1) ||
+	   r->serial > ~0ULL - (delayed ? 2ULL : 1ULL)) return 0;
 	if(caller_issuer) {
 		int found=0;
 		for(int i=0;i<8;i++)if(r->issuers[i].id==caller_issuer)found=1;
 		if(!found)return 0;
 	}
 	*rb=(struct dc9_rollback){.self=rb,.registry=r,.epoch=epoch,
-		.id=++r->serial,.site=site,.caller_issuer=caller_issuer};
+		.id=++r->serial,.site=site,.caller_issuer=caller_issuer,.saved_error=error};
+	if(delayed) {
+		rb->worker=++r->serial;
+		rb->phase=DC9_RB_PENDING;
+	}
 	r->rollback_hold=rb->id;
 	if(caller_issuer) {
 		/* Admission lock covers handoff, issuer retirement and close. */
@@ -58,12 +71,43 @@ static inline int dc9_rollback_unknown(struct dc9_rollback *rb,unsigned long lon
 	if(!dc9_rollback_valid(rb,id))return 0;
 	rb->uncertain=1;rb->registry->uncertain=1;return 1;
 }
+/* Serialized receipts, scoped to this persistent controller and attempt.
+ * Unknown dispatch or join disposition must go to rollback_unknown.
+ * A signal can precede the wait and is never proof of worker exit.
+ */
+static inline int dc9_rollback_signal(struct dc9_rollback *rb,
+	unsigned long long id, unsigned long long worker)
+{
+	if(!dc9_rollback_valid(rb,id) || rb->phase!=DC9_RB_PENDING ||
+	   rb->worker!=worker || !dc9_registry_drained(rb->registry,rb->epoch))return 0;
+	rb->phase=DC9_RB_SIGNALED;
+	return 1;
+}
+/* Final worker access to caller-owned state. */
+static inline int dc9_rollback_worker_done(struct dc9_rollback *rb,
+	unsigned long long id, unsigned long long worker)
+{
+	if(!dc9_rollback_valid(rb,id) || rb->phase!=DC9_RB_SIGNALED ||
+	   rb->worker!=worker)return 0;
+	rb->phase=DC9_RB_DONE;
+	return 1;
+}
+/* Caller ACK after independent confirmation of worker quiescence. */
+static inline int dc9_rollback_join(struct dc9_rollback *rb,
+	unsigned long long id, unsigned long long worker)
+{
+	if(!dc9_rollback_valid(rb,id) || rb->phase!=DC9_RB_DONE ||
+	   rb->worker!=worker || !dc9_registry_drained(rb->registry,rb->epoch))return 0;
+	rb->phase=DC9_RB_JOINED;
+	return 1;
+}
 /* Call only outside device/parent/registry locks once owner unwind and all
  * asynchronous publication/return ACKs have completed. No native wait here.
  */
 static inline int dc9_rollback_enter(struct dc9_rollback *rb,unsigned long long id)
 {
 	if(!dc9_rollback_valid(rb,id) || rb->entered ||
+	   (rb->phase!=DC9_RB_INLINE && rb->phase!=DC9_RB_JOINED) ||
 	   !dc9_registry_drained(rb->registry,rb->epoch))return 0;
 	rb->entered=1;return 1;
 }
@@ -96,21 +140,30 @@ static inline int dc9_rollback_step(struct dc9_rollback *rb,unsigned long long i
 /* Native cleanup and the registration function have returned. Object and
  * module reference lifetime evidence is supplied by the adapter.
  */
-static inline int dc9_rollback_return(struct dc9_rollback *rb,unsigned long long id)
+static inline int dc9_rollback_return(struct dc9_rollback *rb,unsigned long long id,int observed)
 {
 	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->returned ||
 	   dc9_rollback_expected(rb)!=DC9_RB_END)return 0;
+	if(observed!=rb->saved_error) {
+		dc9_rollback_unknown(rb,id);
+		return 0;
+	}
 	rb->returned=1;return 1;
 }
-static inline int dc9_rollback_finish(struct dc9_rollback *rb,unsigned long long id)
+/* Only the original outer caller consumes the result. out is separate
+ * caller storage and remains unchanged on refusal. */
+static inline int dc9_rollback_finish(struct dc9_rollback *rb,unsigned long long id,int *out)
 {
-	if(!dc9_rollback_valid(rb,id) || !rb->returned ||
+	if(!out || !dc9_rollback_valid(rb,id) || !rb->returned ||
 	   !dc9_registry_drained(rb->registry,rb->epoch))return 0;
+	int error=rb->saved_error;
 	rb->registry->rollback_hold=0;
 	if(!dc9_registry_retire(rb->registry,rb->epoch)) {
 		rb->registry->rollback_hold=id;
 		dc9_rollback_unknown(rb,id);return 0;
 	}
-	rb->id=0;return 1;
+	rb->id=0;
+	*out=error;
+	return 1;
 }
 #endif

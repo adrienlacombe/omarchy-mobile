@@ -5,10 +5,10 @@
 
 ## Where it stands
 
-[Delayed rollback](TRIALS-M1.md#offline-delayed-rollback-after-v115)
-should keep the registration caller live, join private drain work
-through its final use, then run native cleanup and return the saved
-error. Wait dependencies and driver-list readers still need proof.
+[Delayed rollback model](TRIALS-M1.md#offline-worker-join-and-error-return-after-v115)
+now requires a worker join before cleanup and delivers the saved
+registration error once after retirement. The [caller analysis](TRIALS-M1.md#offline-delayed-rollback-after-v115)
+still requires proof of wait safety and driver-list reader lifetime.
 Keep frame-start masked.
 
 [Failed registration rollback](TRIALS-M1.md#offline-failed-registration-controller-after-v115)

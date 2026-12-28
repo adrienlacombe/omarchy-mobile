@@ -1271,7 +1271,16 @@ Spawned publishers retain independent tickets. This avoids waiting
 for the registration function's own return while keeping its cleanup
 and final return obligations pinned.
 
-Enter native cleanup only after every owner and spawned issuer has
+Save the fatal Linux errno at begin. Choose inline only when the caller
+will do all work. Delayed mode reserves a distinct worker ticket before
+caller handoff. The worker signals after registry drain and acknowledges
+its final access separately. The original task acknowledges join only
+after confirming the worker has stopped. A wake or timeout cannot stand
+in for that confirmation. Unknown dispatch or join calls
+`dc9_rollback_unknown` and pins the attempt.
+
+Enter native cleanup only after any required join and after every
+owner and spawned issuer has
 drained. Entry authorizes one sequential cleanup invocation, including
 attribute removal before a group-error delist. Significant operations
 have ordered completion receipts. Module-link failure detaches then
@@ -1282,8 +1291,11 @@ return success must not trigger fatal rollback.
 
 The registry stays closed and pinned through native cleanup and the
 registration caller's return. Raw registry retirement is refused
-while `rollback_hold` remains. Final return acknowledgment permits
-controller finish to retire the registry. Unknown native/reference
+while `rollback_hold` remains. At inner return, a result differing from
+the saved errno marks the attempt uncertain. Only a matching result
+permits the outer caller to finish. Finish writes the original errno
+to separate caller storage once, after successful retirement. A refused
+transition leaves the output untouched. Unknown native/reference
 disposition prevents retry and keeps ownership pinned.
 
 The model does not itself wait or suspend a kernel error frame.
