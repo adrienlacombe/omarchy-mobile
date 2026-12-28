@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v115](#v115-dsi0-resume-entry-paths) is built offline to capture
+the supplier call site even when the second enable sends no ON vote.
+Target trigger support and the four paths remain untested.
+
 [v114](TRIALS-M1.md#attended-v114-dsi0-get-windows) resolved all four
 backend gets at nanosecond precision. Three ON pairs matched the
 index-zero supplier. The second enable completed without another
@@ -131,6 +135,23 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v115 DSI0 resume entry paths
+
+[Offline verification](TRIALS-M1.md#offline-v115-dsi0-resume-entry-paths).
+One attended attempt requires separate approval. Keep the mainline
+driver unbound, resources pinned and frame-start masked.
+
+1. In bringup run `python3 check-v101-build.py --v115 V114_DIR V115_DIR`.
+   Verify the D1 boot pin, fresh tag, AVB, signed ramdisk, layout and
+   unchanged payload. Stop on any mismatch.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v115 images. Require 20 GB free and both fresh verified copies of
+   all nine partitions. Keep the NV guard and 120-second return.
+3. Recover and verify stock A first. Follow the [entry checks](bringup/README.md#v115-dsi0-resume-entry-paths).
+   Report the four stacks, three ON joins and strict snapshot status
+   separately. Stop after one attempt even if trace evidence is missing.
 
 ## v114 DSI0 get windows
 

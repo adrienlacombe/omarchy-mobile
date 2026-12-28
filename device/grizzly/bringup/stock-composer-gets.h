@@ -91,6 +91,32 @@ static const char *get_times(struct window *w, char *times)
     return NULL;
 }
 
+/* Direct diagnostics only. A complete raw rendering must already have
+ * validated the stack headers as counted entries alongside the RM rows. */
+static void report_entries(const struct window *w, void (*emit)(const char *))
+{
+    if (!ledger114.valid || w->entry_bad || w->op_bad || w->get_bad ||
+        w->rm_bad || w->rm_tid || !w->get_count ||
+        w->vote_count > COUNT(w->votes))
+        goto unavailable;
+    for (unsigned i = 0; i < w->get_count; ++i) {
+        const struct get_note *g = &w->gets[i];
+        if (g->seen != 4 || g->entry.matched != 3 ||
+            g->entry.rm < g->first || g->entry.rm >= g->first + g->count)
+            goto unavailable;
+    }
+    for (unsigned i = 0; i < w->get_count; ++i) {
+        const struct get_note *g = &w->gets[i];
+        char line[96];
+        snprintf(line, sizeof(line), "RS %u/%u tid=%d rm=%u hops=ESP",
+                 i + 1, w->get_count, g->tid, g->entry.rm);
+        emit(line);
+    }
+    return;
+unavailable:
+    emit("RS unavailable");
+}
+
 static void report_gets(struct window *w, void (*emit)(const char *))
 {
     if (!w->rm_seen)
@@ -117,6 +143,7 @@ static void report_gets(struct window *w, void (*emit)(const char *))
         emit(line);
     }
     if (why) {
+        w->entry_bad = true;
         snprintf(line, sizeof(line), "NT unavailable reason=%s", why);
         emit(line);
         return;

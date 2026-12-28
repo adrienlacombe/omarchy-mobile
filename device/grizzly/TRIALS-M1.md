@@ -13930,3 +13930,36 @@ Neither proves electrical state, lasting ownership or safe release.
 Guard acquisition before probe and before reset or enable requests.
 Waiting for the controller callback is too late. Keep resources
 pinned and frame-start masked. No policy or MMIO changes.
+
+###### Offline v115 DSI0 resume entry paths
+
+The [v114 analysis](#offline-supplier-activation-after-v114) left the
+second enable without an independent supplier stack. The [v115
+collector](bringup/README.md#v115-dsi0-resume-entry-paths) triggers
+on the named index-zero resume independently of mailbox traffic.
+The pinned D1 kernel's tracepoint branch and symbol metadata predict
+an outlined entry continuation followed by supplier and parent
+recursion. Keep the existing callback, vote, topology and clock
+checks. A denied attribute read still leaves strict identity open.
+
+A private ARM64 mock ran the production clock reader against two
+synthetic renderings of 244 entries, including four resume stacks
+and six send stacks. All four supplier joins passed with the third
+get inside an existing ON interval. Simulated denied reads kept
+strict confirmation false. Changing one raw stack event ID made
+both timing and entry evidence unavailable and restored normal
+rendering. Replays exercised interposition, missing and duplicate
+headers, CPU and task mismatches, bad return sites, clipped panel
+history, vote compaction and the depth limit. The saved v114 data
+alone cannot qualify. Recovery relay tests passed through 7,680
+bytes and refused 7,681.
+
+Two static ARM64 collector builds matched byte for byte. Only
+the collector and probe script changed among 46 archive members.
+The signed ramdisk, AVB, five image hashes and layout passed with
+saved inputs. The four images other than init_boot, D1 kernel,
+131,027,802-byte payload, NV guard and 120-second return are
+unchanged. Frame-start remains masked. No new MMIO reads, policy
+changes or phone access. Live trigger acceptance, symbol rendering
+and the four paths await a separately approved [attended
+attempt](BRINGUP-M1.md#v115-dsi0-resume-entry-paths).

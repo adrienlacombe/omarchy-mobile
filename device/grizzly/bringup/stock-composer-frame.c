@@ -73,7 +73,19 @@ struct vote_note {
     char hops[4];
 };
 
+/* Historical replay fixtures predate the second trigger. */
+#if !defined(FRAME_REPLAY) || defined(FRAME_RESUME_ENTRY)
+#define ENTRY_STACKS 1
+#else
+#define ENTRY_STACKS 0
+#endif
+
+struct entry_stack {
+    unsigned rm, depth, matched;
+};
+
 struct get_note {
+    struct entry_stack entry;
     int tid;
     char kind, ns[13];
     unsigned first, count, seen, ordinal[4], us[4], rc[2];
@@ -95,7 +107,11 @@ struct window {
     struct rpm_row rm[64];
     struct get_note gets[8];
     unsigned get_count, rm_samples;
-    bool get_bad;
+    bool get_bad, entry_bad;
+    struct {
+        int tid;
+        struct entry_stack *target;
+    } pending_entry[MAX_CPUS];
     unsigned rm_count;
     int rm_tid, rm_end;
     bool rm_seen, rm_bad;
@@ -795,6 +811,8 @@ static bool rpm_note(struct window *w, const struct record *r)
         row = &w->rm[w->rm_count++];
         row->tid = r->tid;
     }
+    if (sample.role == '0' && sample.kind == 'E' && sample.value != 4)
+        w->entry_bad = true;
     sample.ordinal = w->events + 1;
     row->samples[row->count++] = sample;
     w->rm_samples++;
@@ -1019,6 +1037,52 @@ static void resume_frame(struct vote_note *v, const char *text)
         v->hop_count = 4;
 }
 
+/* The second trigger also fires outside backend gets. Consume its header
+ * and enforce depth there, without attributing it to a get or vote.
+ * A pending target points into gets[], which is never compacted. */
+static void expect_entry(struct window *w, const struct record *r)
+{
+    static const char name[] = "genpd:0:f600000.dc9x00 ";
+    if (!ENTRY_STACKS || strcmp(r->event, "rpm_resume") ||
+        strncmp(r->data, name, sizeof(name) - 1))
+        return;
+    typeof(w->pending_entry[0]) *p = &w->pending_entry[r->cpu];
+    p->tid = r->tid;
+    p->target = NULL;
+    if (!r->tid)
+        w->entry_bad = true;
+    if (!w->rm_tid || !w->get_count)
+        return;
+    struct get_note *g = &w->gets[w->get_count - 1];
+    if (g->entry.rm || g->tid != r->tid || g->seen != 1) {
+        w->entry_bad = true;
+        return;
+    }
+    p->target = &g->entry;
+    g->entry.rm = w->rm_samples + 1;
+}
+
+/* D1 entry trace has its own outlined return site. Match consecutive raw
+ * continuations before any symbol filtering. Never reuse the ON callback. */
+static void entry_frame(struct window *w, struct entry_stack *entry, const char *text)
+{
+    static const char *const frames[] = {
+        "rpm_resume.cold+0x20/0x2b0\n",
+        "rpm_resume+0x728/0x7e0\n",
+        "rpm_resume+0x328/0x7e0\n",
+    };
+    if (!strcmp(text, "\n") || ++entry->depth > 128)
+        w->entry_bad = true;
+    if (!entry->rm)
+        return;
+    unsigned n = entry->matched;
+    if (n < COUNT(frames) && !strcmp(text, frames[n]))
+        entry->matched++;
+    /* __traceiter_rpm_resume may precede the outlined entry. */
+    else if ((n && n < COUNT(frames)) || !strncmp(text, "rpm_resume", 10))
+        w->entry_bad = true;
+}
+
 /* Compaction may move earlier votes. Resolve against the live array only
  * after recognizing the stack header. Nothing can move the row until the
  * next real event, when the continuation pointer is dropped. */
@@ -1045,6 +1109,7 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
     double last = 0;
     bool stack = false;
     struct vote_note *vote = NULL;
+    struct entry_stack outside, *entry = NULL;
     for (unsigned n = 0; fgets(line, sizeof(line), trace); n++) {
         struct record r;
         if (n >= MAX_LINES)
@@ -1054,7 +1119,9 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
         if (strstr(line, "LOST EVENTS"))
             return "lost";
         if (stack && !strncmp(line, " => ", 4)) {
-            if (vote) {
+            if (entry)
+                entry_frame(w, entry, line + 4);
+            else if (vote) {
                 char code = caller_code(line + 4);
                 if (!strcmp(line + 4, "\n") || ++vote->depth > 128 ||
                     (code && vote->codes >= sizeof(vote->path) - 1))
@@ -1067,6 +1134,9 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
             }
             continue;
         }
+        if (entry && !entry->depth)
+            w->entry_bad = true;
+        entry = NULL;
         stack = false;
         vote = NULL;
         if (*line == '#') {
@@ -1093,10 +1163,24 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
 #if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
         clock114_note(&r, stack);
 #endif
+        typeof(w->pending_entry[0]) *pending = &w->pending_entry[r.cpu];
         if (stack) {
-            vote = stack_vote(w, &r);
+            if (pending->tid) {
+                if (pending->tid != r.tid || w->op_pending[r.cpu])
+                    w->entry_bad = true;
+                outside = (struct entry_stack){0};
+                entry = pending->target ?: &outside;
+                pending->tid = 0;
+            } else {
+                vote = stack_vote(w, &r);
+            }
             w->op_pending[r.cpu] = false;
         } else {
+            if (pending->tid) {
+                w->entry_bad = true;
+                pending->tid = 0;
+            }
+            expect_entry(w, &r);
             if (w->op_pending[r.cpu]) {
                 w->op_bad = true;
                 w->op_pending[r.cpu] = false;
@@ -1108,6 +1192,11 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
         last = r.time;
         w->events++;
     }
+    if (entry && !entry->depth)
+        w->entry_bad = true;
+    for (unsigned cpu = 0; cpu < MAX_CPUS; ++cpu)
+        if (w->pending_entry[cpu].tid || w->op_pending[cpu])
+            w->entry_bad = true;
     if (ferror(trace))
         return "trace-read";
     if (headers != 1)
@@ -1321,6 +1410,7 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
         }
     }
     if (w.op_bad || count > 16 || w.vote_count > COUNT(w.votes)) {
+        w.entry_bad = true;
         emit("OP unavailable");
     } else {
         for (unsigned i = 0; i < w.vote_count; i++) {
@@ -1371,6 +1461,8 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
         }
     }
     report_gets(&w, emit);
+    if (ENTRY_STACKS)
+        report_entries(&w, emit);
     if (t->lp_count > COUNT(t->lp)) {
         emit("LP unavailable");
     } else {

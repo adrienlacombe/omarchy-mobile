@@ -147,6 +147,9 @@ with tempfile.TemporaryDirectory() as tmp:
         (ring / "tracing_on").write_text("1")
         (ring / "events/enable").write_text("1")
         trigger = ring / "events/power_controller/send_mail_mbfs/trigger"
+        entry = ring / "events/rpm/rpm_resume/trigger"
+        entry.parent.mkdir(parents=True)
+        entry.write_text('stacktrace if name == "genpd:0:f600000.dc9x00"\n')
         trigger.parent.mkdir(parents=True)
         trigger.write_text("stacktrace if pm_resource_id == 515\n")
         shim = root / "bb"
@@ -162,6 +165,7 @@ with tempfile.TemporaryDirectory() as tmp:
                "stock_frame_sites": frame, "PATH": os.environ["PATH"]}
         done = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True)
         assert done.returncode == 0, done.stderr
+        assert entry.read_text().strip() == "!stacktrace"
         assert trigger.read_text().strip() == "!stacktrace"
         disarmed = (root / "kprobe_events").read_text()
         for name in [f"gte_{n}" for n in expected_te] + [f"grc_{c}" for c in expected_frame]:
@@ -170,12 +174,14 @@ with tempfile.TemporaryDirectory() as tmp:
         assert len(lines) == 154, lines[-3:]
         # Without ownership cleanup must leave the kernel files alone.
         (root / "kprobe_events").write_text("p:x/y z+0x1 \n")
+        entry.write_text("other\n")
         trigger.write_text("foreign\n")
         env.pop("frame_owned", None)
         unowned = subprocess.run(["sh", "-c", script.replace("frame_owned=yes\n", "")],
                                  env=env, capture_output=True, text=True)
         assert unowned.returncode == 0, unowned.stderr
         assert (root / "kprobe_events").read_text() == "p:x/y z+0x1 \n"
+        assert entry.read_text() == "other\n"
         assert trigger.read_text() == "foreign\n"
 
         uprobe = (root / "uprobe_events").read_text()
@@ -250,7 +256,9 @@ exec "$@"
                 f'name == "{name}"' for name in devices)
             assert (rpm / event / "enable").read_text() == "1\n"
         trigger = ring / "events/power_controller/send_mail_mbfs/trigger"
-        assert list(root.rglob("trigger")) == [trigger]
+        entry = rpm / "rpm_resume/trigger"
+        assert set(root.rglob("trigger")) == {trigger, entry}
+        assert entry.read_text().strip() == 'stacktrace if name == "genpd:0:f600000.dc9x00"'
         assert trigger.read_text().strip() == "stacktrace if pm_resource_id == 515"
 
         lane = root / "instances/grizzly_frame/events/regmap/regmap_reg_read"
@@ -269,7 +277,7 @@ exec "$@"
             assert list(root.rglob(name)) == [options / name]
             assert (options / name).read_text() == value + "\n"
         retry = body + "stock_frame_probes() { :; }\nstock_frame_enable\n"
-        for knob in (options / "sym-addr", options / "sym-offset", trigger,
+        for knob in (options / "sym-addr", options / "sym-offset", trigger, entry,
                      options / "raw", options / "context-info",
                      rpm / "rpm_resume/filter", rpm / "rpm_status/enable"):
             saved = ring / (knob.name + ".saved")

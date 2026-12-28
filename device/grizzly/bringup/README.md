@@ -1593,6 +1593,44 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v115 DSI0 resume entry paths
+
+Follow the [v114 checks](#v114-dsi0-get-windows) including the tagged
+direct console, independent profile, frame and Android copy checks.
+Include RS with the existing diagnostic rows in capture order. Run
+`python3 decode-stock-resumes.py < rows.local` on this private input.
+A relay alone cannot provide these rows.
+
+On the stopped private frame instance, account for both stacks.
+The existing DSI0 mailbox trigger still covers ON and OFF. A second
+trigger on rpm_resume selects only `genpd:0:f600000.dc9x00`, regardless
+of call flags. Setup must succeed for both. Cleanup removes both from
+the owned instance. The collector pairs a header with the immediately
+preceding trigger on that CPU and requires the same task. Later task
+migration is allowed. Outside-get stacks consume trace capacity but
+cannot fill a get slot.
+
+RS carries the get ordinal, task, one-based flattened RM entry index
+and ESP classification. E is the outlined D1 resume entry site,
+S the supplier recursion and P the parent recursion. Check adjacent
+raw frames in unwind order before filtering. The ON callback's CSP
+sequence remains independent. Never export stack text or addresses.
+Each extra stack costs one counted header in both renderings and up
+to 128 continuation lines in the normal rendering. Keep the 8,192
+entry and 131,072 line limits. The four short RS rows are direct
+diagnostics and do not enlarge the recovery relay.
+
+Require four paths in reset, enable, enable, reset order. Each must
+join a successful index-zero resume before the controller callback.
+Require ON joins for gets 1, 2 and 4 and a complete vote-free third
+get. A changed sequence, unavailable RS, missing header, unknown
+continuation in the triple, event loss, conflicting timing or failed
+second rendering leaves this test inconclusive. Never infer ESP from
+the get flag or the ON stack. Report `supplier_entry_paths` separately
+from `named_chain_confirmed`. Stable structure with unreadable flags
+can support execution evidence while strict confirmation stays false.
+No result proves lasting ownership, electrical state or safe release.
+
 ### v114 DSI0 get windows
 
 Follow the [v113 checks](#v113-dsi0-supplier-identity) for one tagged
