@@ -1192,6 +1192,40 @@ ledger retirement and child settlement. Use this representation for
 the concrete supplier acquisitions instead of double-counting them as
 additional aggregate gets. Low-level helpers cannot infer that mapping.
 
+**Suspended continuation.** [The continuation model](dc9x00-continuation-model.h)
+captures the owner binding, outer attempt, invalid first inner,
+original callback, parent reference and exact supplier acquisitions.
+Reserve before publication. Scheduling return, authority transfer,
+old-helper return and worker claim are independent acknowledgments.
+An inline worker may claim early but cannot resume or unwind until
+the transfer and old return are confirmed. An actual later wake is
+an adapter obligation.
+
+Initial resume accepts only surviving captured supplier holds.
+Removed, retired or replaced acquisitions refuse resume. Record
+settlement receipts against balanced records before retirement.
+A missing slot cannot create either a receipt or power authority.
+Use actor-checked continuation PM wrappers for caller puts. Release
+workers retain their separate ledger authority. The earlier raw
+helpers remain caller-trusting primitives and bypass actor checking.
+
+Cancellation before transfer leaves the original caller responsible
+after confirmed queue removal or early-worker return. Cancellation
+after transfer requires a claimed worker or explicit canceling unwind
+actor. Cancellation after resume may move only toward unwind of the
+current inner. Final completion checks all PM, children, receipts and
+the modeled caller-specific probe-count disposition before releasing
+debug and callback records. Unknown outcomes stay pinned.
+
+Close the registry before unregister drain. Closure is persistent for
+this physical owner and refuses new admission while allowing old
+unwind. The drain predicate covers remaining original async issuers
+as well as continuations. It does not certify physical shutdown.
+Real unregister must enroll and drain all affected owners, retain
+device/driver/module pins and suppress the old kernel epilogues
+through a real suspend-result adapter. Uncounted disposition testing
+does not by itself implement a manual-attach continuation adapter.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

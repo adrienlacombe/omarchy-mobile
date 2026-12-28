@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Continuation ownership](TRIALS-M1.md#offline-continuation-ownership-after-v115)
+now has typed publication, transfer, helper return, claim and unwind
+in the offline model. Initial resume requires surviving captured PM
+holds. Unregister closes and drains each modeled owner.
+Keep frame-start masked.
+
 [Typed continuation investigation](TRIALS-M1.md#offline-typed-continuation-after-v115)
 requires explicit callback-transfer and helper-return acknowledgments,
 per-link hold revalidation and unregister enrollment. Settled supplier

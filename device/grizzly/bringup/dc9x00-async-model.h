@@ -145,7 +145,8 @@ static inline int dc9_callback_done(struct dc9_owner *o, unsigned long long b,
 {
 	struct dc9_async *job = dc9_callback(o, b, c);
 
-	if (!job || !job->entered || job->callback_uncertain)
+	if (!job || !job->entered || job->callback_uncertain ||
+	    (o->continuation.id && o->continuation.callback == c && !o->continuation.executing))
 		return 0;
 	if (error) {
 		job->callback_uncertain = 1;

@@ -158,7 +158,7 @@ static inline int dc9_generation_retire(struct dc9_owner *o, unsigned long long 
 {
 	struct dc9_generation *g = dc9_generation_find(o, b, id);
 
-	if (dc9_suppliers_pending(o) || o->debug.id || !g || g->phase != DC9_GEN_INVALID || o->probe.attempt ||
+	if (o->continuation.id || dc9_suppliers_pending(o) || o->debug.id || !g || g->phase != DC9_GEN_INVALID || o->probe.attempt ||
 	    o->probe.retry || o->probe.worker.id || o->probe.pm[0] || o->probe.pm[1] ||
 	    o->work[0].id || o->work[1].id || o->scan.pipe.scanout_hold ||
 	    dc9_async_pending(o) ||

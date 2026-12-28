@@ -15118,3 +15118,60 @@ required hardware suppliers remain powered.
 All completion, PM and link outcomes were synthetic. The replay tests
 existing API boundaries, not an implemented continuation or kernel
 suspend result. The full model suite and saved v115 sequence passed.
+
+###### Offline continuation ownership after v115
+
+Added a typed continuation record capturing outer attempt, invalid
+first inner, original callback, parent and supplier acquisition IDs.
+Scheduling publication, ownership transfer, old-helper return and
+worker claim are separate transitions. Inline claim never authorizes
+execution before the remaining acknowledgments. A valid worker can
+resume the same outer attempt and allocate its second inner without
+retiring or duplicating the original PM debts.
+
+Resume validates the captured parent token and surviving quiet
+supplier references. Removed, replaced or retired acquisitions refuse
+resume. Settlement receipts must be captured before ledger retirement.
+Actor-checked caller PM wrappers reject stale actors, while release
+workers retain separate per-link put authority.
+
+Cancellation before transfer preserves original caller unwind after
+positive cancellation or early-worker return. After transfer it
+requires an explicit worker or canceling actor. A resumed worker can
+transition to cooperative unwind of its current inner, including
+second-inner failure. Unknown dispatch, transfer or completion remains
+pinned. Final completion requires settled PM and children, supplier
+receipts and caller-specific probe-count disposition.
+
+Registry close refuses new continuation/probe admission and marks
+old work for cancellation. Drain includes outstanding original async
+issuers after typed callback completion. Closure remains persistent
+for this owner. An explicit new registration protocol would be needed
+to reopen it.
+
+**Verification.** Host Apple Clang ASan/UBSan model suite passed with
+the saved v115 sequence. New continuation tests passed on ARM64
+Linux. All 120 orders of publication, worker claim, transfer,
+old-helper return and cancellation passed with explicit final recovery.
+Twelve scenarios cover counted and uncounted disposition, publication
+refusal/uncertainty, cancellation on either side of transfer, early
+worker return, removed supplier receipts, closed unregister and
+second-inner failure. Twelve independently written sanitizer scenarios
+also passed. Wrong count acknowledgments and stale actor/binding IDs
+were refused.
+
+**Limits.** This is an offline model, not Linux continuation integration.
+Object pins, callback-return and final-reference acknowledgments,
+required supplier topology and probe-count receipts are synthetic
+adapter evidence. The raw accounting helpers remain callable and
+must not bypass the typed protocol. The registry covers one physical
+owner; real unregister must close/drain every affected owner before
+driver/module release. Manual attach still needs a caller adapter
+rather than assuming an async callback exists.
+
+The event tests explicitly perform final recovery calls. They do
+not prove a missed or early notification is eventually delivered
+again. Next investigate and model the later wake/requeue protocol
+and driver-wide owner registry, then replay suspend-result propagation
+through the real caller epilogues. Keep frame-start masked. No new
+MMIO reads or device access.

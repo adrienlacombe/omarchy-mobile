@@ -43,7 +43,8 @@ dc9_debug_next(struct dc9_owner *o, unsigned long long b, unsigned long long id,
 {
 	struct dc9_debug_outer *outer = &o->debug;
 
-	if (!dc9_debug_valid(o, b, id) || !object || outer->inner ||
+	if ((o->continuation.id && !o->continuation.executing) ||
+	    o->continuation_closed || !dc9_debug_valid(o, b, id) || !object || outer->inner ||
 	    outer->rounds >= 2 || !dc9_attempt(o, b, outer->attempt) ||
 	    o->withdrawing || o->blocked || dc9_identity_present(o) ||
 	    dc9_supplier_cleanup_pending(o, o->debug.attempt) || dc9_resources_pending(&o->probe) || dc9_producing(o, DC9_SOURCE_COUNT) ||
@@ -67,7 +68,8 @@ static inline int dc9_debug_drop(struct dc9_owner *o, unsigned long long b,
 {
 	struct dc9_generation *g = dc9_generation_find(o, b, inner);
 
-	if (!dc9_debug_valid(o, b, id) || !g || o->debug.inner != inner ||
+	if ((o->continuation.id && !o->continuation.executing) ||
+	    !dc9_debug_valid(o, b, id) || !g || o->debug.inner != inner ||
 	    g->phase != DC9_GEN_INVALID || g->committed ||
 	    dc9_supplier_cleanup_pending(o, o->debug.attempt) || dc9_resources_pending(&o->probe) || dc9_producing(o, DC9_SOURCE_COUNT) ||
 	    dc9_tearing_down(o))
@@ -84,7 +86,7 @@ static inline int dc9_debug_drop(struct dc9_owner *o, unsigned long long b,
 static inline int dc9_debug_done(struct dc9_owner *o, unsigned long long b,
 				  unsigned long long id, int error)
 {
-	if (!dc9_debug_valid(o, b, id))
+	if ((o->continuation.id && !o->continuation.executing) || !dc9_debug_valid(o, b, id))
 		return 0;
 	if (error) {
 		o->debug.uncertain = 1;
