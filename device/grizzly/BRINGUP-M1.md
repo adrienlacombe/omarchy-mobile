@@ -5,10 +5,12 @@
 
 ## Where it stands
 
-[v114](#v114-dsi0-get-windows) is built offline. It measures each
-backend acquisition independently, separates link structure from
-runtime flags and cross-checks two renderings of one stopped trace.
-D1 visibility and supplier identity remain open.
+[v114](TRIALS-M1.md#attended-v114-dsi0-get-windows) resolved all four
+backend gets at nanosecond precision. Three ON pairs matched the
+index-zero supplier. The second enable completed without another
+vote. Link structure was stable, but SELinux denied the runtime flag
+reads. Strict identity remains open. Guard reset and enable before
+backend acquisition and keep frame-start masked.
 
 [v113](TRIALS-M1.md#attended-v113-dsi0-supplier-identity) put all
 three ON pairs inside index-zero resume intervals. The
@@ -128,6 +130,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v114 DSI0 get windows
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v114-dsi0-get-windows).
 
 [Offline verification](TRIALS-M1.md#offline-v114-dsi0-get-windows).
 One separately approved attended attempt only. Keep the mainline

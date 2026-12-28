@@ -13823,3 +13823,51 @@ No new register reads, policy changes or phone access. D1 access
 to event formats and raw output remains untested. Follow the
 [attended runbook](BRINGUP-M1.md#v114-dsi0-get-windows) only after
 separate approval.
+
+###### Attended v114 DSI0 get windows
+
+On 2026-12-28 one approved slot B attempt at fork revision `52a13ca`
+ran the [v114 collector](bringup/README.md#v114-dsi0-get-windows).
+The second rendering worked on D1. All three DSI0 ON pairs matched
+the named virtual supplier `genpd:0:f600000.dc9x00` within their
+respective backend gets. **Strict identity remains unconfirmed.**
+The backend parent and all four reciprocal supplier links matched
+across both observations (SL 31/31/31). Enforcing SELinux denied
+all eight opens of the runtime_pm flags (SF DDDD/DDDD, ST 1/1/1).
+The flags remain unknown. No policy change was made.
+
+| Get in execution order | Total get (ns) | Index zero resuming to active (ns) | ON send to reply (ns) | Reply to active (ns) |
+| --- | ---: | ---: | ---: | ---: |
+| Postclose reset | 5,992,917 | 1,343,489 | 665,313 | 963 |
+| First enable | 3,304,089 | 863,463 | 420,312 | 1,432 |
+| Second enable | 2,330,678 | 1,771 | None | — |
+| Final postclose reset | 3,927,890 | 566,120 | 282,474 | 1,719 |
+
+The stopped trace contained 1,199 counted events. The 112 runtime
+events and 12 DSI0 vote endpoints had only 120 distinct rounded
+microsecond values. All 124 timestamps were distinct at nanosecond
+resolution. Each get had 28 runtime events and successful parent
+and backend returns. The three ON stacks had callback, supplier,
+parent in unwind order. All three replies preceded index-zero active
+and return, and all three supplier returns preceded the controller
+callback by more than 860 µs. All six ON and OFF pairs succeeded.
+
+The extra get was third in time. Its independent enable bracket
+survived the 12 clipped panel rows. It completed before lane exit
+on the same task, after the second ON reply and before the next OFF
+send. The complete index-zero resume returned zero with no new vote.
+This establishes the additional enable window suspected after
+[v113](#offline-supplier-evidence-after-v113). It does not identify
+the domain holder, prove pointer continuity or authorize release.
+Keep both admission gates, resources pinned and frame-start masked.
+
+The direct console carried the unique tag. The new Android log lacked
+that early tag but matched the final 64 KiB, all 123 diagnostic rows
+and all eight frame rows. Binder profile was intact. The CRTC fence
+signaled inside IRQ 387. Both fresh nine-partition backups and vendor
+boot readbacks verified, as did the 131,027,802-byte payload. The NV
+guard covered five parents and nine targets. The timed warm return
+was requested at 120.006233 s. USB saw one fixture. Fastboot recorded
+Volume Down and one B attempt, with retries falling from three to two.
+Stock A matched its enforcing D1 baseline. The strict flag check is
+unresolved, so the previous standalone is retained. No second attempt.
