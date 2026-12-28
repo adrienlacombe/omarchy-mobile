@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[PM producer tracking](TRIALS-M1.md#offline-pm-producer-tracking-after-v115)
+now gates cleanup on ordered link, supplier and domain closure in the
+offline model. The real kernel still needs to supply these acknowledgments
+and retain callback storage. Keep frame-start masked.
+
 [Kernel admission and PM cleanup](TRIALS-M1.md#offline-kernel-ownership-and-pm-fences-after-v115)
 need a boot-lifetime owner and a separate guarantee that its callback
 targets survive detach. Keep display consumers unpublished. A supplier

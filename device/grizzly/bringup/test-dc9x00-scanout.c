@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Serialized model callbacks only, with no frame-start source. */
-#include "dc9x00-owner-model.h"
+#include "test-dc9x00-fence.h"
 #include <assert.h>
 #include <string.h>
 
@@ -650,6 +650,7 @@ static void delayed_resume(int forced)
 	a = dc9_queue_resume(o, b, t.lease);
 	z = dc9_queue_resume(o, b, t.lease);
 	assert(a && z && !dc9_queue_cleanup(o, b));
+	assert(dc9_enqueue_done(o, b, a, 1) && dc9_enqueue_done(o, b, z, 1));
 	assert(dc9_dispatch_work(o, b, a));
 	assert(dc9_acquire(&o->scan, t.lease, DC9_ADOPT, &proven, &t.old, &t.next) == -EBUSY);
 	assert(dc9_withdraw(o, b, forced));
@@ -659,7 +660,9 @@ static void delayed_resume(int forced)
 	assert(!dc9_leave(o, b, t.lease));
 	assert(dc9_complete(o, b, a, 0));
 	assert(dc9_leave(o, b, t.lease));
-	assert(dc9_seal(o, b));
+	assert(!dc9_seal(o, b));
+	if (!forced)
+		fence_all(o, b);
 	assert(!!dc9_cleanup_begin(o, b) == !forced);
 }
 
@@ -677,22 +680,26 @@ static void turnover(int forced)
 	assert(!dc9_acquire(s, old, DC9_ADOPT, &proven, &t.old, &t.next));
 	k = dc9_get_begin(s, 1, DC9_BE_ENABLE);
 	assert(k && dc9_withdraw(o, b, forced));
+	assert(!dc9_fence_begin(o, b, DC9_LINK));
 	assert(dc9_owner_done(s, 1, 0) == -ECANCELED);
 	assert(!dc9_get_done(s, 1, k, 0));
 	assert(!dc9_work_begin(s, 1, k, DC9_BE_ENABLE));
 	assert(dc9_put_begin(s, 1, k));
+	assert(!dc9_fence_begin(o, b, DC9_LINK));
 	assert(!dc9_put_done(s, 1, k, 0));
 	assert(!dc9_put_begin(s, 1, k));
 	assert(!dc9_leave(o, b, old) && !dc9_drain_begin(s, 1));
 	w = dc9_queue_cleanup(o, b);
-	assert(dc9_seal(o, b));
+	assert(!dc9_seal(o, b));
 	if (forced) {
 		assert(!w && !dc9_drain_begin(s, 1) && !dc9_bind(o, 1, 0));
 		held(&t);
 		return;
 	}
 	assert(w && !dc9_drain_begin(s, 1));
+	assert(dc9_enqueue_done(o, b, w, 1));
 	assert(dc9_dispatch_work(o, b, w) && dc9_complete(o, b, w, 0));
+	fence_all(o, b);
 	assert(drain(s, 1, &quiet, 1));
 	released(&t);
 	assert(!dc9_cleanup_begin(o, b) && dc9_leave(o, b, old));
@@ -722,6 +729,40 @@ static void turnover(int forced)
 	assert(drain(s, gen, &quiet, 1));
 }
 
+static void producer_drain(void)
+{
+	struct fixture t;
+	struct dc9_owner *o = &t.domain;
+	struct dc9_scanout *s = &o->scan;
+	unsigned long long b, gen, ticket, job, link;
+
+	setup(&t);
+	b = o->binding;
+	job = dc9_queue_resume(o, b, t.lease);
+	assert(job && dc9_dispatch_work(o, b, job) && dc9_complete(o, b, job, 0));
+	assert(!dc9_leave(o, b, t.lease));
+	assert(dc9_enqueue_done(o, b, job, 1));
+	gen = start(&t, DC9_ADOPT);
+	assert(!dc9_owner_done(s, gen, 0) && dc9_stop(s, gen, DC9_DISABLED));
+	ticket = dc9_drain_begin(s, gen);
+	link = dc9_produce(o, b, DC9_LINK);
+	assert(ticket && link && !dc9_drain_begin(s, gen));
+	assert(dc9_produced(o, b, link, 0));
+	assert(!release(s, gen, ticket, &quiet, 1));
+	assert(dc9_withdraw(o, b, 0));
+	ticket = dc9_fence_begin(o, b, DC9_LINK);
+	assert(ticket && !dc9_queue_cleanup(o, b));
+	assert(dc9_fence_done(o, b, DC9_LINK, ticket, 0));
+	assert(!dc9_queue_cleanup(o, b) && !dc9_drain_begin(s, gen));
+	for (enum dc9_source src = DC9_SUPPLIER; src < DC9_SOURCE_COUNT; src++) {
+		ticket = dc9_fence_begin(o, b, src);
+		assert(ticket && dc9_fence_done(o, b, src, ticket, 0));
+	}
+	assert(!dc9_drain_begin(s, gen) && dc9_seal(o, b));
+	assert(drain(s, gen, &quiet, 1));
+	released(&t);
+}
+
 static void shared_stop(int forced)
 {
 	struct fixture t;
@@ -742,10 +783,11 @@ static void shared_stop(int forced)
 	ticket = dc9_drain_begin(s, gen);
 	assert(ticket);
 	w = dc9_queue_cleanup(o, b);
+	assert(dc9_enqueue_done(o, b, w, 1));
 	assert(w && dc9_dispatch_work(o, b, w) && dc9_complete(o, b, w, 0));
 	assert(!release(s, gen, ticket, &quiet, 1));
 	if (forced) {
-		assert(dc9_withdraw(o, b, 1) && dc9_seal(o, b));
+		assert(dc9_withdraw(o, b, 1) && !dc9_seal(o, b));
 		assert(!drain(s, gen, &quiet, 1));
 		assert(s->flip.event == &t.e && !t.e.deliveries);
 		held(&t);
@@ -764,6 +806,7 @@ int main(int argc, char **argv)
 		turnover(forced);
 		shared_stop(forced);
 	}
+	producer_drain();
 	supplier_paths(argc == 2 ? argv[1] : "REeR");
 	ambiguous_result(0);
 	ambiguous_result(1);

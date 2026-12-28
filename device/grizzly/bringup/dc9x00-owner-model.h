@@ -83,7 +83,8 @@ static inline int dc9_withdraw(struct dc9_owner *o, unsigned long long binding, 
 static inline unsigned long long
 dc9_reserve_work(struct dc9_owner *o, unsigned long long binding, unsigned long long lease)
 {
-	if (!dc9_bound(o, binding) || o->blocked || o->sealed || o->serial == ~0ULL)
+	if (!dc9_bound(o, binding) || o->blocked || o->sealed ||
+	    o->stage != DC9_LINK || o->fence || o->serial == ~0ULL)
 		return 0;
 	if (lease) {
 		if (!dc9_live(&o->scan, lease) || o->scan.pipe.scanout_hold)
@@ -127,12 +128,36 @@ dc9_pending(struct dc9_owner *o, unsigned long long binding, unsigned long long 
 	return 0;
 }
 
+/* A worker may run before queueing returns. Keep its slot and lease
+ * until both sides finish. Zero means definitive non-publication, never
+ * the raw return value of mod_delayed_work. An unknown result blocks.
+ */
+static inline int dc9_enqueue_done(struct dc9_owner *o, unsigned long long binding,
+				   unsigned long long id, int queued)
+{
+	struct dc9_delayed *work = dc9_pending(o, binding, id);
+
+	if (!work || work->published)
+		return 0;
+	if (queued == 1) {
+		work->published = 1;
+		if (work->finished)
+			*work = (struct dc9_delayed){0};
+	} else if (!queued && !work->running && !work->finished) {
+		*work = (struct dc9_delayed){0};
+	} else {
+		dc9_withdraw(o, binding, 1);
+		return 0;
+	}
+	return 1;
+}
+
 static inline int dc9_dispatch_work(struct dc9_owner *o, unsigned long long binding,
 			       unsigned long long id)
 {
 	struct dc9_delayed *work = dc9_pending(o, binding, id);
 
-	if (!work || work->running || o->blocked ||
+	if (!work || work->running || work->finished || o->blocked ||
 	    (work->lease && (!dc9_live(&o->scan, work->lease) || o->scan.pipe.scanout_hold)))
 		return 0;
 	work->running = 1;
@@ -145,7 +170,7 @@ static inline int dc9_cancel_work(struct dc9_owner *o, unsigned long long bindin
 {
 	struct dc9_delayed *work = dc9_pending(o, binding, id);
 
-	if (!work || work->running)
+	if (!work || !work->published || work->running)
 		return 0;
 	*work = (struct dc9_delayed){0};
 	return 1;
@@ -158,18 +183,94 @@ static inline int dc9_complete(struct dc9_owner *o, unsigned long long binding,
 
 	if (!work || !work->running)
 		return 0;
-	*work = (struct dc9_delayed){0};
+	work->running = 0;
+	work->finished = 1;
+	if (work->published)
+		*work = (struct dc9_delayed){0};
 	if (error)
 		dc9_withdraw(o, binding, 1);
 	return 1;
 }
 
-/* External producer fence after core detach, including deferred probes
- * and PM cleanup. Reserved work can still finish. No more can queue.
+/* Reserve before an external issuer can act. Transfer each follow-on
+ * obligation before retiring its parent, even for coalesced requests.
+ * Refusal forbids publication. If activity escaped, force withdrawal.
  */
+static inline unsigned long long
+dc9_produce(struct dc9_owner *o, unsigned long long binding, enum dc9_source source)
+{
+	if (!dc9_bound(o, binding) || o->blocked || o->sealed || o->serial == ~0ULL ||
+	    (unsigned int)source >= DC9_SOURCE_COUNT || source < o->stage)
+		return 0;
+	for (int i = 0; i < 4; i++) {
+		if (!o->producers[i].id) {
+			o->scan.draining = 0;
+			if (o->fence && o->stage == source)
+				o->dirty = 1;
+			o->producers[i].source = source;
+			return o->producers[i].id = ++o->serial;
+		}
+	}
+	return 0;
+}
+
+static inline int dc9_produced(struct dc9_owner *o, unsigned long long binding,
+			       unsigned long long id, int error)
+{
+	if (!dc9_bound(o, binding) || !id)
+		return 0;
+	for (int i = 0; i < 4; i++) {
+		if (o->producers[i].id == id) {
+			o->producers[i].id = 0;
+			if (error)
+				dc9_withdraw(o, binding, 1);
+			return 1;
+		}
+	}
+	return 0;
+}
+
+/* First drain owned work and owed puts. Then fence external producers
+ * upstream first. Each successful acknowledgment certifies permanent
+ * closure for this binding, including core detach for the link stage.
+ */
+static inline unsigned long long
+dc9_fence_begin(struct dc9_owner *o, unsigned long long binding, enum dc9_source source)
+{
+	if (!dc9_bound(o, binding) || !o->withdrawing || o->blocked || o->fence ||
+	    o->stage != source || source == DC9_SOURCE_COUNT || o->serial == ~0ULL ||
+	    o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE ||
+	    o->scan.pipe.owner || o->scan.pipe.pinned || dc9_producing(o, source))
+		return 0;
+	return o->fence = ++o->serial;
+}
+
+/* A racing producer invalidates even a successful drain. Keep the
+ * outstanding call pinned until its own return, including on failure.
+ * An accepted error report blocks permanently. Only clean success
+ * advances the stage. A dirty success returns zero to require retry.
+ */
+static inline int dc9_fence_done(struct dc9_owner *o, unsigned long long binding,
+				 enum dc9_source source, unsigned long long ticket, int error)
+{
+	if (!dc9_bound(o, binding) || o->stage != source || !ticket || o->fence != ticket)
+		return 0;
+	o->fence = 0;
+	if (error)
+		dc9_withdraw(o, binding, 1);
+	if (o->dirty || o->blocked) {
+		o->dirty = 0;
+		return error != 0;
+	}
+	o->stage++;
+	return 1;
+}
+
 static inline int dc9_seal(struct dc9_owner *o, unsigned long long binding)
 {
-	if (!dc9_bound(o, binding) || !o->withdrawing || o->sealed)
+	if (!dc9_bound(o, binding) || !o->withdrawing || o->sealed || o->blocked ||
+	    o->stage != DC9_SOURCE_COUNT || o->fence || dc9_producing(o, DC9_SOURCE_COUNT) ||
+	    o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE)
 		return 0;
 	o->sealed = 1;
 	return 1;
@@ -205,6 +306,7 @@ static inline int dc9_cleanup_done(struct dc9_owner *o, unsigned long long bindi
 	o->scan.flip.ops = 0;
 	o->scan.flip.data = 0;
 	o->scan.pipe.panel.ctx = 0;
+	o->stage = DC9_LINK;
 	o->binding = 0;
 	o->config = 0;
 	o->withdrawing = 0;

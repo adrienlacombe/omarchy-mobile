@@ -14231,3 +14231,34 @@ The next model should explicitly track producer closure and completion
 before accepting the seal.
 No live kernel changes, new MMIO reads or device access. Keep
 frame-start masked.
+
+###### Offline PM producer tracking after v115
+
+The [persistent owner](bringup/README.md#shared-scanout-ownership)
+now tracks the three gaps from the [kernel investigation](#offline-kernel-ownership-and-pm-fences-after-v115).
+A reserved job survives early worker completion until enqueue returns.
+Cancellation cannot erase a reservation before publication. A deferred
+link release holds a ticket through handoff to supplier idle. Two
+requests sharing one domain worker still owe separate completions.
+
+Withdrawal drains owned operations and outstanding backend puts first.
+Each source then needs an ordered acknowledgment. Link closure precedes
+supplier closure, which precedes domain closure. Same-source activity
+during an outstanding fence invalidates the result even if the issuer
+finishes before the acknowledgment. Forced loss or a reported error
+prevents rebind. A clean seal still requires fresh shutdown evidence
+before final cleanup. No hardware evidence is inferred from silence.
+
+**Offline checks.** Host, ASan and UBSan, and ARM64 Linux replays
+passed with the saved v115 get sequence. The existing 11,340 teardown
+schedules now retry premature closure. Added 120 producer orderings,
+15 fence races, nine publication cases and controls for cascaded work,
+stale bindings, counter exhaustion and scanout drain invalidation.
+Eight isolated guard mutations each failed an assertion as expected.
+
+The model assumes serialized transitions, at most four external issuers
+and two delayed jobs. Its acknowledgments are synthetic. The next
+integration check is whether the kernel can account for each issuer
+before publication and certify closure even across failed probe unwind.
+Leave display consumers unpublished and frame-start masked. No new
+MMIO reads, live kernel changes or device access.

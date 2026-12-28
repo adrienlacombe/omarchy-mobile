@@ -969,12 +969,31 @@ shared mode. Only one scanout can run. Reserve delayed work before queueing.
 Resume requires a live lease again at dispatch. Cleanup is restricted to
 the platform owner and cannot start a new acquisition. Refuse untracked
 work before dispatch. If producers escape accounting, force withdrawal.
-Cancel only after confirming the job never started. Finish running work
-against its original binding and ticket, including any owed PM put.
+Report actual publication with `dc9_enqueue_done` even if the worker has
+already completed. Its slot and lease stay pinned until both sides finish.
+A definite failure before dispatch settles the reservation. Ambiguous
+publication or a contradictory result blocks turnover. Cancel only after
+publication and confirmed cancellation before dispatch.
 
-Withdraw before detach. Seal only after externally fencing every producer,
-including deferred probe and core PM cleanup. Wait for reserved jobs and
-other clients before releasing scanout. Drop its lease after release.
+Withdraw before detach. Resolve backend puts, the scanout operation and
+owned jobs before fencing. With `dc9_produce`, reserve a distinct ticket
+before each external issuer can act, including deferred link release and
+each request sharing a domain worker. Register downstream obligations
+before calling `dc9_produced` on their parent. Four slots bound this
+simulation. A refused reservation forbids new activity. If activity has
+already escaped accounting, force withdrawal immediately.
+
+Call `dc9_fence_begin` for link and core detach, supplier PM, then domain
+work. Each matching `dc9_fence_done` requires independent confirmation
+that no future producer from that source can act. An accepted error
+report leaves the binding blocked. A new issuer at the current stage
+invalidates a pending success, even if it finishes first. Wait for the
+original return before retrying. Only a clean acknowledgment advances
+the stage. After all three, call `dc9_seal`. No lock spans a blocking wait.
+
+Wait for other clients before releasing scanout. Drop its lease after
+release. Model leave and release are bookkeeping only. Any real PM
+effects must already be accounted for before the relevant fence.
 Even a failed probe with no scanout requires a separate, fresh shutdown
 proof after seal and final departure. Forced loss or an uncertain put
 blocks reuse indefinitely. The model has no physical recovery authority.

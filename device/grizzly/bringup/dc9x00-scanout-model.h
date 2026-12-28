@@ -100,14 +100,25 @@ struct dc9_scanout {
 
 /* One non-copyable record per physical path, allocated before publication.
  * Its address and counters survive all driver and supplier replacements.
- * Two clients and two concurrent PM obligations bound the offline model.
+ * Two clients, two delayed jobs and four external issuers bound this model.
  */
 struct dc9_delayed {
 	unsigned long long id, lease;
-	int running;
+	int published, running, finished;
+};
+
+enum dc9_source { DC9_LINK, DC9_SUPPLIER, DC9_DOMAIN, DC9_SOURCE_COUNT };
+
+struct dc9_producer {
+	unsigned long long id;
+	enum dc9_source source;
 };
 
 struct dc9_owner {
+	struct dc9_producer producers[4];
+	enum dc9_source stage;
+	unsigned long long fence;
+	int dirty;
 	struct dc9_scanout scan;
 	unsigned long long serial, binding, clients[2], cleanup;
 	struct dc9_delayed work[2];
@@ -123,10 +134,20 @@ static inline int dc9_live(const struct dc9_scanout *s, unsigned long long lease
 	       !o->blocked && lease && (o->clients[0] == lease || o->clients[1] == lease);
 }
 
+static inline int dc9_producing(const struct dc9_owner *o, enum dc9_source source)
+{
+	for (int i = 0; i < 4; i++)
+		if (o->producers[i].id &&
+		    (source == DC9_SOURCE_COUNT || o->producers[i].source == source))
+			return 1;
+	return 0;
+}
+
 static inline int dc9_pm_quiet(const struct dc9_owner *o)
 {
-	return !o->blocked && !o->work[0].id && !o->work[1].id &&
-	       (!o->withdrawing || o->sealed);
+	return !o->blocked && !o->fence && !dc9_producing(o, DC9_SOURCE_COUNT) &&
+	       !o->work[0].id && !o->work[1].id &&
+	       (!o->withdrawing || (o->sealed && o->stage == DC9_SOURCE_COUNT));
 }
 
 static inline int dc9_last_client(const struct dc9_scanout *s)
