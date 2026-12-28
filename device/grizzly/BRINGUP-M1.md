@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Binding identity investigation](TRIALS-M1.md#offline-binding-identity-after-v115)
+found that notifier events cannot cover every probe and cleanup path.
+Allocate an attempt generation before PM, commit successful binding
+separately and retain invalidated generations through cleanup.
+Keep frame-start masked.
+
 [Bound teardown ownership](TRIALS-M1.md#offline-bound-teardown-ownership-after-v115)
 now covers cleanup gets, balancing puts and callback return in the
 offline model. Real integration still needs a non-reused binding

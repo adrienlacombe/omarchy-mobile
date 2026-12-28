@@ -14681,3 +14681,66 @@ independent fetch, backend, PHY, power and buffer obligations.
 Next investigate generation tracking across driver rebind and
 consumer unbind before integrating this into a live driver.
 Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline binding identity after v115
+
+**Pinned source.** Linux `354d0a8ac` stores a driver pointer in
+`drivers/base/base.h`, without a binding generation. The pointer
+setter publishes with WRITE_ONCE. It cannot distinguish successive
+bindings using the same driver object.
+
+**Proposed identity.** Keep a non-wrapping generation in the persistent
+physical-owner record. Allocate attempt authority before parent or
+supplier PM in `drivers/base/dd.c::__driver_probe_device`. Publish
+successful binding separately at `driver_bound`, before its list
+publication and notifications. Cover direct `device_bind_driver`
+before sysfs effects. Failed probes and debug reprobe also need their
+own attempt and cleanup identities.
+
+Invalidate the current identity with driver clearing in
+`device_unbind_cleanup`. Retain the old generation through domain
+detach, runtime-PM reinitialization and final cleanup acknowledgments.
+Snapshot driver and generation before teardown PM and compare both
+after consumer unbind reacquires the device lock. Mismatch permits
+only the old balancing put. Never hold the owner lock across PM or
+consumer unbind. Preserve parent and device lock ordering.
+
+**Notifier limits.** BIND notification follows driver assignment and
+some earlier failure sites. Successful BOUND publication misses those
+failures. Failed cleanup does not always emit UNBOUND. A notifier-only
+registry therefore cannot certify every incarnation. Driver-core
+integration or audited wrappers must cover assignment, attempt
+admission, success publication and invalidation.
+
+**Lifetime limits.** Generations distinguish incarnations but do not
+pin device or driver objects. Keep references independently. Do not
+reconstruct the owner while tickets survive. Its serial already
+survives cleanup and must never wrap. Exhaustion denies admission.
+A model needs explicit attempting, bound, invalidated and retired
+states, with old cleanup records surviving current-identity changes.
+
+Managed consumer links in `drivers/base/core.c` already mark supplier
+unbind, wait for consumer probes, pin consumers during release and
+restart traversal. A hypothetical same-pointer rebind replay cannot
+establish an actual DSI0 race without preserving those constraints.
+
+**Next step.** Extend the offline model with explicit incarnation
+allocation, binding commit and invalidation, including failed probe,
+direct bind, debug reprobe, stale teardown and exhaustion. Keep
+frame-start masked. No new MMIO reads or device access.
+
+**Replay.** All 60 identity schedules passed under Apple Clang ASan
+and UBSan, with 30 cases using the original pointer check and 30 using
+a hypothetical generation comparison inserted into an in-memory copy
+of `__device_release_driver`. Injected unbind/rebind during consumer
+unbind reused the driver pointer with a new generation. The original
+check continued to put_sync and remove; the generation comparison
+balanced with put and skipped removal. Both recorded a simulated child obligation.
+Negative, zero and positive get results still owed their usage drop.
+
+This deterministic host injection demonstrates insufficient identity
+evidence from pointer equality alone. It does not show that concurrent
+rebind is eligible under the real consumer-link state, lock and
+withdrawal rules. Generation allocation and object pins were supplied
+by the harness. The proposed hook is not integrated into a kernel.
+The existing model suite and saved v115 sequence also passed.
