@@ -15533,3 +15533,95 @@ authentic receipts and a legal wait context.
 Next check readers holding a driver-list node across admission closure
 and delist before private storage release. Keep frame-start masked.
 No new MMIO reads or device access.
+
+###### Offline driver list reader lifetime after v115
+
+**Decision.** Treat activation permission, driver-list lifetime and
+private storage release as separate obligations. Prefer a publication
+pin and an explicit terminal-use acknowledgment for the next offline
+model. This requires driver-core cooperation. A DSI0 probe hook alone
+cannot observe all readers.
+
+**What escapes admission.** In Linux `354d0a8ac`, drivers/base/bus.c
+455–465 and 486–504, next_driver reads the containing driver_private
+before callback dispatch. Even after an error the loop evaluates the
+next lookup before testing the previous result. A new node can remain
+borrowed until iterator exit without any callback. Device attach
+matches before probing (drivers/base/dd.c 989–1026). A denied match
+still needs storage protection. Close activation before match and
+account separately for already started callbacks and escaped work.
+
+Head traversal skips dead nodes. A supplied start first dereferences
+`start->p`, then klist_iter_init_node can acquire a dead node with
+nonzero count (lib/klist.c 280–286, 375–405). This cursor positions
+the walk. It does not imply a match. Require a live external reference
+before accessing the start pointer, serialize start admission with
+withdrawal and retain protection through advance or exit. Include
+in-flight attempts that have not yet acquired a node.
+
+**Where to interpose.** For attach traversal and module-link failures,
+bus.c 797–805 uses nonwaiting klist_del before kobject_put. Module
+failure detaches while still listed. Readers arriving after close but
+before delist must remain protected even though activation is denied.
+Group rollback and normal removal (827–842) use klist_remove before
+detach. Preserve each native order. In both paths require a gate
+*before dispatching* the potentially final kobject_put. The existing
+rollback step is a receipt after the operation and cannot authorize
+it safely. KOBJ records put return, not proof of destruction.
+
+**Two approaches.** The current bus driver list has null lifetime
+hooks (bus.c 990). With blocking removal, the final release wakes
+the waiter before clearing the node under the list lock (lib/klist.c
+183–221, 238–258). A subsequent acquire/release of that same live
+list lock can join the final locked access with these null hooks.
+It cannot turn a nonwaiting delete into a drain. Never delete twice.
+Changing the nonwaiting paths to blocking removal would also require
+proving no self-wait, lock cycle or outstanding explicit start.
+
+Alternatively, model one private-storage hold before publication and
+one terminal acknowledgment after the last node access. The klist
+get hook runs at initialization and its put hook runs on the terminal
+drop outside the lock (108–115, 209–221, 333–364, 375–405). They are
+not per-callback counts. A separately pinned record can signal final
+use after all accesses, or require an independent join if the hook
+still uses the storage. The terminal path must never wait for the
+remover. Keep the original private reference until the gate passes.
+Real hooks affect the whole bus. No such hooks were installed.
+
+A sleepable traversal guard would need to span lookup through iterator
+exit, with new starts excluded and a grace period after delist. A
+reader may itself register a driver. Waiting directly or indirectly
+for its own grace period is forbidden (include/linux/srcu.h 278–293).
+Exclude dependent callers before publication. Do not wait holding
+device, parent, registry or list locks needed by readers.
+
+**Other exposure.** Driver name lookup requires independent exclusion
+through last use (bus.c 1398–1428). The kobject can join its kset
+before directory creation fails and before list publication
+(lib/kobject.c 227–244). Early kobject failure therefore needs its
+own lookup check. Cover sysfs callbacks, retained driver pointers,
+nested device walks and async publication separately. The kobject
+release callback frees driver_private (bus.c 134–140) and cleanup can
+be delayed (lib/kobject.c 663–721). Keep driver and module lifetime
+proof separate from node lifetime.
+
+**Private ASan/UBSan replays.** Six schedules ran the pinned bus walk
+and next_driver with mocked cursors and the current rollback helpers.
+Two error-stop cases reached the KOBJ boundary with a node held and
+zero callbacks on that node. Both withheld the put until exit. The
+other cases covered denied activation and explicit start, with closure
+before or during acquisition.
+
+Thirty-two klist schedules used null hooks, zero to three held cursors,
+optional explicit start, advance or exit, and delete or blocking
+removal. In twelve forced interleavings the waiter returned before the
+final node clear. The lock rendezvous observed the clear. Another 32
+schedules installed synthetic hooks. Each saw one publication and one
+terminal put. In twelve cases the harness deliberately delayed the
+terminal acknowledgment past the lock rendezvous. These are ordering
+controls with mocked kernel primitives and live storage throughout.
+They establish neither real scheduling reachability nor a kernel bug.
+
+Next add a typed pre-put gate with separate start, delist and final-use
+evidence. Retain the saved error and worker join across that pause.
+Keep frame-start masked. No new MMIO reads or device access.

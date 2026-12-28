@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Driver-list reader lifetime](TRIALS-M1.md#offline-driver-list-reader-lifetime-after-v115)
+needs a separate gate before dropping the private kobject reference.
+A reader can hold a node without invoking a callback. Model the
+publication pin through final node use and protect explicit starts
+before they dereference the driver. Keep frame-start masked.
+
 [Delayed rollback model](TRIALS-M1.md#offline-worker-join-and-error-return-after-v115)
 now requires a worker join before cleanup and delivers the saved
 registration error once after retirement. The [caller analysis](TRIALS-M1.md#offline-delayed-rollback-after-v115)
