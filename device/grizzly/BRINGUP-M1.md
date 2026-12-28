@@ -5,12 +5,11 @@
 
 ## Where it stands
 
-The [v108 rescue](TRIALS-M1.md#attended-v108-rescue-stopped-at-snapshot-validation)
-rejected a changed SCSI disk assignment before backup. Stock A
-recovered. The [corrected rescue](TRIALS-M1.md#offline-v108-rescue-reader-correction)
-passed offline checks. Require fresh verified backups before the
-[platform vote capture](#v108-passive-platform-votes). The
-[platform audit](bringup/README.md#platform-isolation-after-v107)
+[v108](TRIALS-M1.md#attended-v108-platform-vote-overflow) exceeded
+the 64-event platform vote limit and signaled the CRTC fence in
+software. The corrected rescue verified both backups on the usual
+disk layout. Stock A recovered. The DSI0 OFF timing remains unknown.
+The [platform audit](bringup/README.md#platform-isolation-after-v107)
 found no independent proof of physical isolation.
 
 [v107](TRIALS-M1.md#attended-v107-lane-observations) took the direct
@@ -93,6 +92,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v108 passive platform votes
+
+**Closed after one fixture boot.** See the [result](TRIALS-M1.md#attended-v108-platform-vote-overflow).
 
 Use the [LUN-aware rescue](bringup/NV-STORE.md#d1-rescue-identity-after-disk-renumbering).
 Verify the rebuilt bundle and retain the current v108 fixture unchanged.

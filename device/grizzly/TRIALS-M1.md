@@ -13184,3 +13184,36 @@ and board layout checks passed. The initrd allowance ends at
 0x88fc4184 below the FDT at 0x8a000000. The 180-second rescue
 no-host return and the separate v108 120-second return are unchanged.
 Hardware acceptance and a fresh verified pair of backups remain open.
+
+###### Attended v108 platform vote overflow
+
+One approved retry at fork revision `d649c37` completed the
+[LUN-aware rescue](#offline-v108-rescue-reader-correction). Eight
+targets used sda and devinfo used sdd1. Live acceptance of the sdc
+layout remains untested. The host recovered from one serial stall.
+All nine fresh phone digests matched both the shared-store and
+standalone backups. Both vendor boot readbacks passed. The NV guard
+covered five parents and nine targets. The fixture verified all
+131,027,802 payload bytes.
+
+The [vote comparison](bringup/README.md#passive-platform-vote-comparison)
+was inconclusive. The collector emitted `PV unavailable` only after
+more than 64 matching send and reply events across the selected domains.
+The decoder refused the capture. Neither the exact count nor the DSI0
+OFF ordering can be recovered. The CRTC fence also lacked the required
+frame join. The software path recorded fake, stamp and signal on the
+same task at 55.400254, 55.400259 and 55.400266 s. The operation list
+was clipped. Keep frame-start masked and the mainline driver unbound.
+
+The 11 LP and 13 DX rows independently showed a direct disable.
+Polling began at 55.993705 s, the PHY power-off call at 55.993716 s
+returned zero at 55.993744 s and reset began at 56.022539 s, 28.795 ms
+later. All five suspend sweeps accepted zero pairs across twelve layers.
+Physical shutdown, fetch retirement and visible scanout remain unproven.
+
+The direct console matched the trial tag. The new Android DropBox
+entry omitted the early tag but matched the final 65,536 bytes including
+all 164 diagnostic rows. Warm return was requested at 120.005052 s.
+Fastboot recorded Volume Down and one B attempt, with retries falling
+from three to two. Stock A matched the enforcing D1 baseline. Keep the
+previous standalone backup. This closes the attended check.
