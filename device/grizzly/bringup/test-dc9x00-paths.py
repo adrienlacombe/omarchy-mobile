@@ -23,7 +23,8 @@ if args.v115:
 
 cc = shlex.split(os.environ.get("CC", "cc"))
 with tempfile.TemporaryDirectory() as tmp:
-    for name in ("panel", "flip", "te-model", "scanout", "owner-race", "producer", "probe", "retry"):
+    for name in ("panel", "flip", "te-model", "scanout", "owner-race", "producer",
+                 "probe", "retry", "worker"):
         exe = Path(tmp) / name
         subprocess.run([*cc, "-pthread", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         root / f"test-dc9x00-{name}.c", "-o", exe], check=True)
@@ -31,4 +32,4 @@ with tempfile.TemporaryDirectory() as tmp:
         if name == "scanout" and sequence:
             subprocess.run([exe, *sequence], check=True, timeout=30)
             print("Decoded v115 acquisition sequence passed")
-print("panel reset, handoff, threaded TE, flip, shared scanout, PM producer, probe and retry tests passed")
+print("panel reset, handoff, threaded TE, flip, shared scanout, PM producer, probe, retry and worker tests passed")

@@ -1002,11 +1002,29 @@ blocks reuse indefinitely. The model has no physical recovery authority.
 one failed attempt per physical owner. Reserve before the first parent
 or supplier access. Mark failure separately from the outer tail after
 idle, puts and deferred scheduling. Reserve at most one retry before
-publication. Early dispatch must wait for publication, tail and all
-outstanding resources and PM issuers. Start consumes the retry ticket
-and issues a fresh attempt under the lock. Withdrawal permits confirmed
-cancellation and late results, never a new attempt. Defer nested reprobe
-until the prior attempt drains. Force withdrawal if that gate is bypassed.
+publication. Serialize publication with list insertion. Under the same
+list serialization, call `dc9_retry_claim` before dequeue and device
+reference acquisition. A refused claim forbids dequeue. Cancellation
+requires verified removal of an unclaimed queued retry. List emptiness
+alone says nothing about a worker already holding the device.
+
+**Worker handoff.** Pass the binding, original retry and worker tickets
+to `dc9_retry_start` before bus activity. This locked operation requires
+the previous attempt tail, resolved resources and no competing PM jobs.
+It consumes only that retry and returns a fresh attempt. Keep the claim
+even on denial or ticket exhaustion. Do not wait under the list lock.
+
+Call `dc9_worker_done` only after the final device put. For a skipped
+dispatch this confirms no future delivery and retires only that retry.
+After dispatch it requires the synchronous attempt tail. Repeated
+deferral may publish a successor before the old worker returns. It can
+be canceled while queued but cannot be claimed until that return.
+An uncertain final acknowledgment permanently blocks turnover.
+
+Independently reserve downstream producers before asynchronous handoff.
+Withdrawal permits confirmed cancellation and late results, never a new
+attempt. Defer nested reprobe until the prior attempt drains. Force
+withdrawal if a caller bypasses the gate.
 
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.

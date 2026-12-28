@@ -17,7 +17,7 @@ static inline int dc9_probe_open(const struct dc9_owner *o, unsigned long long b
 
 static inline unsigned long long dc9_probe_begin(struct dc9_owner *o, unsigned long long b)
 {
-	if (!dc9_probe_open(o, b) || o->probe.retry)
+	if (!dc9_probe_open(o, b) || o->probe.retry || o->probe.worker.id)
 		return 0;
 	return o->probe.attempt = ++o->serial;
 }
@@ -67,25 +67,82 @@ static inline int dc9_retry_publish(struct dc9_owner *o, unsigned long long b,
 	return 1;
 }
 
-/* Requires synchronous confirmation that the retry cannot run. */
+/* Serialize publication, cancellation and claim with list membership.
+ * Claim before dequeue and get_device. A refused claim forbids dequeue.
+ * The previous attempt can still be returning, so do not dispatch yet.
+ */
+static inline unsigned long long
+dc9_retry_claim(struct dc9_owner *o, unsigned long long b, unsigned long long r)
+{
+	struct dc9_probe *p = &o->probe;
+
+	if (!dc9_bound(o, b) || o->withdrawing || o->blocked || p->worker.id ||
+	    !r || r != p->retry || !p->published || o->serial == ~0ULL)
+		return 0;
+	p->worker.retry = r;
+	return p->worker.id = ++o->serial;
+}
+
+/* Requires confirmed removal of this queued entry. An empty list cannot
+ * cancel a claim. A distinct queued successor remains cancellable.
+ */
 static inline int dc9_retry_cancel(struct dc9_owner *o, unsigned long long b,
 				   unsigned long long r)
 {
-	if (!dc9_bound(o, b) || !r || o->probe.retry != r || !o->probe.published)
+	struct dc9_probe *p = &o->probe;
+
+	if (!dc9_bound(o, b) || !r || p->retry != r || !p->published || p->worker.retry == r)
 		return 0;
-	o->probe.retry = 0;
-	o->probe.published = 0;
+	p->retry = 0;
+	p->published = 0;
 	return 1;
 }
 
+/* One locked transition before any bus activity. Only this worker's
+ * own hold is exempt from admission. Never drop it to pass a PM gate.
+ */
 static inline unsigned long long
-dc9_retry_start(struct dc9_owner *o, unsigned long long b, unsigned long long r)
+dc9_retry_start(struct dc9_owner *o, unsigned long long b, unsigned long long r,
+		unsigned long long w)
 {
-	if (!dc9_probe_open(o, b) || !r || r != o->probe.retry || !o->probe.published)
+	struct dc9_probe *p = &o->probe;
+
+	if (!dc9_probe_open(o, b) || !r || r != p->retry || !p->published ||
+	    !w || w != p->worker.id || r != p->worker.retry || p->worker.attempt)
 		return 0;
-	o->probe.retry = 0;
-	o->probe.published = 0;
-	return o->probe.attempt = ++o->serial;
+	p->retry = 0;
+	p->published = 0;
+	p->worker.attempt = ++o->serial;
+	return p->attempt = p->worker.attempt;
+}
+
+/* Acknowledge only after the final device put and downstream handoff.
+ * Before dispatch this certifies a skipped retry. Synchronous dispatch
+ * requires its attempt tail first. Pin any async continuation separately.
+ */
+static inline int dc9_worker_done(struct dc9_owner *o, unsigned long long b,
+				  unsigned long long w, int error)
+{
+	struct dc9_probe *p = &o->probe;
+
+	if (!dc9_bound(o, b) || !w || w != p->worker.id || p->worker.uncertain)
+		return 0;
+	if (error) {
+		p->worker.uncertain = 1;
+		dc9_withdraw(o, b, 1);
+		return 1;
+	}
+	if (p->worker.attempt) {
+		if (p->attempt)
+			return 0;
+	} else {
+		if (p->retry != p->worker.retry || !p->published)
+			return 0;
+		p->retry = 0;
+		p->published = 0;
+	}
+	p->worker = (struct dc9_retry_worker){0};
+	return 1;
 }
 
 /* After outer idle, puts and deferred scheduling. Outstanding resource

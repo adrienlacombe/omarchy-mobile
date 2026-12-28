@@ -14444,3 +14444,38 @@ that evidence and callback storage before relying on this protocol.
 No changes to live drivers, MMIO reads or device access. Keep frame-start
 masked. Next model dequeue, cancellation and repeated deferral with a
 worker ticket independent of the attempt and retry tickets.
+
+###### Offline deferred worker ownership after v115
+
+The [probe model](bringup/dc9x00-probe-model.h) now reserves a distinct
+worker ticket before dequeue. The [false cancellation control](#offline-kernel-cleanup-replay-after-v115)
+can no longer retire a claimed retry. A matching worker atomically
+converts the retry into a fresh attempt while keeping its device hold.
+This removes the simulated generic producer exchange. A queued successor
+can be canceled separately. Neither that cancellation nor the old
+attempt tail releases the worker. An unconfirmed final put blocks reuse.
+
+**Offline checks.** Host, ASan and UBSan, and ARM64 Linux tests passed
+with the saved v115 acquisition sequence. The new suite exercised 10,080
+serialized schedules across orderly and forced withdrawal, two chains
+of 32 repeated deferrals, exhaustion after dequeue claim, uncertain put
+acknowledgments and downstream work surviving the worker. Eight isolated
+guard mutations each failed an assertion.
+
+Replayed 33 schedules using selected Linux `354d0a8ac` functions with
+mock list, reference and bus hooks. Three deferral paths each covered
+ten cuts, including false cancellation, dispatch before acknowledgment
+of the previous tail and a second pass through the real probe wrapper.
+Three additional controls covered pin failure, groups failure and debug
+reprobe. The earlier 26 link, domain and #403 cleanup cases still matched.
+These tests use synthetic acknowledgments. Skipping an early delivery
+after a confirmed put provides no guarantee of another attempt.
+
+**Integration boundary.** In `drivers/base/bus.c`, bus probing includes
+interface callbacks. In `drivers/base/dd.c`, device attach can acquire
+a separate device reference and schedule asynchronous probing after
+unlock. A deferred worker's final put cannot certify those paths.
+The model tests separate producer coverage with synthetic callbacks.
+Next replay actual asynchronous scheduling, cancellation and callback
+completion to locate the required handoff. No new MMIO reads, device
+access or live driver changes. Keep frame-start masked.

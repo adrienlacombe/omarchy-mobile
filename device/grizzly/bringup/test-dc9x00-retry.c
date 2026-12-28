@@ -18,7 +18,7 @@ enum step { PUBLISH, TAIL, CANCEL, START, WITHDRAW, STEPS };
 static void replay(const enum step order[], int queued)
 {
 	struct dc9_owner o = { 0 };
-	token b = dc9_bind(&o, 1, 0), a = dc9_probe_begin(&o, b), r, next = 0;
+	token b = dc9_bind(&o, 1, 0), a = dc9_probe_begin(&o, b), r, next = 0, w = 0;
 	int published = 0, pending = 0, tail = 0, withdrawn = 0;
 
 	assert(b && a && !dc9_probe_tail(&o, b, a));
@@ -43,8 +43,14 @@ static void replay(const enum step order[], int queued)
 			pending = 0;
 			break;
 		case START:
-			next = dc9_retry_start(&o, b, r);
+			w = dc9_retry_claim(&o, b, r);
+			assert(!!w == (pending && !withdrawn));
+			next = dc9_retry_start(&o, b, r, w);
 			assert(!!next == (tail && pending && !withdrawn));
+			if (w && !next) {
+				assert(dc9_worker_done(&o, b, w, 0));
+				pending = 0;
+			}
 			if (next) {
 				assert(next != a && next != r);
 				assert(!dc9_probe_failed(&o, b, a));
@@ -70,8 +76,9 @@ static void replay(const enum step order[], int queued)
 		assert(dc9_probe_failed(&o, b, next));
 		assert(!dc9_retry_reserve(&o, b, next));
 		assert(dc9_probe_tail(&o, b, next));
+		assert(dc9_worker_done(&o, b, w, 0));
 	}
-	assert(!dc9_retry_start(&o, b, r));
+	assert(!dc9_retry_start(&o, b, r, w));
 	assert(!!dc9_retry_cancel(&o, b, r) == pending);
 	assert(!dc9_retry_cancel(&o, b, r));
 	fence_all(&o, b);
@@ -130,9 +137,10 @@ static void turnover(void)
 	assert(!dc9_probe_failed(&o, new_b, a));
 	retry = defer(&o, new_b, fresh);
 	assert(retry != r && !dc9_retry_publish(&o, b, retry, -EIO));
-	assert(!dc9_retry_start(&o, b, retry) && !dc9_retry_cancel(&o, b, retry));
-	assert(!dc9_retry_start(&o, new_b, r) && !dc9_retry_cancel(&o, new_b, r));
-	assert(dc9_retry_start(&o, new_b, retry));
+	token w = dc9_retry_claim(&o, new_b, retry);
+	assert(w && !dc9_retry_start(&o, b, retry, w) && !dc9_retry_cancel(&o, b, retry));
+	assert(!dc9_retry_start(&o, new_b, r, w) && !dc9_retry_cancel(&o, new_b, r));
+	assert(dc9_retry_start(&o, new_b, retry, w));
 }
 
 static void delayed(enum dc9_source src)
@@ -141,9 +149,10 @@ static void delayed(enum dc9_source src)
 	token b = dc9_bind(&o, 1, 0), a = dc9_probe_begin(&o, b);
 	token r = defer(&o, b, a), id = dc9_produce(&o, b, src);
 
-	assert(id && !dc9_retry_start(&o, b, r));
+	token w = dc9_retry_claim(&o, b, r);
+	assert(id && w && !dc9_retry_start(&o, b, r, w));
 	assert(dc9_produced(&o, b, id, 0));
-	assert(dc9_retry_start(&o, b, r));
+	assert(dc9_retry_start(&o, b, r, w));
 }
 
 static void exhaustion(void)
@@ -152,7 +161,7 @@ static void exhaustion(void)
 	token b = dc9_bind(&o, 1, 0), a = dc9_probe_begin(&o, b);
 	token r = defer(&o, b, a);
 
-	assert(r == ~0ULL && !dc9_retry_start(&o, b, r));
+	assert(r == ~0ULL && !dc9_retry_claim(&o, b, r));
 	assert(dc9_withdraw(&o, b, 0) && dc9_retry_cancel(&o, b, r));
 	assert(!dc9_fence_begin(&o, b, DC9_LINK));
 	assert(!dc9_seal(&o, b));
@@ -167,7 +176,7 @@ static void forced(void)
 	r = dc9_retry_reserve(&o, b, a);
 	assert(r && dc9_withdraw(&o, b, 1));
 	assert(dc9_retry_publish(&o, b, r, 1) && dc9_probe_tail(&o, b, a));
-	assert(!dc9_retry_start(&o, b, r) && dc9_retry_cancel(&o, b, r));
+	assert(!dc9_retry_claim(&o, b, r) && dc9_retry_cancel(&o, b, r));
 	assert(!dc9_fence_begin(&o, b, DC9_LINK) && !dc9_bind(&o, 1, 0));
 }
 
@@ -180,7 +189,7 @@ static void unknown(void)
 	r = dc9_retry_reserve(&o, b, a);
 	assert(r);
 	dc9_retry_publish(&o, b, r, -EIO);
-	assert(o.blocked && !dc9_retry_start(&o, b, r));
+	assert(o.blocked && !dc9_retry_claim(&o, b, r));
 	assert(!dc9_fence_begin(&o, b, DC9_LINK) && !dc9_bind(&o, 1, 0));
 }
 

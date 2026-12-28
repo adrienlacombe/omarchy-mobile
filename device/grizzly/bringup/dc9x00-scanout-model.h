@@ -131,7 +131,16 @@ struct dc9_attachment {
 	enum dc9_attachment_phase phase;
 };
 
+/* A worker owns the device from dequeue through final put. Its retry
+ * identity stays fixed even if the attempt publishes a successor.
+ */
+struct dc9_retry_worker {
+	unsigned long long id, retry, attempt;
+	int uncertain;
+};
+
 struct dc9_probe {
+	struct dc9_retry_worker worker;
 	unsigned long long attempt, retry;
 	int failed, published, reserved;
 	struct dc9_link_use links[2];
@@ -159,7 +168,8 @@ static inline int dc9_resources_pending(const struct dc9_probe *p)
 
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return o->probe.attempt || o->probe.retry || dc9_resources_pending(&o->probe);
+	return o->probe.attempt || o->probe.retry || o->probe.worker.id ||
+	       dc9_resources_pending(&o->probe);
 }
 
 static inline int dc9_live(const struct dc9_scanout *s, unsigned long long lease)

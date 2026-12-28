@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+[Deferred worker ownership](TRIALS-M1.md#offline-deferred-worker-ownership-after-v115)
+now spans dequeue through the final device put in the offline model.
+Real asynchronous probe and interface callbacks still need independent
+coverage. Keep the driver unbound and frame-start masked.
+
 [Kernel cleanup replay](TRIALS-M1.md#offline-kernel-cleanup-replay-after-v115)
 found that deferred list deletion cannot certify worker cancellation.
 Retain ownership from dequeue through final device put. The retry

@@ -43,7 +43,8 @@ static void links(int shared, int survives, int reverse)
 	assert(dc9_probe_failed(&o, b, a));
 	r = dc9_retry_reserve(&o, b, a);
 	assert(r && dc9_retry_publish(&o, b, r, 1) && dc9_probe_tail(&o, b, a));
-	assert(!dc9_retry_start(&o, b, r));
+	token w = dc9_retry_claim(&o, b, r);
+	assert(w && !dc9_retry_start(&o, b, r, w));
 	assert(!dc9_link_event(&o, b, first, end));
 	assert(dc9_link_event(&o, b, first, DC9_DROP_USER));
 	assert(!dc9_link_event(&o, b, first, DC9_DROP_USER));
@@ -51,19 +52,20 @@ static void links(int shared, int survives, int reverse)
 		assert(!dc9_link_event(&o, b, first, end));
 	else
 		assert(dc9_link_event(&o, b, first, DC9_SURVIVOR_GATED));
-	assert(!dc9_retry_start(&o, b, r));
+	assert(!dc9_retry_start(&o, b, r, w));
 	assert(dc9_link_event(&o, b, last, DC9_DROP_USER));
-	assert(!dc9_retry_start(&o, b, r));
+	assert(!dc9_retry_start(&o, b, r, w));
 	idle = dc9_link_event(&o, b, last, end);
 	assert(idle && !dc9_link_event(&o, b, first, end));
 	if (!survives) {
-		assert(!dc9_retry_start(&o, b, r));
+		assert(!dc9_retry_start(&o, b, r, w));
 		settle(&o, b, idle);
 	}
-	token next = dc9_retry_start(&o, b, r);
+	token next = dc9_retry_start(&o, b, r, w);
 	assert(next && next != a);
 	assert(!dc9_link_begin(&o, b, a, 10));
 	finish(&o, b, next);
+	assert(dc9_worker_done(&o, b, w, 0));
 }
 
 static void failed_registration(void)
