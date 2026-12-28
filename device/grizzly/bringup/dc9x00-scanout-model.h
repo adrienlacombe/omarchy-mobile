@@ -174,7 +174,15 @@ struct dc9_teardown {
 	int phase, checked, same, removed, uncertain;
 };
 
+enum dc9_generation_phase { DC9_GEN_EMPTY, DC9_GEN_ATTEMPT, DC9_GEN_BOUND, DC9_GEN_INVALID };
+struct dc9_generation {
+	unsigned long long id, object, attempt;
+	enum dc9_generation_phase phase;
+	int committed;
+};
+
 struct dc9_owner {
+	struct dc9_generation generations[2];
 	struct dc9_teardown teardown[2];
 	struct dc9_probe probe;
 	struct dc9_producer producers[4];
@@ -228,9 +236,30 @@ static inline int dc9_tearing_down(const struct dc9_owner *o)
 	return o->teardown[0].id || o->teardown[1].id;
 }
 
+static inline int dc9_generation_committed(const struct dc9_owner *o, unsigned long long a)
+{
+	for (int i = 0; i < 2; i++)
+		if (o->generations[i].committed && o->generations[i].attempt == a)
+			return 1;
+	return 0;
+}
+
+static inline int dc9_identity_pending(const struct dc9_owner *o)
+{
+	for (int i = 0; i < 2; i++)
+		if (o->generations[i].id && o->generations[i].phase != DC9_GEN_BOUND)
+			return 1;
+	return 0;
+}
+
+static inline int dc9_identity_present(const struct dc9_owner *o)
+{
+	return o->generations[0].id || o->generations[1].id;
+}
+
 static inline int dc9_probing(const struct dc9_owner *o)
 {
-	return dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
+	return dc9_identity_pending(o) || dc9_tearing_down(o) || dc9_gate_pending(o) || dc9_async_pending(o) || o->probe.attempt || o->probe.retry ||
 	       o->probe.worker.id ||
 	       dc9_resources_pending(&o->probe);
 }

@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Generation lifecycle](TRIALS-M1.md#offline-generation-lifecycle-after-v115)
+now has tested allocation, commit, invalidation and retirement in the
+offline model. Typed PM and teardown derive authority from generation
+records. Kernel integration must cover every publication path.
+Keep frame-start masked.
+
 [Binding identity investigation](TRIALS-M1.md#offline-binding-identity-after-v115)
 found that notifier events cannot cover every probe and cleanup path.
 Allocate an attempt generation before PM, commit successful binding

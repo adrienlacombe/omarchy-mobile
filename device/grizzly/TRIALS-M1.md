@@ -14744,3 +14744,42 @@ rebind is eligible under the real consumer-link state, lock and
 withdrawal rules. Generation allocation and object pins were supplied
 by the harness. The proposed hook is not integrated into a kernel.
 The existing model suite and saved v115 sequence also passed.
+
+###### Offline generation lifecycle after v115
+
+Added explicit attempt, bound and invalidated identity records with
+tokens from the persistent non-wrapping owner serial. The object key
+is separate from its generation. Allocate before publication or PM.
+The typed PM helper refuses missing or invalidated identity. Commit
+successful binding separately and settle its successful outer tail
+without reporting failure.
+
+Invalidation removes current authority but preserves committed
+disposition and old cleanup records. This permits detach before the
+successful outer tail returns. Typed teardown derives the generation
+from model records. A stale record can balance old PM but cannot
+authorize removal of a new incarnation. Retirement waits for attempt,
+retry, asynchronous issuer, teardown, PM children and scanout holds.
+Remaining records block cleanup fences. Bound records permit normal
+scanout after attempt settlement.
+
+**Checks.** Full host and Apple Clang ASan/UBSan suites passed with
+the saved v115 sequence. New generation tests also passed on ARM64
+Linux. Five lifecycle scenarios cover failed reprobe to a fresh
+same-object generation, invalidated teardown with retained child work,
+direct bind, serial exhaustion and invalidation before success-tail
+return. Copied owners, stale attempts and duplicate transitions were
+rejected. Four independently written scenarios passed under sanitizers.
+
+**Scope.** These are model tests with synthetic binding publication,
+runtime PM and object references. The earlier raw probe and teardown
+helpers remain caller-trusting primitives. An adapter must compose
+the typed helpers and audit allocation before every effect. This
+change does not integrate generation tracking into Linux. Rebind
+during owner withdrawal is refused. Generation equality does not
+replace device, driver or module lifetime pins.
+
+Next replay actual probe success, early failure and direct-bind
+publication using the typed identity path, including invalidation
+during consumer unbind and debug reprobe. Keep frame-start masked.
+No new MMIO reads or device access.

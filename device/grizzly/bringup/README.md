@@ -1093,6 +1093,31 @@ work, scanout buffers or physical shutdown. Failure to reserve a
 teardown forbids its power request and requires external recovery.
 Forced loss cannot grant new teardown authority.
 
+**Binding generations.** [The generation model](dc9x00-generation-model.h)
+composes typed identity with the earlier accounting primitives.
+Allocate against the admitted attempt before pointer publication or
+PM, using the persistent non-wrapping owner serial. Use
+`dc9_generation_get` for identity-checked PM. Commit successful binding
+before bound notifications, then acknowledge its own success tail.
+A committed generation cannot be reported as a failed probe.
+
+Invalidate before driver clear and retain the record through old
+teardown, issuer and PM-child settlement. Invalidation may precede the
+outer success tail. Its committed disposition survives without
+restoring the current binding. Retire only after related ownership
+drains. Any remaining generation blocks binding cleanup fences.
+Bound membership itself permits scanout once the probe tail drains.
+
+Use `dc9_generation_teardown`, `dc9_generation_check` and
+`dc9_generation_remove` to derive teardown identity from records.
+The lower-level teardown and probe helpers remain caller-trusting
+primitives. Calling those directly bypasses typed identity validation,
+so real adapters must use the typed path and audit every publication.
+Generations do not pin device or driver objects. Keep references
+independently. New binding is refused during withdrawal or while old
+identity cleanup remains, rather than assuming a same-pointer rebind
+is an admitted transition.
+
 Two link calls can share a physical incarnation key. Give each call a
 unique reservation and report no object only with core confirmation.
 A failed registration can still owe a release worker. For a unique

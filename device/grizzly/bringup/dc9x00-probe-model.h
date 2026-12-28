@@ -10,7 +10,7 @@
 static inline int dc9_probe_ready(const struct dc9_owner *o, unsigned long long b)
 {
 	return dc9_bound(o, b) && !o->withdrawing && !o->blocked &&
-	       !dc9_tearing_down(o) && !dc9_gate_conflict(o, 0) &&
+	       !dc9_identity_present(o) && !dc9_tearing_down(o) && !dc9_gate_conflict(o, 0) &&
 	       !o->scan.pipe.scanout_hold && !o->probe.attempt &&
 	       !dc9_resources_pending(&o->probe) && !o->work[0].id && !o->work[1].id &&
 	       !dc9_producing(o, DC9_SOURCE_COUNT) && o->serial != ~0ULL;
@@ -37,7 +37,7 @@ static inline int dc9_attempt(const struct dc9_owner *o, unsigned long long b,
 static inline int dc9_probe_failed(struct dc9_owner *o, unsigned long long b,
 				   unsigned long long a)
 {
-	if (!dc9_attempt(o, b, a))
+	if (!dc9_attempt(o, b, a) || dc9_generation_committed(o, a))
 		return 0;
 	o->probe.failed = 1;
 	return 1;
