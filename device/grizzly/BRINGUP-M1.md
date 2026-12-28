@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+[Withdrawal ordering](TRIALS-M1.md#offline-withdrawal-ordering-after-v115)
+requires closing admission before removal notifications or registration
+rollback drains callbacks. Bound-driver removal can itself request
+runtime power. The model still needs separate teardown ownership.
+Keep frame-start masked.
+
 [Registration admission and inline retry](TRIALS-M1.md#offline-registration-admission-after-v115)
 now have tested model gates. Registration rollback can dispatch pending
 probes, so withdrawal must precede cleanup. A rejected inline delivery

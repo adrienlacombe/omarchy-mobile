@@ -14596,3 +14596,53 @@ rescan gate inside device serialization without taking the lock twice.
 Next replay device-core removal and failed registration cleanup with
 these gates to establish where withdrawal must precede callbacks.
 Keep frame-start masked. No new MMIO reads or device access.
+
+###### Offline withdrawal ordering after v115
+
+**Registration rollback.** Replayed selected Linux `354d0a8ac`
+functions in `drivers/base/driver.c`, `drivers/base/bus.c` and
+`drivers/base/dd.c`. All 12 schedules passed under Apple Clang ASan
+and UBSan. Withdrawal on the error decision or before callback drain
+blocked pending probe PM in both paths. Waiting until list deletion
+worked for group failure but missed module-link failure, which
+detaches before deleting membership. Waiting until drain completed
+was too late. Caller and registration holds still needed separate
+acknowledgments after the callback drained.
+
+**Source review.** In `drivers/base/core.c`, device deletion marks
+the device dead under its lock before removal notifications. The real
+probe wrapper rejects dead, unregistered or unready devices before
+supplier and parent PM. This protects new driver probes. It does not
+replace admission for independent notifier and interface effects.
+
+Bound teardown in `drivers/base/dd.c` requests runtime PM before
+unbind notification and the remove callback, then balances the usage
+drop. The model's probe admission cannot authorize that request after
+withdrawal. Closing admission must preserve explicitly owned teardown
+PM and its child work. Dead state, callback drain and PM disable are
+different boundaries.
+
+**Separate rollback.** Device-add failure labels precede readiness
+and direct initial probe in `drivers/base/core.c`. They omit the
+dead-state transition used by deletion. A future replay must preserve
+the real readiness checks. Do not infer failed-add power activation
+from an isolated bus callback mock.
+
+**Integration boundary.** Place withdrawal before cleanup notifications
+or error rollback dispatch, outside callbacks that run too late.
+Retain issuer and callback lifetimes through final puts. Next model
+explicit teardown PM, including failed get usage balance, consumer
+unbind and concurrent driver replacement. Keep frame-start masked.
+No new MMIO reads or device access.
+
+**Device removal replay.** All 23 cases passed twice under ASan and
+UBSan using the actual `kill_device` and `device_del` bodies.
+Twenty-two schedules varied withdrawal at nine callback/dependency
+boundaries, before entry or after all callbacks, for a consumer honoring
+the removed device's dead flag and a separate consumer sharing its
+physical owner. The former skipped activation. The latter could
+activate until explicit withdrawal. This is a hypothetical callback
+obligation, with no established platform instance. The last case
+retained a queued callback identity until its final put acknowledgment.
+Class, bus, PM and references were mocked. Bound teardown PM was
+source-reviewed separately and is not authorized by this replay.
