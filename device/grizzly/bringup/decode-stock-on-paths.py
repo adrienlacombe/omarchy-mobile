@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Join three direct DSI0 ON stacks to independently tagged and frame-checked rows."""
+import argparse
 import json
 from pathlib import Path
 import re
@@ -11,6 +12,8 @@ reset = runpy.run_path(str(Path(__file__).with_name("decode-stock-reset-power.py
 ROW = re.compile(r"OP ([1-9][0-9]?)/([1-9][0-9]?) pv=([1-9][0-9]?) us=([1-9][0-9]{0,8}) "
                  r"cpu=(0|[1-9][0-9]{0,2}) tid=([1-9][0-9]{0,8}) depth=([1-9][0-9]{0,2}) "
                  r"path=(-|[a-zA-Z0-9]{1,32})")
+ROW112 = re.compile(ROW.pattern + r" hops=(-|C[SP]{2})")
+HOPS = {"C": "callback", "S": "supplier", "P": "parent"}
 CODES = {
     "G": "genpd_runtime_resume", "P": "genpd_power_on", "C": "__rpm_callback",
     "c": "rpm_callback", "R": "rpm_resume", "U": "__pm_runtime_resume",
@@ -66,7 +69,7 @@ def enable_window(lines, pair, lower, upper):
     return dict(get_us=get, parent_us=[begin, end], got_us=got, later_rows_lost=lost)
 
 
-def decode(lines):
+def decode(lines, *, v112=False):
     panel = [s for s in lines if s.startswith("PH ")]
     lines = [s for s in lines if not s.startswith("PH ")]
     direct = [s for s in lines if not s.startswith("OP ")]
@@ -99,8 +102,9 @@ def decode(lines):
     if len(rows) != len(sends) or len(rows) != 3:
         raise ValueError("missing or excess ON stacks")
     paths = []
+    pattern = ROW112 if v112 else ROW
     for i, line in enumerate(rows, 1):
-        m = ROW.fullmatch(line)
+        m = pattern.fullmatch(line)
         if not m or int(m[1]) != i or int(m[2]) != len(rows):
             raise ValueError("invalid or clipped ON stack row")
         pv, us, cpu, tid, depth = map(int, m.group(3, 4, 5, 6, 7))
@@ -109,14 +113,27 @@ def decode(lines):
         codes = "" if m[8] == "-" else m[8]
         if depth > 128 or len(codes) > depth or any(k not in CODES for k in codes):
             raise ValueError("invalid ON stack depth or code")
-        paths.append(dict(pv=pv, send_us=us, cpu=cpu, tid=tid, depth=depth,
-                          stage=stages[i-1], frames_inner_to_outer=[CODES[k] for k in codes]))
+        path = dict(pv=pv, send_us=us, cpu=cpu, tid=tid, depth=depth,
+                    stage=stages[i-1], frames_inner_to_outer=[CODES[k] for k in codes])
+        if v112:
+            # Only the collector sees raw adjacency and the build-specific offsets.
+            # RRR is necessary but never sufficient to reconstruct an unknown hop.
+            hops = m[9]
+            if hops != "-" and (codes.count("R") != 3 or "RRR" not in codes):
+                raise ValueError("resume hops conflict with ON stack")
+            path["hops_inner_to_outer"] = None if hops == "-" else [HOPS[k] for k in hops]
+        paths.append(path)
+    if v112:
+        result["resume_device_identity"] = "unproven"
     enable = enable_window(panel, middle, pairs[1]["reply_us"], anchors["poll"]) if panel else None
     return dict(**result, on_paths=paths, enable_window=enable, firmware_owner="unproven")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--v112", action="store_true", help="require v112 hop fields on all three ON rows")
+    args = parser.parse_args()
     try:
-        print(json.dumps(decode(sys.stdin.read().splitlines()), indent=2))
+        print(json.dumps(decode(sys.stdin.read().splitlines(), v112=args.v112), indent=2))
     except ValueError as exc:
         sys.exit(f"OP unavailable: {exc}")

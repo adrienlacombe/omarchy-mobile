@@ -296,6 +296,8 @@ stock_frame_enable() (
     printf '0\n' > "$ring/tracing_on" &&
         printf 'mono\n' > "$ring/trace_clock" &&
         printf '1\n' > "$ring/options/record-tgid" &&
+        printf '0\n' > "$ring/options/sym-addr" &&
+        printf '1\n' > "$ring/options/sym-offset" &&
         printf '0\n' > "$ring/options/overwrite" &&
         printf '4096\n' > "$ring/buffer_size_kb" || return 1
     stock_frame_probes || return 1

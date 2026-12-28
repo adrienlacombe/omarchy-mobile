@@ -252,15 +252,24 @@ exec "$@"
             actual = (root / f"instances/grizzly_frame/events/irq/{event}/filter").read_text()
             assert actual.strip() == " || ".join(f"irq == {n}" for n in range(439, 461))
 
-        # A tracefs trigger write failure must stop setup with tracing off.
-        # Run the production enable body with probe registration stubbed out.
-        trigger.rename(ring / "trigger.saved")
-        trigger.mkdir()
+        # Symbol rendering stays inside the owned instance. Neither
+        # symbol option may silently fail while tracing continues.
+        options = ring / "options"
+        for name, value in (("sym-addr", "0"), ("sym-offset", "1")):
+            assert list(root.rglob(name)) == [options / name]
+            assert (options / name).read_text() == value + "\n"
         retry = body + "stock_frame_probes() { :; }\nstock_frame_enable\n"
-        refused = subprocess.run(["sh", "-c", retry], env={**env, "composer_display_irq": "439"},
-                                 capture_output=True, text=True)
-        assert refused.returncode and "trigger" in refused.stderr, refused
-        assert (ring / "tracing_on").read_text() == "0\n"
+        for knob in (options / "sym-addr", options / "sym-offset", trigger):
+            saved = ring / (knob.name + ".saved")
+            knob.rename(saved)
+            knob.mkdir()
+            (ring / "tracing_on").write_text("1\n")
+            refused = subprocess.run(["sh", "-c", retry], env={**env, "composer_display_irq": "439"},
+                                     capture_output=True, text=True)
+            assert refused.returncode and knob.name in refused.stderr, refused
+            assert (ring / "tracing_on").read_text() == "0\n"
+            knob.rmdir()
+            saved.rename(knob)
 
     # A pre-existing ring must make arm refuse (the enable would collide).
     with tempfile.TemporaryDirectory() as busy:

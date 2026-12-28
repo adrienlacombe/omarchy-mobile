@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Test direct DSI0 ON row joins without needing a device or private capture."""
+import json
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 
-module = runpy.run_path(str(Path(__file__).with_name("decode-stock-on-paths.py")))
+script = Path(__file__).with_name("decode-stock-on-paths.py")
+module = runpy.run_path(str(script))
 decode = module["decode"]
 
 
@@ -43,9 +47,9 @@ def fixture(focused=True):
     return rows
 
 
-def reject(rows):
+def reject(rows, *, v112=False):
     try:
-        decode(rows)
+        decode(rows, v112=v112)
     except ValueError:
         return
     raise AssertionError(rows)
@@ -55,6 +59,42 @@ def change(rows, old, new, kind="OP "):
     out = [s.replace(old, new) if s.startswith(kind) else s for s in rows]
     assert out != rows
     return out
+
+
+def check_hops(rows, panel):
+    legacy = change(change(rows, "GRSBXD", "PGRRRUBXD"), "GET", "PGRRRUBAT")
+    assert "hops_inner_to_outer" not in decode(legacy)["on_paths"][0]
+    reject(legacy, v112=True)
+    tagged = legacy[:-3] + [line + " hops=" + hops for line, hops in
+                            zip(legacy[-3:], ("CSP", "CPS", "-"), strict=True)]
+    reject(tagged)
+    result = decode(tagged + panel, v112=True)
+    assert result["resume_device_identity"] == result["firmware_owner"] == "unproven"
+    assert result["enable_window"]["parent_us"] == [225, 227]
+    assert [p["hops_inner_to_outer"] for p in result["on_paths"]] == [
+        ["callback", "supplier", "parent"], ["callback", "parent", "supplier"], None]
+    for pair, kind in (("CSS", "supplier"), ("CPP", "parent")):
+        same = decode(change(tagged, "CSP", pair), v112=True)
+        assert same["on_paths"][0]["hops_inner_to_outer"] == ["callback", kind, kind]
+    for pos in (-1, -2, -3):
+        mixed = tagged.copy()
+        mixed[pos] = legacy[pos]
+        reject(mixed, v112=True)
+        reject(mixed)
+    for hops in ("", "CS", "CSPP", "CPX", "csp", "SCP", "C-S", "CSP hops=-", "CSP "):
+        reject(change(tagged, "CSP", hops), v112=True)
+    for bad in ("-", "GRR", "RGRR", "RRRR", "RRRGR"):
+        reject(change(tagged, "PGRRRUBAT", bad), v112=True)
+        unknown = change(change(tagged, "CPS", "-"), "PGRRRUBAT", bad)
+        assert decode(unknown, v112=True)["on_paths"][1]["hops_inner_to_outer"] is None
+    for i in range(len(tagged)):
+        reject(tagged[:i] + tagged[i+1:], v112=True)
+    return tagged
+
+
+def cli(rows, *args):
+    return subprocess.run([sys.executable, str(script), *args], input="\n".join(rows),
+                          capture_output=True, text=True)
 
 
 def exercise():
@@ -100,7 +140,12 @@ def exercise():
         wrong = change(rows, "tid=21 send 203 1", "tid=34 send 203 1", "PV ")
         reject(change(wrong, "tid=21", "tid=34"))
         assert decode(change(rows, "GET", "-"))["on_paths"][1]["frames_inner_to_outer"] == []
-    print("Three DSI0 ON paths, compaction, migration, missing rows, wrong task and boundary checks passed")
+        tagged = check_hops(rows, panel)
+    assert json.loads(cli(tagged, "--v112").stdout) == decode(tagged, v112=True)
+    assert json.loads(cli(rows).stdout) == decode(rows)
+    for failed in (cli(tagged), cli(rows, "--v112"), cli(tagged, "--v11")):
+        assert failed.returncode and not failed.stdout
+    print("DSI0 ON paths, timing, compaction, v111/v112 separation and resume hop checks passed")
 
 
 if __name__ == "__main__":

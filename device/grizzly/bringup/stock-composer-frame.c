@@ -68,6 +68,8 @@ struct vote_note {
     bool reply, on;
     unsigned depth, codes;
     char path[33];
+    unsigned hop_count;
+    char hops[4];
 };
 
 struct window {
@@ -808,6 +810,24 @@ static char caller_code(const char *text)
     return 0;
 }
 
+/* D1 Image only. Classify saved return PCs, not call instructions or
+ * device identities. Check raw adjacency before filtering symbol names.
+ * A gap, extra resume or unsupported rendering poisons this stack only. */
+static void resume_frame(struct vote_note *v, const char *text)
+{
+    unsigned n = v->hop_count;
+    if (n > 3)
+        return;
+    if (!n && !strcmp(text, "rpm_resume+0x1e8/0x7e0\n"))
+        v->hops[v->hop_count++] = 'C';
+    else if (n && n < 3 && !strcmp(text, "rpm_resume+0x328/0x7e0\n"))
+        v->hops[v->hop_count++] = 'P';
+    else if (n && n < 3 && !strcmp(text, "rpm_resume+0x728/0x7e0\n"))
+        v->hops[v->hop_count++] = 'S';
+    else if ((n && n < 3) || strstr(text, "rpm_resume"))
+        v->hop_count = 4;
+}
+
 /* Compaction may move earlier votes. Resolve against the live array only
  * after recognizing the stack header. Nothing can move the row until the
  * next real event, when the continuation pointer is dropped. */
@@ -848,8 +868,11 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
                 if (!strcmp(line + 4, "\n") || ++vote->depth > 128 ||
                     (code && vote->codes >= sizeof(vote->path) - 1))
                     w->op_bad = true;
-                else if (code)
-                    vote->path[vote->codes++] = code;
+                else {
+                    resume_frame(vote, line + 4);
+                    if (code)
+                        vote->path[vote->codes++] = code;
+                }
             }
             continue;
         }
@@ -1100,9 +1123,9 @@ static const char *report(FILE *trace, FILE *profile, const char *map, void (*em
             const struct vote_note *v = &w.votes[i];
             if (v->resource != 0x203 || v->reply || !v->on)
                 continue;
-            snprintf(line, sizeof(line), "OP %u/%u pv=%u us=%u cpu=%d tid=%d depth=%u path=%s",
+            snprintf(line, sizeof(line), "OP %u/%u pv=%u us=%u cpu=%d tid=%d depth=%u path=%s hops=%s",
                      ++index, count, i + 1, v->us, v->cpu, v->tid, v->depth,
-                     v->codes ? v->path : "-");
+                     v->codes ? v->path : "-", v->hop_count == 3 ? v->hops : "-");
             emit(line);
         }
     }

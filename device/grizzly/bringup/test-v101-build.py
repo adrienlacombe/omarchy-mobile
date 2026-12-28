@@ -55,6 +55,10 @@ with tempfile.TemporaryDirectory() as tmp:
     check(old, new, v104=True)
     subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                     "--v111", old, new], check=True, stdout=subprocess.PIPE)
+    # Even identical old/new kernels must match the pinned build in v112.
+    wrong = subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
+                            "--v112", old, new], capture_output=True)
+    assert wrong.returncode == 1 and b"unrecognized v112 kernel build" in wrong.stderr
     rejected("unexpected archive delta")
     archive.write_bytes(both.replace(b"guard", b"other"))
     rejected("unexpected archive delta", v104=True)

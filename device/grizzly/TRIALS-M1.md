@@ -13497,3 +13497,35 @@ without automatic links for that list. Do not transplant the stock
 link graph. Keep the affected devices disabled until ownership covers
 pre-probe activation as well as explicit gets. Keep frame-start masked.
 No new hardware access or device trial.
+
+###### Offline v112 runtime resume paths
+
+The [v111 investigation](#offline-shared-backend-acquisition-after-v111)
+left three nested resume names on each DSI0 ON stack. The saved D1
+kernel `Image` and matching symbol map identify two recursive sites
+and one indirect callback site in the reviewed resume function.
+The parent and supplier paths have distinct saved continuations.
+See Linux `drivers/base/power/runtime.c` for the mechanism and
+`kernel/trace/trace_output.c` for stack rendering. Only a live trace
+can confirm how this build presents those continuations.
+
+The [v112 collector](bringup/README.md#v112-runtime-resume-paths)
+requests offsets in its private instance and leaves addresses off.
+It checks raw adjacency, function span and exact return locations
+before emitting bounded classes. The old v111 rows lack this field.
+They cannot be upgraded by interpreting the old names.
+
+ARM64 detail replay exercised all four parent and supplier combinations
+and an unknown site, with three ON sends per case. Additional native
+tests covered interrupted stacks, wrong spans, module labels, missing
+records and vote compaction. The relay accepted 7,680 bytes and refused
+7,681. The 154 probe registrations were checked with mock tracefs.
+
+The offline comparison pins the D1 boot image. Only the collector and
+probe script changed among 46 archive entries. The signed init ramdisk
+round trip, AVB and layout passed with saved inputs. Both static ARM64
+collector builds matched byte for byte. The 131,027,802-byte payload,
+NV guard and 120-second return are unchanged. No new register reads.
+Keep frame-start masked. No device evidence yet. Follow the
+[attended runbook](BRINGUP-M1.md#v112-runtime-resume-paths) only
+after separate approval.

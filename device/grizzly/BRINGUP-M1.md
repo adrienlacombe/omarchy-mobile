@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+[v112](#v112-runtime-resume-paths) is built offline to distinguish
+parent and supplier recursion in the three DSI0 ON stacks. Device
+identities remain open. No v112 trial has run.
+
 [v111](TRIALS-M1.md#attended-v111-dsi0-on-call-paths) traced all three
 DSI0 ON requests through backend power acquisition. Cover atomic enable
 as well as postclose reset before that acquisition. The
@@ -107,6 +111,23 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v112 runtime resume paths
+
+[Offline verification](TRIALS-M1.md#offline-v112-runtime-resume-paths).
+One separately approved attended attempt only. Keep the mainline
+driver unbound, resources pinned and frame-start masked.
+
+1. Run `python3 check-v101-build.py --v112 V111_DIR V112_DIR` in
+   bringup. Check the unique tag, AVB, signed ramdisk, layout and
+   unchanged payload. Stop on any mismatch, including the D1 boot pin.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v112 images. Require 20 GB free and both fresh verified copies of
+   all nine partitions. Keep the NV guard and 120-second return.
+3. Recover and verify stock A first. Follow the [resume checks](bringup/README.md#v112-runtime-resume-paths)
+   for both postclose requests and the intervening enable request.
+   Record unknowns individually. Stop after one attempt.
 
 ## v111 DSI0 ON call paths
 

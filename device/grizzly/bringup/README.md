@@ -1516,3 +1516,34 @@ acquisition and nested runtime resume independently in each stack.
 A power vote and a software stack cannot identify a firmware owner or
 establish physical isolation, fetch retirement or safe reset. OP and PH
 are direct-only. Never fill gaps from another boot or the compact relay.
+
+### v112 runtime resume paths
+
+Use the [DSI0 ON call paths](#dsi0-on-call-paths) checks with the
+same direct rows, including PH. For v112 only, replace the decoder
+invocation with `python3 decode-stock-on-paths.py --v112 < rows.local`.
+Reject mixed formats. Keep raw traces, images and keys private.
+
+The existing DSI0 trigger is unchanged. Before enabling the private
+trace instance, disable symbol addresses and request symbol offsets.
+If either setting fails, stop arming. On the reviewed D1 kernel the
+collector checks the full symbol span and saved return location for
+three adjacent core `rpm_resume` frames before filtering other names.
+The first must be the callback continuation. Each of the next two
+must be the continuation of either parent or supplier recursion.
+The comparison uses return PCs, not the preceding call instructions.
+No new probes or register reads are needed.
+
+Read `hops_inner_to_outer` in unwind order. For example, synthetic
+`hops=CSP` means callback, supplier, parent. In request order the
+outer resume took its parent path, then the next resume took its
+supplier path before the innermost callback. The C, S and P codes
+here are independent of the existing `path` alphabet. A dash decodes
+to null. Never infer a missing class from three R codes. Missing
+offsets, unknown spans or sites, module suffixes, extra resume frames
+or intervening raw frames cannot establish that sequence.
+
+Compare all three results separately. A classification describes
+control flow, not which devices participated. Neither a match nor an
+unknown authorizes power changes. Keep the existing frame, OP, PH,
+vote and recovery checks. The compact recovery relay omits OP and PH.

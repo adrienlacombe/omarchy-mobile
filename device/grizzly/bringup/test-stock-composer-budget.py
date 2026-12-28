@@ -165,7 +165,9 @@ def exercise(binary):
     sends = rows([FRAME["te"]("fs_flags", 0xffffffff), FRAME["te"]("fs_skip", 1)] * 32)
     # Send stack headers each count once in the ring. Continuations do
     # not. Fill both the OP capture and its per-stack symbol/depth caps.
-    stack = "<stack trace>" + "\n => rpm_resume" * 32 + "\n => unknown_frame" * 96
+    stack = ("<stack trace>" + "\n => genpd_runtime_resume" * 29 +
+             "".join(f"\n => rpm_resume+0x{pc}/0x7e0" for pc in ("1e8", "728", "328")) +
+             "\n => unknown_frame" * 96)
     votes = []
     for direction in (1, 0) * 16:
         votes += rows([(115, f"send_mail_mbfs: 0x203:test en:{direction}"),
@@ -178,7 +180,7 @@ def exercise(binary):
     op, pv, full = full[-81:-65], full[-65:], full[:-81]
     for i, line in enumerate(op, 1):
         assert line.startswith(f"OP {i}/16 pv={4*i-3} us="), line
-        assert line.endswith(f" cpu=127 tid={MAX_INT} depth=128 path=" + "R"*32), line
+        assert line.endswith(f" cpu=127 tid={MAX_INT} depth=128 path=" + "G"*29 + "RRR hops=CSP"), line
     assert full[40].endswith("total=65 cut=1") and "path=unknown " in full[40]
     assert all(line.startswith("FS ") for line in full[41:105])
     detail = full[40:105]
