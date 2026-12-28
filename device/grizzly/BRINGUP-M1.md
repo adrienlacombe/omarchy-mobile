@@ -10,7 +10,12 @@ reset wait and suspend checks. Defer the first TE dependency on reset
 until the panel has initialized and woken. Preserve enabled handoff.
 Stock accepted zero layer readings during suspend. Mainline still
 needs proof that fetches stop and outstanding reads finish.
-Both trials returned to stock A.
+
+[The DSI0 power traces through v115](TRIALS-M1.md#dsi0-shutdown-and-reacquisition)
+showed a new ON request before reset after PHY power-off. A second
+enable reused a supplier without a new ON request. Check ownership
+before each backend acquisition on both paths. Keep the mainline
+driver unbound until shutdown and resource lifetimes are proven.
 
 **Keep holding Volume Down through a black screen until Fastboot
 is visible. If only one B try remains, select and verify stock A
@@ -18,10 +23,8 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## Next steps
 
-1. **Keep live scanout gated.** The panel series ended after one v104
-   attempt. The separate v105 suspend check also ended after one
-   attempt. No repeat is planned. Qualify transfer timing, latch
-   identity and safe shutdown offline. Keep buffers mapped and power
+1. **Keep live scanout gated.** No repeat is planned. Qualify transfer
+   timing, latch identity and safe shutdown offline. Keep buffers mapped and power
    available until all readers have stopped and responses have drained.
    Keep the [flip model](TRIALS-M1.md#offline-single-frame-interrupt-and-fence-handling)
    fail-closed on unknown latch identity. Qualify the BE interrupt bank

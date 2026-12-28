@@ -45,6 +45,34 @@ Each trial had separate approval, a fresh verified nine-partition
 backup and one B boot. Both returned to verified stock A. Keep
 [the remaining work](BRINGUP-M1.md#next-steps) offline.
 
+## DSI0 shutdown and reacquisition
+
+**v106–v109.** The [postclose reset](https://github.com/adrienlacombe/omarchy-mobile/commit/174feb9e8a0816c89b26fdbd968fd390702aa60c)
+followed PHY power-off. The [last lane sample](https://github.com/adrienlacombe/omarchy-mobile/commit/6f1736264da66ea2b6c93902a52d2c1529474b67)
+in v107 was already about 351 ms old at power-off. Neither confirms
+physical lane shutdown. The first v108 rescue stopped before backup.
+The retry overflowed the power trace. In [v109](https://github.com/adrienlacombe/omarchy-mobile/commit/f9e94f3f3ca8fc2d91935b00163ddd3c4634dc78)
+DSI0 acknowledged OFF after PHY power-off, then ON again 1.031 ms
+before reset. Do not release resources on the first OFF reply.
+
+**v110–v115.** Tracing runtime resume linked the ON requests to
+backend acquisition during both reset and enable. In [v115](https://github.com/adrienlacombe/omarchy-mobile/commit/79b3ab595fba074b53a245eda91337a8838648d3)
+all four acquisitions traversed the DSI0 supplier path. The second
+enable reused an active interval, so counting ON requests missed
+one acquisition. SELinux denied access to the runtime link flags.
+The trace establishes the path taken during that run. Persistent
+supplier identity and physical isolation remain unproven.
+
+Each fixture boot followed a fresh verified nine-partition backup.
+All attempts returned to stock A.
+
+**Mainline.** Check ownership before each acquisition, including
+reuse, and balance each reference independently. During rollback,
+block new work and wait for workers, list readers and
+[callers that retain a driver pointer](https://github.com/adrienlacombe/omarchy-mobile/commit/fbca34ac6671fcddf080ed0eae8a6b05e84081e4)
+before releasing private storage. Offline replays leave actual kernel
+lifetimes and safe waiting contexts open. Keep frame-start masked.
+
 ## Trial index
 
 These records use the stock RAM fixture version numbers. A build entry
