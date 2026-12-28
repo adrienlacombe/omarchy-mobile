@@ -13570,3 +13570,75 @@ and nine targets. Warm return was requested at 120.005530 s.
 USB showed one fixture. Fastboot recorded Volume Down and one B
 attempt, with retries falling from three to two. Stock A matched
 its enforcing D1 baseline. This closes the attended check.
+
+###### Offline device identity after v112
+
+**Candidate chain.** The [v112 console](#attended-v112-runtime-resume-paths)
+records the display controller binding at 35.284856 s and backend binding
+at 35.292273 s. The expected runtime resume chain is the backend
+`f600000.dc9x00:dpu_be@80000`, its parent `f600000.dc9x00` and the
+parent's virtual supplier `genpd:0:f600000.dc9x00`. None of the 28
+retained trial consoles searched contained that last name. The binding
+messages establish names, not which objects participated in each get.
+
+In the saved merged D1 tree, the controller at
+`/sswrp_dpu@f400000/dc9x00@200000` lists DSI0 first, then DSI1, FE0
+and FE1. The first phandle resolves to the DSI0 domain, resource
+`0x203`. The backend child uses BE, resource `0x200`, which is also
+the parent **domain** of DSI0. That domain hierarchy is separate from
+the runtime **device** parent and supplier edges. The host
+`f7d8000.dsi2host` and PHY `f7c0000.dw_mipi_cdphy` also reference
+DSI0. The resource number alone cannot select any one of these users.
+
+The [D1 attachment analysis](TRIALS-M1-HARDWARE.md#offline-mainline-mapping-of-the-stock-display-power-paths)
+and `vs_drm.ko` support four controller domain links. The saved kernel
+`Image` and Linux `drivers/pmdomain/core.c` support virtual names built
+from the domain index and consumer name. The index is local to the
+consumer. It is not the firmware resource number.
+
+**First passive check.** Use two independent sources on the same boot.
+
+1. For topology, check that the backend platform device has the
+   controller as its actual sysfs parent. For indices 0 through 3,
+   inspect the controller's `supplier:genpd:genpd:<index>:f600000.dc9x00`
+   link. Linux `drivers/base/core.c` points it at a devlink object.
+   Check its `consumer` and `supplier` endpoints against the platform
+   and genpd bus devices, plus `runtime_pm` equal to 1. Check both
+   directions and compare endpoints before and after the capture.
+   The D1 symbol map includes devlink creation and the runtime PM
+   attribute handler. Actual exposure and access remain untested.
+   Missing links, permission failures or changed endpoints leave
+   topology unknown. Never change policy or power controls to obtain it.
+2. For execution, use the existing `rpm_resume`, `rpm_status` and
+   `rpm_return_int` events in a bounded private trace. Include the
+   backend, controller, all four virtual suppliers, display SMMU
+   `f190000.disp_smmu`, host and PHY. D1 exposes the device name.
+   Match complete names including embedded colons. Do not copy the
+   CPU idle filter. It excludes the parent recursion with flags zero.
+   Treat flags as a cross-check, never as device identity.
+
+For each of the three CSP stacks independently, require an ordered
+same-task backend entry, parent entry and supplier entry. Within the
+parent resume, require the supplier's RESUMING and ACTIVE transitions
+to bracket the matching ON send and successful reply. Match a successful
+supplier resume return before the parent callback, then the parent and
+backend returns in reverse nesting order. Account for sibling resumes.
+Linux `drivers/base/power/runtime.c` can resume the parent before the
+child reports RESUMING. An entry alone can also return already active.
+Distinguish resume returns from nested idle or suspend returns by site.
+Preserve existing reset and enable brackets. Both v112 reset tasks
+migrated from CPU 1 to CPU 0 during the get. A CPU-only join would
+lose both. Reject ties, competing explanations, unsupported formats,
+loss and incomplete nesting. Keep bounded per-request results separate
+from the compacted vote stream.
+
+**Limit.** Stable links plus named events support attribution by name.
+They do not prove pointer identity across rebind. If exact object
+equality is needed, a separate build-specific check could compare the
+backend's parent argument with the next consumer, then that consumer's
+supplier argument with the device entering domain resume. Compare only
+within one live invocation, retaining equality flags and role codes
+without publishing addresses. Registration and object lifetime would
+need independent validation. No such probes were added. Keep both
+admission gates, pinned resources and masked frame-start. No device
+access, new register reads or power changes.

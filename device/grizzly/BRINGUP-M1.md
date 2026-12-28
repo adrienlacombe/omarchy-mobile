@@ -7,8 +7,10 @@
 
 [v112](TRIALS-M1.md#attended-v112-runtime-resume-paths) confirmed
 parent then supplier recursion for all three DSI0 ON requests.
-The exact device identities remain open. Gate reset and atomic
-enable before backend acquisition. Keep frame-start masked.
+The [candidate supplier](TRIALS-M1.md#offline-device-identity-after-v112)
+is the controller's virtual DSI0 device at domain index zero. Live
+endpoint attribution remains open. Gate reset and atomic enable
+before backend acquisition. Keep frame-start masked.
 
 [v111](TRIALS-M1.md#attended-v111-dsi0-on-call-paths) traced all three
 DSI0 ON requests through backend power acquisition. Cover atomic enable
