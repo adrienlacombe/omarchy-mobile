@@ -5,9 +5,11 @@
 
 ## Where it stands
 
-[v115](#v115-dsi0-resume-entry-paths) is built offline to capture
-the supplier call site even when the second enable sends no ON vote.
-Target trigger support and the four paths remain untested.
+[v115](TRIALS-M1.md#attended-v115-dsi0-resume-entry-paths) confirmed
+DSI0 supplier traversal during all four backend gets. The second
+enable took the supplier reference without a new ON vote. Guard
+backend acquisition even when power is already available. Runtime
+flag snapshots remain denied and safe release remains unproven.
 
 [v114](TRIALS-M1.md#attended-v114-dsi0-get-windows) resolved all four
 backend gets at nanosecond precision. Three ON pairs matched the
@@ -137,6 +139,8 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v115 DSI0 resume entry paths
+
+**Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v115-dsi0-resume-entry-paths).
 
 [Offline verification](TRIALS-M1.md#offline-v115-dsi0-resume-entry-paths).
 One attended attempt requires separate approval. Keep the mainline

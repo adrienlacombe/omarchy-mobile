@@ -13963,3 +13963,45 @@ unchanged. Frame-start remains masked. No new MMIO reads, policy
 changes or phone access. Live trigger acceptance, symbol rendering
 and the four paths await a separately approved [attended
 attempt](BRINGUP-M1.md#v115-dsi0-resume-entry-paths).
+
+###### Attended v115 DSI0 resume entry paths
+
+On 2026-12-28 one approved slot B attempt at fork revision `305d85a`
+ran the [v115 collector](bringup/README.md#v115-dsi0-resume-entry-paths).
+**All four gets traversed the DSI0 supplier path.** The private
+resume trigger worked on D1. All four entry stacks matched the
+outlined entry, supplier and parent continuations in unwind order.
+Each matched its own index-zero event on the get task. All four
+28-event windows completed successfully.
+
+| Get | RM entry | Resuming to active (ns) | Return to parent callback (ns) | New ON |
+| --- | ---: | ---: | ---: | --- |
+| Postclose reset | 8 | 560,807 | 2,218,724 | Yes |
+| First enable | 36 | 686,286 | 1,715,651 | Yes |
+| Second enable | 64 | 2,203 | 849,375 | No |
+| Final postclose reset | 92 | 567,735 | 868,360 | Yes |
+
+Get 3 resolves the [missing v114 call site](#offline-supplier-activation-after-v114).
+It traversed the enabled supplier edge inside the existing ON
+interval without a new vote. The three ON stacks independently
+matched callback, supplier and parent. A gate on mailbox sends
+alone would miss one acquisition. Guard both reset and enable
+before backend acquisition, including reuse of a powered domain.
+
+The parent and four reciprocal links matched before and after.
+All eight runtime flag opens remained denied under enforcing
+SELinux. Strict snapshot confirmation stays false. Execution
+establishes traversal at the check, not persistent identity,
+firmware ownership, physical isolation or safe release. Keep
+resources pinned and mainline frame-start masked.
+
+The direct console matched the trial tag. The new Android DropBox
+entry lacked that early tag but matched the final 64 KiB, all 127
+diagnostic rows and eight frame rows. Binder profile was intact.
+The matching CRTC fence signaled inside IRQ 387. Both fresh
+nine-partition backups, both vendor boot readbacks and the
+131,027,802-byte payload verified. The guard covered five parents
+and nine read-only targets. Timed warm return was requested at
+120.005091 s. USB observed one fixture. Fastboot recorded Volume
+Down and one B attempt, with retries falling from three to two.
+Stock A matched its enforcing D1 baseline. No second attempt.
