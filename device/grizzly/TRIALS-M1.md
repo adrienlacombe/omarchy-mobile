@@ -15920,3 +15920,63 @@ These serialized checks assume a shared namespace lock, stable object
 pins and coverage of all writers. Next replay normal unregister and
 audit registration-time lookup consumers before kernel integration.
 Frame-start remains masked. No new MMIO reads or device access.
+
+###### Offline normal unregister after v115
+
+**Decision.** After cancellation races a successful add, keep the name
+busy and transfer the live driver to one normal unregister owner. Never
+repeat registration rollback. Keep the owner independent of driver
+private storage. A void return alone cannot authorize reuse.
+
+**Lookup audit.** At Linux 354d0a8ac399, 17 direct driver_find calls
+appear in tracked C and header sources. Only drivers/base/driver.c:167
+needs the synchronous duplicate check identified here. The other 16
+serve control paths, trace callbacks, configfs, media and s390. Avoid a
+global change to lookup semantics. For example, Panthor trace setup can
+fail on a miss and the s390 IUCV path stores a driver pointer. The
+temporary reference in drivers/base/bus.c:1409-1427 ends before return.
+Protect each caller through final use, including any retained users.
+
+No public self-lookup requirement was found in the Grizzly PHY, DSI
+bridge or panel at c7dcb61aa, or the DC9400 scaffold at a4a5b5289.
+Preserve admitted nested probe and OF discovery. The MIPI DSI core can
+register children synchronously before publishing the host in its list.
+Waiting for the registering caller inside those callbacks risks deadlock.
+
+**Separate manual admission.** In bus.c:786-791 bind files can be
+created before the outer groups and add event. Both store methods
+already have the driver pointer and find a device by name. Block new
+manual binds before matching until public success and after close.
+Track admitted callbacks through return. Coordinate unbind with the
+teardown owner so required detach work can still run.
+
+**Normal removal.** Drain activation and name users outside shared
+locks. In driver.c:195-203 and bus.c:818-843 the caller removes driver
+groups, reacquires the bus, removes optional bind files, bus groups and
+uevent, removes the list node synchronously, detaches devices, removes
+module links, puts the kobject and drops two bus references. Missing
+private storage or bus can short-circuit this sequence. Treat incomplete
+evidence as pinned. Module link removal does not release a module pin.
+
+End head selection at delist and require final cursor use before the
+private put. In lib/klist.c the waiter can wake before the releasing
+iterator finishes clearing the node. Never wait from that same reader.
+Track actual name withdrawal, private release and outer return separately.
+Delayed kobject cleanup can outlive the caller.
+
+**Private replay.** Two byte-identical Clang ASan/UBSan runs exercised
+the pinned registration, removal and manual store bodies. Five close
+points from bus acquisition through outer receipt crossed two bind-file
+settings, three cursor cases and four outcomes. Of 120 schedules, 60
+completed the normal sequence with simulated inline or delayed release.
+The other 60 injected missing private storage or missing bus. All kept
+the reservation. A simulated pre-put guard waited for the outstanding
+cursor in 20 normal schedules. With a matching mock device, all 60
+exposed manual callback pairs reached attach and detach while public
+lookup was closed, including 36 after a close request.
+
+These are serialized controls with mocked sysfs, list, attachment and
+release operations. They do not prove kernel synchronization or physical
+shutdown. Next model manual callback ownership and single-use normal
+unregister completion. Frame-start stayed masked. No new MMIO reads
+or device access.

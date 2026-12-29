@@ -8,8 +8,9 @@
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
 now reserves the driver name through duplicate detection and provisional
 publication. Cancellation after dispatch leaves the caller responsible
-for the actual result. Next check normal unregister after late success
-and consumers that need lookup during registration. Keep frame-start masked.
+for the actual result. The [unregister replay](TRIALS-M1.md#offline-normal-unregister-after-v115)
+found that manual bind and unbind can bypass the lookup gate. Next track
+those callbacks separately and require evidence of removal before reuse. Keep frame-start masked.
 
 [Driver-name lookup closure](TRIALS-M1.md#offline-driver-name-lookup-closure-after-v115)
 requires independent evidence of withdrawal and final caller use.
