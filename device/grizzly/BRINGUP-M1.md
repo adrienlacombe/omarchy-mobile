@@ -315,6 +315,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v116 backend power releases
 
+**Closed after one attempt.** The [result](TRIALS-M1.md#attended-v116-backend-power-releases)
+confirms all four acquisitions but leaves the releases unresolved.
+Keep resources pinned. The checklist below is historical.
+
 [Offline verification](TRIALS-M1.md#offline-v116-backend-power-releases).
 One attended trial needs separate approval. This stock fixture can
 observe release calls. It cannot run the offline ownership model.

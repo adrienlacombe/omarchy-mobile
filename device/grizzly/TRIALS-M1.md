@@ -16135,3 +16135,36 @@ frame-start mask are unchanged.
 Live kprobe acceptance and the actual puts relative to the vote-free
 third get and OFF transactions require an [attended v116 trial](BRINGUP-M1.md#v116-backend-power-releases).
 This cannot prove hardware isolation or kobject cleanup.
+
+###### Attended v116 backend power releases
+
+On 2026-12-29 one approved B attempt at fork revision `cbca1a1`
+ran the [v116 collector](bringup/README.md#v116-backend-power-releases).
+**Backend release timing remains unresolved.** Both captures say
+`PU unavailable`. The joint decoder rejected that marker. The collector
+reports the same marker for an empty stream, overflow beyond 96 rows,
+a nonpositive task ID, a timestamp outside the window or unexpected
+put flags. The surviving records cannot distinguish those cases.
+Do not infer that no puts occurred or pair a get with an OFF vote.
+
+All four acquisition stacks again traversed the DSI0 supplier path.
+The third get (enable) had no new ON vote. Its supplier entry to
+return took 12,568 ns. The other three had ON votes. Strict sysfs
+confirmation remains unavailable. The matching CRTC fence signaled
+inside IRQ 387. None of this authorizes resource release. Keep
+mainline frame-start masked.
+
+The direct console matched the trial tag. The new Android DropBox
+entry lacked that early tag but matched the final 64 KiB, all 128
+diagnostic rows including the rejection and eight frame rows.
+Binder profile was intact. The rescue transport recovered three
+framing interruptions. Both fresh nine-partition backups, both
+vendor boot readbacks and the 131,027,802-byte payload verified.
+The guard covered five parents and nine read-only targets. Timed
+warm return was requested at 120.007122 s. USB observed one fixture.
+Fastboot recorded Volume Down and one B attempt, with retries
+falling from three to two. Stock A matched its enforcing D1 baseline.
+No retry or standalone rotation.
+
+Next check the put flags and caller sites offline. Preserve a bounded
+first rejection reason and hit counts without accepting rejected rows.
