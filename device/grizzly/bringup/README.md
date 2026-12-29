@@ -2201,6 +2201,38 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v122 worker resume
+
+Start with the [v120 caller checks](#v120-vblank-ownership), the
+[v121 return checks](#pm-outcomes-after-an-idle-rejection) when
+applicable and the independent four-get supplier decoder. Require
+the expected tag, complete frame and profiles, matching direct copies
+where available and stable supplier structure. Keep the four reset
+and enable windows intact. Never splice in a fifth group.
+
+For one worker, strip log prefixes and select every VO and WR line in
+order from that capture. Pipe them to `python3 decode-stock-worker.py`.
+The direct-only WR line follows VO and the optional PO line. No worker
+means no measurement. A refusal, tied VO timestamps, missing pending
+check or conflicting copies leaves worker attribution unavailable.
+
+The worker call and return in D1 `vs_drm.ko` bracket up to 36 selected
+resume events, enough for all seven suppliers and both outer devices.
+Overflow withholds the entire summary.
+Missing stack headers can invalidate the shared entry checks. The
+collector checks sibling groups before reducing them
+to the backend, parent and supplier at index zero. It requires the
+existing entry, supplier and parent stack sequence at that supplier.
+A transition through resuming and active with return zero differs from
+an already-active return of one. Both require a successful worker get
+and complete outer returns. The decoder lists disable markers inside
+the bracket independently. An interrupted task can share a task ID.
+No marker identifies a work generation, vote, reference drop or
+physical power state.
+
+Run `python3 test-stock-worker-trace.py` for the C replay and
+`python3 test-stock-worker.py` for strict decoder tests.
+
 ### PM outcomes after an idle rejection
 
 The v121 collector reuses the existing raw and normalized

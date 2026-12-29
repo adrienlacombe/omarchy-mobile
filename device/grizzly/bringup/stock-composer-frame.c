@@ -103,7 +103,17 @@ struct rpm_row {
     struct rpm_sample samples[8];
 };
 
+/* A single direct-only worker bracket, separate from the reset/enable
+ * ledger. Keep every selected sibling until the nesting check succeeds. */
+struct worker_resume {
+    struct entry_stack entry;
+    struct rpm_sample samples[8 + 7 * 4]; /* backend, parent and seven supplier groups */
+    int tid;
+    unsigned start, end, count;
+    bool seen, open, bad;
+};
 struct window {
+    struct worker_resume wr;
     struct rpm_row rm[64];
     struct get_note gets[8];
     unsigned get_count, rm_samples;
@@ -670,11 +680,28 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
         if (!w->te.rp_task || w->te.rp_task != r->tid)
             return;
     }
+    struct worker_resume *wr = &w->wr;
+    if (probe == TE_pm_worker) {
+        if (wr->seen || !r->tid || w->rm_tid)
+            wr->bad = true;
+        wr->seen = wr->open = true;
+        wr->tid = r->tid;
+        wr->start = (unsigned)(r->time * 1000000 + 0.5);
+    } else if (probe == TE_vo_get) {
+        if (!wr->open || wr->tid != r->tid || !w->te.vo_count ||
+            w->te.vo[w->te.vo_count - 1].value)
+            wr->bad = true;
+        wr->seen = true;
+        wr->open = false;
+        wr->end = (unsigned)(r->time * 1000000 + 0.5);
+    }
     get_boundary(w, r, probe);
     if (probe != TE_pm_get && probe != TE_pm_got &&
         probe != TE_rp_sync && probe != TE_rp_syncret)
         return;
     if (probe == TE_pm_get || probe == TE_rp_sync) {
+        if (wr->open)
+            wr->bad = true;
         if (w->rm_tid || !r->tid)
             w->rm_bad = true;
         w->rm_tid = r->tid;
@@ -744,9 +771,10 @@ static bool rpm_note(struct window *w, const struct record *r)
         "genpd:3:f600000.dc9x00", "f7d8000.dsi2host",
         "f7c0000.dw_mipi_cdphy", "f190000.disp_smmu",
     };
-    if (!w->rm_tid)
+    bool worker = !w->rm_tid && w->wr.open;
+    if (!w->rm_tid && !worker)
         return true;
-    if (r->tid != w->rm_tid)
+    if (r->tid != (worker ? w->wr.tid : w->rm_tid))
         return false;
     const char *p = r->data;
     bool returning = !strcmp(r->event, "rpm_return_int"), resume = false;
@@ -804,6 +832,12 @@ static bool rpm_note(struct window *w, const struct record *r)
     } else {
         return false;
     }
+    if (worker) {
+        if (w->wr.count == COUNT(w->wr.samples))
+            return false;
+        w->wr.samples[w->wr.count++] = sample;
+        return true;
+    }
     struct rpm_row *row = w->rm_count ? &w->rm[w->rm_count - 1] : NULL;
     if (!row || row->tid != r->tid || row->count == COUNT(row->samples)) {
         if (w->rm_count == COUNT(w->rm))
@@ -819,6 +853,65 @@ static bool rpm_note(struct window *w, const struct record *r)
     return true;
 }
 
+#if !defined(FRAME_REPLAY) || defined(FRAME_DETAIL)
+static bool wr_match(const struct worker_resume *wr, unsigned i, char role, const char *path)
+{
+    while (*path) {
+        if (i >= wr->count || wr->samples[i].role != role ||
+            wr->samples[i].kind != path[0] || wr->samples[i].value != path[1] - '0')
+            return false;
+        i++;
+        path += 2;
+    }
+    return true;
+}
+
+/* Preserve the four existing get windows. Project only after checking
+ * all sibling groups, including those omitted from the direct line. */
+static void report_worker(const struct window *w, void (*emit)(const char *))
+{
+    const struct worker_resume *wr = &w->wr;
+    if (!wr->seen)
+        return;
+    if (wr->bad || wr->open || w->entry_bad || w->te.vo_reason ||
+        w->te.vo_profile != 0x7fff || wr->start >= wr->end ||
+        wr->entry.matched != 3 || !wr_match(wr, 0, 'B', "E4") ||
+        !wr_match(wr, 1, 'D', "E0R0"))
+        goto reject;
+    unsigned i = 3;
+    bool seen[128] = {0};
+    while (i < wr->count && strchr("0123HYM", wr->samples[i].role)) {
+        unsigned char role = wr->samples[i].role;
+        if (seen[role] || (role == '0' && wr->entry.rm != i + 1))
+            goto reject;
+        seen[role] = true;
+        if (wr_match(wr, i, role, "E4R0A0X0"))
+            i += 4;
+        else if (wr_match(wr, i, role, "E4X1"))
+            i += 2;
+        else
+            goto reject;
+    }
+    if (!seen['0'] || i + 5 != wr->count || !wr_match(wr, i, 'D', "A0X0") ||
+        !wr_match(wr, i + 2, 'B', "R0A0X0"))
+        goto reject;
+    char seq[12 * 4 + 1] = {0}, line[136];
+    unsigned n = 0;
+    for (i = 0; i < wr->count; i++) {
+        const struct rpm_sample *s = &wr->samples[i];
+        if (strchr("BD0", s->role))
+            n += snprintf(seq + n, sizeof(seq) - n, "%s%c%c%d",
+                          n ? "," : "", s->role, s->kind, s->value);
+    }
+    snprintf(line, sizeof(line), "WR tid=%d us=%u,%u hops=ESP seq=%s end",
+             wr->tid, wr->start, wr->end, seq);
+    emit(line);
+    return;
+reject:
+    emit("WR unavailable");
+}
+#endif
+
 static bool consume(struct window *w, struct record *r)
 {
     const char *e = r->event, *field;
@@ -827,8 +920,12 @@ static bool consume(struct window *w, struct record *r)
         return false;
     if (!strncmp(e, "rpm_", 4)) {
         w->rm_seen = true;
-        if (!rpm_note(w, r))
-            w->rm_bad = true;
+        if (!rpm_note(w, r)) {
+            if (w->rm_tid)
+                w->rm_bad = true;
+            if (w->wr.open)
+                w->wr.bad = true;
+        }
         return true;
     }
     if (!strcmp(e, "send_mail_mbfs") || !strcmp(e, "recv_result_mbfs"))
@@ -1051,6 +1148,15 @@ static void expect_entry(struct window *w, const struct record *r)
     p->target = NULL;
     if (!r->tid)
         w->entry_bad = true;
+    if (!w->rm_tid && w->wr.open) {
+        if (w->wr.entry.rm || w->wr.tid != r->tid || !r->tid)
+            w->wr.bad = true;
+        else {
+            p->target = &w->wr.entry;
+            w->wr.entry.rm = w->wr.count + 1;
+        }
+        return;
+    }
     if (!w->rm_tid || !w->get_count)
         return;
     struct get_note *g = &w->gets[w->get_count - 1];
@@ -1079,8 +1185,12 @@ static void entry_frame(struct window *w, struct entry_stack *entry, const char 
     if (n < COUNT(frames) && !strcmp(text, frames[n]))
         entry->matched++;
     /* __traceiter_rpm_resume may precede the outlined entry. */
-    else if ((n && n < COUNT(frames)) || !strncmp(text, "rpm_resume", 10))
-        w->entry_bad = true;
+    else if ((n && n < COUNT(frames)) || !strncmp(text, "rpm_resume", 10)) {
+        if (entry == &w->wr.entry)
+            w->wr.bad = true;
+        else
+            w->entry_bad = true;
+    }
 }
 
 /* Compaction may move earlier votes. Resolve against the live array only
@@ -1551,6 +1661,8 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
                  b[0], b[1], b[2], b[3], b[4], b[5]);
         emit(line);
     }
+    if (ENTRY_STACKS)
+        report_worker(&w, emit);
     if (t->rp_bad || t->rp_task || t->rp_count > COUNT(t->rp)) {
         emit("RP unavailable");
     } else {

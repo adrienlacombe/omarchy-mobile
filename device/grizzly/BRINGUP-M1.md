@@ -5,6 +5,10 @@
 
 ## Where it stands
 
+The [v122 offline build](#v122-worker-resume) can distinguish two
+index-zero supplier paths during one vblank worker get. An attended
+capture is still needed.
+
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
 All were zero. One disable saw pending set before the worker saw it
@@ -342,6 +346,28 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v122 worker resume
+
+**Built offline.** The [v121 replay](TRIALS-M1.md#offline-cancellation-replay-after-v121)
+left the worker get outside the four saved supplier windows.
+The [new diagnostic](bringup/README.md#v122-worker-resume) reuses the
+existing runtime PM events and entry stack. No additional probe or
+register access is needed. The tagged collector alone changed in the
+46-entry inventory. The signed ramdisk, AVB, layout, archived vendor
+boot readback and repeat collector build passed offline.
+
+1. In bringup, run `python3 check-v101-build.py --v122 V121_DIR V122_DIR`.
+   Confirm the tag, private manifest, unchanged D1 kernel and payload.
+2. With separate approval for one attended attempt, apply
+   [all preconditions](#before-every-trial) and steps 2–4 of the
+   [v104 runbook](#v104-runbook) using the corrected rescue and v122
+   bundle. Recheck 20 GB free. Require fresh independent checks of all
+   nine partitions in both backups. Preserve the NV guard, 120-second
+   return and mainline frame-start mask.
+3. Return to verified stock A. Compare worker and disable observations
+   only within that boot. Report any missing or rejected path. Keep
+   mixed release timing unavailable and the independent hold pinned.
 
 ## v121 PM return counts
 
