@@ -16980,3 +16980,47 @@ keeps the first foreign observation separate. In 361 replay cases,
 removing only the extra WC line left the output byte-identical to
 v123. All 26 successful summaries, 334 refusals and one absent worker
 kept their original classification.
+
+###### Attended v124 first worker conflict
+
+**The first conflicting record was a parent suspended status.**
+On 2026-12-29 one approved B attempt at fork revision `c4893b8`
+ran the [conflict diagnostic](bringup/README.md#v124-first-worker-conflict).
+The direct console matched the trial tag. One new Android DropBox
+entry lacked the early tag but matched the last 64 KiB and all 526
+collector lines it retained. Both copies independently decoded the
+same first conflict. The worker decoder correctly refused attribution.
+
+The second display suspend sweep began 235 µs before the worker get.
+Relative to the worker start at 55.987691 s, both logs show these events.
+
+| Offset | Observation |
+| ---: | --- |
+| +353 µs | Cancellation saw pending set in idle context on CPU 0. |
+| +634 µs | The second suspend sweep reached its last marker. |
+| +644 µs | A different nonzero task on CPU 0 reported the display parent as RPM_SUSPENDED after two selected worker samples. |
+| +2,289 µs | The worker reached the parent resume marker in D1 `vs_drm.ko`. |
+| +2,373 µs | The get returned zero on CPU 0 after starting on CPU 1. |
+| +2,377 µs | The worker saw pending clear and reached its put site 3 µs later. |
+
+The ten-microsecond gap is consistent with the end of a concurrent
+suspend. The conflict record has no task ID to compare with the sweep.
+It proves neither a causal link to cancellation nor physical power loss.
+The worker refusal was `rpm-task` with 28 selected samples, three matched
+stack frames and no shared veto. The four independent supplier paths
+passed. The worker ran inside the second DSI0 ON interval without a new
+ON vote. All 34 vblank observations passed caller checks without ties.
+All 11 raw and 11 normalized PM returns were zero. Keep worker supplier
+attribution unavailable and individual reference drops unproven.
+
+Both fresh nine-partition backups passed phone-side and independent host
+verification. Both vendor boot readbacks and the 131,027,802-byte payload
+verified. The NV guard covered five parents and nine read-only targets.
+Binder profile was intact. Timed warm return was requested at 120.005774 s.
+Fastboot recorded Volume Down and one B attempt with retries falling from
+three to two. Stock A returned to its enforcing D1 baseline. Keep
+frame-start masked and resources pinned.
+
+Next replay parent suspend completion during worker resume. Check which
+task comparisons could distinguish competing operations without relaxing
+the mismatch veto.
