@@ -16435,3 +16435,41 @@ and refusal at 7,681. The two BusyBox UFS cases skipped on the host
 passed separately in the isolated ARM64 container. Five additional
 scratch mutations broke selector validation, idle accounting, the cap,
 shared-site indexing and profile checks. Replay caught all five.
+
+###### Attended v119 backend release callers
+
+On 2026-12-29 one approved B attempt at fork revision `8b53f7b`
+ran the [v119 collector](bringup/README.md#v119-backend-release-callers).
+**Only the two vblank-disable branches recorded idle-prefix hits.**
+All 18 sites had valid profiles. Of 11 direct branch hits, each
+disable site had one idle and two positive-task observations.
+The other five positive-task hits were the enable worker once,
+software reset twice, atomic disable once and power-off once.
+The remaining twelve sites, including writeback, had zero hits.
+
+The original release comparison rejected row 6 at rp_put for a zero
+task ID on CPU 1 at 55.696028 s with flags 5. The task-zero vblank
+disable mask write on that CPU preceded it by 11 µs. All nine release
+profile bits were set. The 41 release records included two idle hits
+at each of put, raw and norm. This identifies the immediate call
+sites observed with an idle prefix. It cannot pair a branch with
+a helper row, assign an interrupt, prove both sites ran in one
+invocation, establish a reference drop or reclassify v118.
+
+All four acquisition paths traversed the supplier helper. The third
+again had no new ON vote and the named topology remained unconfirmed.
+The matching CRTC fence signaled inside IRQ 387. Keep resources
+pinned and mainline frame-start masked.
+
+The direct console matched the trial tag. The new Android DropBox
+entry lacked that early tag but matched the final 64 KiB and all
+138 selected rows including eight frame rows and the caller summary.
+Binder profile was intact. Both fresh nine-partition backups, both
+vendor boot readbacks and the 131,027,802-byte payload verified.
+The guard covered five parents and nine read-only targets. Timed
+warm return was requested at 120.006332 s. USB observed one fixture.
+Fastboot recorded Volume Down and one B attempt with retries falling
+from three to two. Stock A matched its enforcing D1 baseline. No retry.
+
+Next check offline how the disable path balances the temporary
+get-if-active reference separately from the retained vblank reference.

@@ -10,9 +10,9 @@ shows why filtering zero-task releases can hide interruptions. Keep
 mixed release timing unavailable. The [v118 trial](#v118-zero-task-release-diagnostics)
 counted six idle hits per helper without assigning a caller.
 The [caller audit](TRIALS-M1.md#offline-caller-site-investigation-after-v118)
-found two distinct vblank-disable calls. The offline
-[v119 fixture](#v119-backend-release-callers) counts execution at
-each direct call site independently of helper timing.
+found two distinct vblank-disable calls. The [v119 trial](#v119-backend-release-callers)
+recorded idle activity at both and nowhere else among 18 direct
+call sites. Individual reference drops remain unproven.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
@@ -325,8 +325,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v119 backend release callers
 
+**Closed after one attempt.** The [result](TRIALS-M1.md#attended-v119-backend-release-callers)
+shows one idle hit per disable branch. The checklist below is historical.
+
 [Offline verification](TRIALS-M1.md#offline-v119-backend-release-callers).
-One attended trial needs separate approval.
 
 1. Run `python3 check-v101-build.py --v119 V118_DIR V119_DIR` in
    bringup. Verify the fresh tag, signed ramdisk, AVB, layout and
