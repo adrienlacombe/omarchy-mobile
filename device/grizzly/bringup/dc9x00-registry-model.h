@@ -15,6 +15,8 @@ enum dc9_list_phase { DC9_LIST_NONE, DC9_LIST_VISIBLE, DC9_LIST_WITHDRAWN };
 struct dc9_registry {
 	struct dc9_registry *self;
 	struct dc9_names *names;
+	struct dc9_registration *registration;
+	int cancel_requested, registered;
 	unsigned long long name_id;
 	unsigned long long serial, epoch, driver, rollback_hold;
 	enum dc9_registry_phase phase;
@@ -39,6 +41,16 @@ static inline unsigned long long dc9_registry_open(struct dc9_registry *r, unsig
 	r->self=r; r->driver=driver; r->phase=DC9_REG_OPEN;
 	return r->epoch=++r->serial;
 }
+/* Keep two serials available for rollback and its drain worker. */
+static inline int dc9_registry_room(const struct dc9_registry *r,unsigned count)
+{
+	return r->serial<=~0ULL-count-(r->registration ? 2ULL : 0ULL);
+}
+static inline int dc9_registry_accepts(const struct dc9_registry *r)
+{
+	return r->phase==DC9_REG_OPEN && !r->cancel_requested &&
+	       (!r->registration || r->list==DC9_LIST_VISIBLE);
+}
 /* Explicit starts reserve before touching start->p under external lifetime
  * protection. Head walkers reserve under selection exclusion before borrowing
  * the node, even when no match callback will run. Zero forbids borrowing.
@@ -47,9 +59,9 @@ static inline unsigned long long dc9_list_get(struct dc9_registry *r,
 	unsigned long long epoch, int explicit_start)
 {
 	if(!dc9_registry_valid(r,epoch) || r->uncertain ||
-	   r->list!=DC9_LIST_VISIBLE || r->serial==~0ULL ||
+	   r->list!=DC9_LIST_VISIBLE || !dc9_registry_room(r,1) ||
 	   (explicit_start!=0 && explicit_start!=1) ||
-	   (explicit_start && r->phase!=DC9_REG_OPEN))return 0;
+	   (explicit_start && !dc9_registry_accepts(r)))return 0;
 	for(int i=0;i<8;i++)
 		if(!r->readers[i])return r->readers[i]=++r->serial;
 	return 0;
@@ -94,7 +106,7 @@ static inline unsigned long long dc9_registry_admit(struct dc9_registry *r,
 {
 	struct dc9_registry_owner *slot=0;
 	struct dc9_registry_issuer *issuer=0;
-	if(!dc9_registry_valid(r,epoch) || r->uncertain || r->phase!=DC9_REG_OPEN ||
+	if(!dc9_registry_valid(r,epoch) || r->uncertain || !dc9_registry_accepts(r) ||
 	   !dc9_bound(o,b) || o->withdrawing || o->blocked || o->continuation_closed) return 0;
 	for(int i=0;i<4;i++) if(r->owners[i].id && r->owners[i].owner==o) {
 		if(r->owners[i].binding!=b || o->registry_hold!=r->owners[i].id) return 0;
@@ -103,7 +115,7 @@ static inline unsigned long long dc9_registry_admit(struct dc9_registry *r,
 	if(!slot && o->registry_hold) return 0;
 	if(!slot) for(int i=0;i<4;i++) if(!r->owners[i].id){slot=&r->owners[i];break;}
 	for(int i=0;i<8;i++) if(!r->issuers[i].id){issuer=&r->issuers[i];break;}
-	if(!slot || !issuer || r->serial==~0ULL || (!slot->id && r->serial==~0ULL-1)) return 0;
+	if(!slot || !issuer || !dc9_registry_room(r,slot->id ? 1 : 2)) return 0;
 	if(!slot->id){slot->id=++r->serial;slot->owner=o;slot->binding=b;o->registry_hold=slot->id;}
 	issuer->enrollment=slot->id;
 	return issuer->id=++r->serial;
@@ -112,7 +124,7 @@ static inline unsigned long long dc9_registry_cont_reserve(struct dc9_registry *
 	unsigned long long epoch, unsigned long long issuer, unsigned long long outer,
 	unsigned long long callback, int counted)
 {
-	if(!dc9_registry_valid(r,epoch) || r->uncertain || r->phase!=DC9_REG_OPEN) return 0;
+	if(!dc9_registry_valid(r,epoch) || r->uncertain || !dc9_registry_accepts(r)) return 0;
 	for(int i=0;i<8;i++) if(issuer && r->issuers[i].id==issuer) {
 		struct dc9_registry_owner *s=dc9_registry_owner_find(r,epoch,r->issuers[i].enrollment);
 		if(!s || !dc9_bound(s->owner,s->binding) || s->owner->registry_hold!=s->id) return 0;
@@ -134,7 +146,7 @@ static inline int dc9_registry_issuer_done(struct dc9_registry *r,
 }
 static inline int dc9_registry_close(struct dc9_registry *r, unsigned long long epoch)
 {
-	if(!dc9_registry_valid(r,epoch)) return 0;
+	if(!dc9_registry_valid(r,epoch) || r->registration) return 0;
 	r->phase=DC9_REG_CLOSING;return 1;
 }
 /* Snapshot under registry lock, then drop it before closing this owner.
@@ -193,7 +205,7 @@ static inline int dc9_registry_drained(const struct dc9_registry *r, unsigned lo
 /* Releases modeled registry pins only. Physical shutdown has separate proof. */
 static inline int dc9_registry_retire(struct dc9_registry *r, unsigned long long epoch)
 {
-	if(r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
+	if(r->registration || r->registered || r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
 	   !dc9_registry_drained(r,epoch)) return 0;
 	for(int i=0;i<4;i++) {
 		if(r->owners[i].id) r->owners[i].owner->registry_hold=0;

@@ -38,7 +38,7 @@ static inline unsigned long long dc9_rollback_begin(struct dc9_rollback *rb,
 {
 	if(!rb || (rb->self && (rb->self!=rb || rb->registry!=r)) || rb->id ||
 	   !dc9_registry_valid(r,epoch) || r->uncertain || r->phase!=DC9_REG_OPEN ||
-	   r->rollback_hold || (unsigned int)site>DC9_RB_GROUP || error>=0 ||
+	   r->registration || r->registered || r->rollback_hold || (unsigned int)site>DC9_RB_GROUP || error>=0 ||
 	   (site>=DC9_RB_ATTACH ? r->list!=DC9_LIST_VISIBLE : r->list!=DC9_LIST_NONE) ||
 	   error < -4095 || (delayed!=0 && delayed!=1) ||
 	   r->serial > ~0ULL - (delayed ? 2ULL : 1ULL)) return 0;

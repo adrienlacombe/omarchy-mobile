@@ -1289,6 +1289,24 @@ releases also differ. Early failures use the acquired-resource plan
 supplied by the adapter. Logged bus-group/bind-attribute errors that
 return success must not trigger fatal rollback.
 
+**Registration ownership.** Start a zero-initialized, pinned
+[registration](dc9x00-registration-model.h) with `dc9_reg_begin`.
+Serialize transitions with the namespace lock. Release it for native
+operations. Keep the invocation handle private even in nested callbacks.
+Only the owner may pair `dc9_reg_check` with `dc9_reg_checked` around
+a presence-only scan. Report zero for confirmed absence, -EBUSY for
+a match, or the actual negative error. Revalidate bus and original
+spelling at dispatch. Record possible exposure before kset join and
+report internal withdrawal or list insertion. Only outer success can
+open public lookup.
+
+Use `dc9_reg_cancel` during registration. Settle outstanding work before
+reporting failure or success. If rollback cannot take ownership, retry
+the same site, error and delay choice. Mark unknown outcomes with
+`dc9_reg_unknown` and keep storage pinned. Successful registrations
+require separate normal unregister. The lower-level helpers below
+support standalone tests and cannot publish over a typed attempt.
+
 **Driver-name ownership.** Use one persistent [name table](dc9x00-lookup-model.h)
 shared by competing registrations under the same exclusion as registry
 closure. Reserve the stable bus and effective name before duplicate

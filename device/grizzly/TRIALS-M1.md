@@ -15888,3 +15888,35 @@ module pins and successful unregister were not exercised.
 Next implement the invocation-bound check, provisional publication and
 close handoff in the offline model. Keep frame-start masked. No new
 MMIO reads or device access.
+
+###### Offline registration ownership after v115
+
+The [model](bringup/dc9x00-registration-model.h) implements the
+[duplicate check protocol](#offline-registration-and-duplicate-detection-after-v115).
+The registering caller reserves the effective name and owns one check
+and one dispatch. Provisional list insertion permits attach work while
+ordinary name lookup remains closed. A head walker that can still see
+the list node must account for its borrow even during closure.
+
+Cancellation before dispatch waits for any check result. A duplicate
+keeps -EBUSY. A confirmed miss with cancellation unwinds with -ECANCELED.
+After dispatch the caller reports the actual outcome. Failure transfers
+to rollback with room reserved for its worker. A refused transfer pins
+the failure for an identical retry. Success with cancellation keeps
+the live registration closed to new admission and requires normal
+unregister. The model deliberately retains that ownership.
+
+All 25 host tests passed under Clang ASan and UBSan including replay of
+the saved v115 acquisitions. The [registration test](bringup/test-dc9x00-registration.c)
+checks 5,040 permutations of seven events, plus error, identity,
+withdrawal, blocked handoff and exhaustion controls. Registration,
+lookup, pre-release, rollback and join also passed as static ARM64
+Linux binaries. A private replay of driver_register and bus_add_driver
+at Linux 354d0a8ac399 passed 30 schedules with 182 nested conflicts
+under both sanitizers. The duplicate oracle and resource callbacks
+were simulated.
+
+These serialized checks assume a shared namespace lock, stable object
+pins and coverage of all writers. Next replay normal unregister and
+audit registration-time lookup consumers before kernel integration.
+Frame-start remains masked. No new MMIO reads or device access.

@@ -72,7 +72,7 @@ static inline int dc9_name_publish(struct dc9_registry *r,
 	unsigned long long epoch, unsigned long long id)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,id);
-	if(!s || s->phase!=DC9_RESERVED || r->phase!=DC9_REG_OPEN)return 0;
+	if(!s || r->registration || s->phase!=DC9_RESERVED || r->phase!=DC9_REG_OPEN)return 0;
 	s->phase=DC9_EXPOSED;
 	return 1;
 }
@@ -82,7 +82,8 @@ static inline int dc9_name_withdraw(struct dc9_registry *r,
 	unsigned long long epoch, unsigned long long id)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,id);
-	if(!s || s->phase!=DC9_EXPOSED)return 0;
+	if(!s || r->registration || (r->registered && r->phase==DC9_REG_OPEN) ||
+	   s->phase!=DC9_EXPOSED)return 0;
 	s->phase=DC9_WITHDRAWN;
 	return 1;
 }
@@ -91,7 +92,7 @@ static inline unsigned long long dc9_lookup_begin(struct dc9_registry *r,
 	unsigned long long epoch, unsigned long long id)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,id);
-	if(!s || s->phase!=DC9_EXPOSED || r->phase!=DC9_REG_OPEN ||
+	if(!s || r->registration || s->phase!=DC9_EXPOSED || r->phase!=DC9_REG_OPEN ||
 	   r->names->serial==~0ULL)return 0;
 	for(int i=0;i<8;i++)if(!s->searches[i].id)
 		return s->searches[i].id=++r->names->serial;
@@ -120,7 +121,7 @@ static inline unsigned long long dc9_lookup_retain(struct dc9_registry *r,
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,id);
 	struct dc9_lookup *q=dc9_lookup_find(s,issuer);
-	if(!q || !q->hit || s->phase!=DC9_EXPOSED || r->phase!=DC9_REG_OPEN ||
+	if(!q || !q->hit || r->registration || s->phase!=DC9_EXPOSED || r->phase!=DC9_REG_OPEN ||
 	   r->names->serial==~0ULL)return 0;
 	for(int i=0;i<8;i++)if(!s->users[i])return s->users[i]=++r->names->serial;
 	return 0;
@@ -158,7 +159,7 @@ static inline int dc9_name_quiet(struct dc9_registry *r,unsigned long long epoch
 static inline int dc9_list_publish(struct dc9_registry *r, unsigned long long epoch)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,r->name_id);
-	if(!s || s->phase!=DC9_EXPOSED ||
+	if(!s || r->registration || s->phase!=DC9_EXPOSED ||
 	   r->phase!=DC9_REG_OPEN || r->list!=DC9_LIST_NONE)return 0;
 	r->list=DC9_LIST_VISIBLE;
 	return 1;
