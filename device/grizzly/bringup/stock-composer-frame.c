@@ -110,8 +110,18 @@ struct worker_resume {
     struct rpm_sample samples[8 + 7 * 4]; /* backend, parent and seven supplier groups */
     int tid;
     unsigned start, end, count;
-    bool seen, open, bad;
+    bool seen, open;
+    const char *reason;
 };
+
+/* The first observed worker error survives later damage. The counts
+ * describe the final bounded capture, not the position of that error. */
+static void wr_fail(struct worker_resume *wr, const char *reason)
+{
+    if (!wr->reason)
+        wr->reason = reason;
+}
+
 struct window {
     struct worker_resume wr;
     struct rpm_row rm[64];
@@ -682,15 +692,24 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
     }
     struct worker_resume *wr = &w->wr;
     if (probe == TE_pm_worker) {
-        if (wr->seen || !r->tid || w->rm_tid)
-            wr->bad = true;
+        if (wr->seen)
+            wr_fail(wr, "repeated");
+        else if (!r->tid)
+            wr_fail(wr, "start-task");
+        else if (w->rm_tid)
+            wr_fail(wr, "overlap");
         wr->seen = wr->open = true;
         wr->tid = r->tid;
         wr->start = (unsigned)(r->time * 1000000 + 0.5);
     } else if (probe == TE_vo_get) {
-        if (!wr->open || wr->tid != r->tid || !w->te.vo_count ||
-            w->te.vo[w->te.vo_count - 1].value)
-            wr->bad = true;
+        if (!wr->open)
+            wr_fail(wr, "orphan");
+        else if (wr->tid != r->tid)
+            wr_fail(wr, "return-task");
+        else if (w->te.vo_reason || !w->te.vo_count)
+            wr_fail(wr, "vo");
+        else if (w->te.vo[w->te.vo_count - 1].value)
+            wr_fail(wr, "get-error");
         wr->seen = true;
         wr->open = false;
         wr->end = (unsigned)(r->time * 1000000 + 0.5);
@@ -701,7 +720,7 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
         return;
     if (probe == TE_pm_get || probe == TE_rp_sync) {
         if (wr->open)
-            wr->bad = true;
+            wr_fail(wr, "overlap");
         if (w->rm_tid || !r->tid)
             w->rm_bad = true;
         w->rm_tid = r->tid;
@@ -833,8 +852,10 @@ static bool rpm_note(struct window *w, const struct record *r)
         return false;
     }
     if (worker) {
-        if (w->wr.count == COUNT(w->wr.samples))
+        if (w->wr.count == COUNT(w->wr.samples)) {
+            wr_fail(&w->wr, "limit");
             return false;
+        }
         w->wr.samples[w->wr.count++] = sample;
         return true;
     }
@@ -866,38 +887,77 @@ static bool wr_match(const struct worker_resume *wr, unsigned i, char role, cons
     return true;
 }
 
-/* Preserve the four existing get windows. Project only after checking
- * all sibling groups, including those omitted from the direct line. */
-static void report_worker(const struct window *w, void (*emit)(const char *))
+/* Classify only complete projected shapes. A parent or backend
+ * shortcut is still a rejection, never evidence of a supplier get.
+ * Check worker-local failures before the shared stack veto, except
+ * that shortcuts require intact shared evidence too.
+ */
+static const char *wr_reason(const struct window *w)
 {
     const struct worker_resume *wr = &w->wr;
-    if (!wr->seen)
-        return;
-    if (wr->bad || wr->open || w->entry_bad || w->te.vo_reason ||
-        w->te.vo_profile != 0x7fff || wr->start >= wr->end ||
-        wr->entry.matched != 3 || !wr_match(wr, 0, 'B', "E4") ||
-        !wr_match(wr, 1, 'D', "E0R0"))
-        goto reject;
+    if (wr->reason)
+        return wr->reason;
+    if (wr->open)
+        return "open";
+    if (w->te.vo_reason || w->te.vo_profile != 0x7fff)
+        return "vo";
+    if (wr->start >= wr->end)
+        return "time";
+    if (!wr->count)
+        return "empty";
+    if (!wr->entry.rm && !wr->entry.matched && !w->entry_bad) {
+        if (wr->count == 2 && wr_match(wr, 0, 'B', "E4X1"))
+            return "backend-active";
+        if (wr->count == 6 && wr_match(wr, 0, 'B', "E4") &&
+            wr_match(wr, 1, 'D', "E0X1") && wr_match(wr, 3, 'B', "R0A0X0"))
+            return "parent-active";
+    }
+    if (!wr_match(wr, 0, 'B', "E4"))
+        return "backend";
+    if (!wr_match(wr, 1, 'D', "E0R0"))
+        return "parent";
     unsigned i = 3;
     bool seen[128] = {0};
     while (i < wr->count && strchr("0123HYM", wr->samples[i].role)) {
         unsigned char role = wr->samples[i].role;
-        if (seen[role] || (role == '0' && wr->entry.rm != i + 1))
-            goto reject;
+        if (seen[role])
+            return "duplicate-role";
+        if (role == '0' && wr->entry.rm != i + 1)
+            return "entry-index";
         seen[role] = true;
         if (wr_match(wr, i, role, "E4R0A0X0"))
             i += 4;
         else if (wr_match(wr, i, role, "E4X1"))
             i += 2;
         else
-            goto reject;
+            return "sibling";
     }
-    if (!seen['0'] || i + 5 != wr->count || !wr_match(wr, i, 'D', "A0X0") ||
+    if (!seen['0'])
+        return "no-index";
+    if (i + 5 != wr->count || !wr_match(wr, i, 'D', "A0X0") ||
         !wr_match(wr, i + 2, 'B', "R0A0X0"))
-        goto reject;
+        return "outer";
+    if (wr->entry.matched != 3)
+        return "stack-short";
+    return w->entry_bad ? "shared" : NULL;
+}
+
+static void report_worker(const struct window *w, void (*emit)(const char *))
+{
+    const struct worker_resume *wr = &w->wr;
+    if (!wr->seen)
+        return;
+    const char *reason = wr_reason(w);
+    if (reason) {
+        char note[136];
+        snprintf(note, sizeof(note), "WR unavailable reason=%s n=%u stack=%u shared=%u end",
+                 reason, wr->count, wr->entry.matched, (unsigned)w->entry_bad);
+        emit(note);
+        return;
+    }
     char seq[12 * 4 + 1] = {0}, line[136];
     unsigned n = 0;
-    for (i = 0; i < wr->count; i++) {
+    for (unsigned i = 0; i < wr->count; i++) {
         const struct rpm_sample *s = &wr->samples[i];
         if (strchr("BD0", s->role))
             n += snprintf(seq + n, sizeof(seq) - n, "%s%c%c%d",
@@ -906,9 +966,6 @@ static void report_worker(const struct window *w, void (*emit)(const char *))
     snprintf(line, sizeof(line), "WR tid=%d us=%u,%u hops=ESP seq=%s end",
              wr->tid, wr->start, wr->end, seq);
     emit(line);
-    return;
-reject:
-    emit("WR unavailable");
 }
 #endif
 
@@ -924,7 +981,7 @@ static bool consume(struct window *w, struct record *r)
             if (w->rm_tid)
                 w->rm_bad = true;
             if (w->wr.open)
-                w->wr.bad = true;
+                wr_fail(&w->wr, r->tid == w->wr.tid ? "rpm-format" : "rpm-task");
         }
         return true;
     }
@@ -1150,7 +1207,7 @@ static void expect_entry(struct window *w, const struct record *r)
         w->entry_bad = true;
     if (!w->rm_tid && w->wr.open) {
         if (w->wr.entry.rm || w->wr.tid != r->tid || !r->tid)
-            w->wr.bad = true;
+            wr_fail(&w->wr, w->wr.tid != r->tid || !r->tid ? "rpm-task" : "duplicate-entry");
         else {
             p->target = &w->wr.entry;
             w->wr.entry.rm = w->wr.count + 1;
@@ -1177,8 +1234,11 @@ static void entry_frame(struct window *w, struct entry_stack *entry, const char 
         "rpm_resume+0x728/0x7e0\n",
         "rpm_resume+0x328/0x7e0\n",
     };
-    if (!strcmp(text, "\n") || ++entry->depth > 128)
+    if (!strcmp(text, "\n") || ++entry->depth > 128) {
+        if (entry == &w->wr.entry)
+            wr_fail(&w->wr, "stack-depth");
         w->entry_bad = true;
+    }
     if (!entry->rm)
         return;
     unsigned n = entry->matched;
@@ -1187,7 +1247,7 @@ static void entry_frame(struct window *w, struct entry_stack *entry, const char 
     /* __traceiter_rpm_resume may precede the outlined entry. */
     else if ((n && n < COUNT(frames)) || !strncmp(text, "rpm_resume", 10)) {
         if (entry == &w->wr.entry)
-            w->wr.bad = true;
+            wr_fail(&w->wr, "stack-symbol");
         else
             w->entry_bad = true;
     }
@@ -1244,8 +1304,11 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
             }
             continue;
         }
-        if (entry && !entry->depth)
+        if (entry && !entry->depth) {
+            if (entry == &w->wr.entry)
+                wr_fail(&w->wr, "stack-depth");
             w->entry_bad = true;
+        }
         entry = NULL;
         stack = false;
         vote = NULL;
@@ -1276,8 +1339,11 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
         typeof(w->pending_entry[0]) *pending = &w->pending_entry[r.cpu];
         if (stack) {
             if (pending->tid) {
-                if (pending->tid != r.tid || w->op_pending[r.cpu])
+                if (pending->tid != r.tid || w->op_pending[r.cpu]) {
+                    if (pending->target == &w->wr.entry)
+                        wr_fail(&w->wr, "stack-header");
                     w->entry_bad = true;
+                }
                 outside = (struct entry_stack){0};
                 entry = pending->target ?: &outside;
                 pending->tid = 0;
@@ -1287,6 +1353,8 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
             w->op_pending[r.cpu] = false;
         } else {
             if (pending->tid) {
+                if (pending->target == &w->wr.entry)
+                    wr_fail(&w->wr, "stack-header");
                 w->entry_bad = true;
                 pending->tid = 0;
             }

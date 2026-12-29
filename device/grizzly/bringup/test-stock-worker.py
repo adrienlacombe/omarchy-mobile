@@ -8,7 +8,8 @@ import subprocess
 import sys
 
 script = Path(__file__).with_name("decode-stock-worker.py")
-decode = runpy.run_path(str(script))["decode"]
+module = runpy.run_path(str(script))
+decode, diagnostic = module["decode"], module["diagnostic"]
 resume = "BE4,DE0,DR0,0E4,0R0,0A0,0X0,DA0,DX0,BR0,BA0,BX0"
 active = "BE4,DE0,DR0,0E4,0X1,DA0,DX0,BR0,BA0,BX0"
 summary = "WR tid=123 us=100,200 hops=ESP seq=" + resume + " end"
@@ -25,17 +26,63 @@ def capture(items, wr=summary):
                 f"VO total={n} profile=7fff end", wr]
 
 
-def reject(lines):
+def reject(lines, parse=decode):
     try:
-        decode(iter(lines))
+        parse(iter(lines))
     except ValueError:
         return
     raise AssertionError("invalid worker summary accepted")
 
 
-def cli(lines):
-    return subprocess.run([sys.executable, script], input="\n".join(lines) + "\n",
+def cli(lines, *options):
+    return subprocess.run([sys.executable, script, *options], input="\n".join(lines) + "\n",
                           capture_output=True, text=True, timeout=10)
+
+
+def exercise_diagnostic():
+    reasons = ("repeated start-task overlap orphan return-task get-error rpm-task rpm-format "
+               "limit duplicate-entry stack-header stack-depth stack-symbol open vo time empty "
+               "backend-active parent-active backend parent duplicate-role entry-index sibling "
+               "no-index outer stack-short shared").split()
+    parent = "WR unavailable reason=parent-active n=6 stack=0 shared=0 end"
+    for reason in reasons:
+        n = {"parent-active": 6, "backend-active": 2, "empty": 0, "limit": 36}.get(reason, 10)
+        stack = 0 if reason in ("parent-active", "backend-active", "empty") else 2
+        shared = int(reason == "shared")
+        row = f"WR unavailable reason={reason} n={n} stack={stack} shared={shared} end"
+        result = diagnostic(iter([row]))
+        assert result == dict(reason=reason, n=n, stack=stack, shared=shared,
+                              supplier_path="unavailable", pairing="unavailable",
+                              ownership="unproven", vote="unproven", drop="unproven")
+        reject([row])
+        reject(capture(events, row))
+        reject([row, row], diagnostic)
+        if reason in ("parent-active", "backend-active", "empty", "limit"):
+            reject([row.replace(f" n={n} ", " n=1 ")], diagnostic)
+        if reason in ("parent-active", "backend-active"):
+            reject([row.replace("stack=0", "stack=1")], diagnostic)
+            reject([row.replace("shared=0", "shared=1")], diagnostic)
+    for n in range(len(parent)):
+        reject([parent[:n]], diagnostic)
+    base = parent.replace("parent-active", "repeated")
+    for old, new in (("repeated", "unknown"), ("6", "06"), ("6", "+6"),
+                     ("6", "-6"), ("6", "６"), ("6", "37"), ("6", "100"),
+                     ("stack=0", "stack=4"), ("stack=0", "stack=00"),
+                     ("shared=0", "shared=2"), ("shared=0", "shared=00"),
+                     ("repeated", "shared"), (" end", " end "), ("WR", " WR")):
+        reject([base.replace(old, new)], diagnostic)
+    assert diagnostic([base.replace("stack=0", "stack=3")])["stack"] == 3
+    for lines in ([], [summary], capture(events), capture(events, parent),
+                  [parent, ""], ["WR unavailable"], ["WR unavailable", parent]):
+        reject(lines, diagnostic)
+    reject(capture(events, "WR unavailable"))
+    good = cli([parent], "--diagnostic")
+    assert good.returncode == 0 and json.loads(good.stdout) == diagnostic([parent])
+    legacy = cli(["WR unavailable"], "--diagnostic")
+    assert legacy.returncode and not legacy.stdout and "unclassified" in legacy.stderr
+    bad = cli([parent])
+    assert bad.returncode and not bad.stdout
+    print("Worker rejection reasons, bounds, clipping and strict mode separation passed")
 
 
 def exercise():
@@ -94,3 +141,4 @@ def exercise():
 
 if __name__ == "__main__":
     exercise()
+    exercise_diagnostic()

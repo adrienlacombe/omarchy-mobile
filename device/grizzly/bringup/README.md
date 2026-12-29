@@ -2201,6 +2201,34 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v123 worker rejection diagnostics
+
+Run `python3 test-stock-active-parent.py` for the two-cycle regression.
+Add the private work directory as its only argument to compare the
+tagged v122 console with the Android copy. The test checks the first
+enable separately from the worker. Run both [worker tests](#v122-worker-resume)
+to check their interaction, including a later shared stack failure.
+
+Apply the v122 capture checks first. A successful WR still requires
+the entire VO block and the normal decoder. For a rejected WR, check
+there is exactly one worker summary. Strip its log prefix and pipe
+only that line to `python3 decode-stock-worker.py --diagnostic`.
+An absent row, a bare legacy refusal or a clipped line gives no reason.
+The direct console diagnostic is outside the recovery relay.
+
+The first worker parsing error survives later faults. Otherwise the
+collector reports the first failed structural check in validation order.
+The final counts give selected runtime PM samples (n, capped at 36)
+and matched entry frames (stack, up to three). The shared bit reports
+the independent veto at emission, even when a worker error came first.
+A complete worker sequence can therefore be rejected by later activity.
+
+The backend-active and parent-active reasons identify only exact
+two- and six-sample shapes with no supplier stack or shared veto.
+Neither proves supplier activation. Empty means no selected sample
+inside the bracket. Never infer a worker path from a reset or enable,
+or use a refusal to release a reference.
+
 ### v122 worker resume
 
 Start with the [v120 caller checks](#v120-vblank-ownership), the

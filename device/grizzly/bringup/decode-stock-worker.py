@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 """Check one ordered VO block and its WR diagnostic from a verified capture."""
+import argparse
 from itertools import islice
 import json
 from pathlib import Path
@@ -16,6 +17,35 @@ PATHS = {
     "BE4,DE0,DR0,0E4,0X1,DA0,DX0,BR0,BA0,BX0": "already_active",
 }
 DISABLE = {"vo_cancel", "vo_enabled", "vo_temp", "pc_b", "pc_c", "vo_final_ret"}
+REJECTION = re.compile(r"WR unavailable reason=([a-z-]+) n=(0|[1-9][0-9]?) "
+                       r"stack=([0-3]) shared=([01]) end")
+REASONS = {
+    "repeated", "start-task", "overlap", "orphan", "return-task", "get-error",
+    "rpm-task", "rpm-format", "limit", "duplicate-entry", "stack-header",
+    "stack-depth", "stack-symbol", "open", "vo", "time", "empty", "backend-active",
+    "parent-active", "backend", "parent", "duplicate-role", "entry-index",
+    "sibling", "no-index", "outer", "stack-short", "shared",
+}
+
+
+def diagnostic(lines):
+    """Parse only the rejection record. No VO join or inferred supplier path."""
+    rows = list(islice(lines, 2))
+    if rows == ["WR unavailable"]:
+        raise ValueError("unclassified legacy rejection")
+    if len(rows) != 1 or not (m := REJECTION.fullmatch(rows[0])):
+        raise ValueError("expected one canonical WR rejection")
+    reason = m[1]
+    n, stack, shared = map(int, m.groups()[1:])
+    if reason not in REASONS or n > 36:
+        raise ValueError("unknown reason or invalid WR count")
+    if ((reason == "parent-active" and (n != 6 or stack or shared)) or
+            (reason == "backend-active" and (n != 2 or stack or shared)) or
+            (reason == "empty" and n != 0) or (reason == "limit" and n != 36) or
+            (reason == "shared" and not shared)):
+        raise ValueError("inconsistent WR rejection")
+    return dict(reason=reason, n=n, stack=stack, shared=shared, supplier_path="unavailable",
+                pairing="unavailable", ownership="unproven", vote="unproven", drop="unproven")
 
 
 def decode(lines):
@@ -47,7 +77,11 @@ def decode(lines):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("--diagnostic", action="store_true",
+                        help="read one WR rejection alone, without inferring a supplier path")
+    parse = diagnostic if parser.parse_args().diagnostic else decode
     try:
-        print(json.dumps(decode(line.removesuffix("\n") for line in sys.stdin), indent=2))
+        print(json.dumps(parse(line.removesuffix("\n") for line in sys.stdin), indent=2))
     except ValueError as exc:
         sys.exit(f"WR unavailable: {exc}")

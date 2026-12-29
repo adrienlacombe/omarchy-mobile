@@ -13,7 +13,8 @@ base = runpy.run_path(str(root / "test-stock-entry-trace.py"))
 gets, s, stack, sites, control = (base[k] for k in ("gets", "s", "stack", "sites", "control"))
 te, entry, status, ret, be, dc, supplier, peer = (
     s[k] for k in ("te", "entry", "status", "ret", "be", "dc", "supplier", "peer"))
-decode = runpy.run_path(str(root / "decode-stock-worker.py"))["decode"]
+worker = runpy.run_path(str(root / "decode-stock-worker.py"))
+decode = worker["decode"]
 prefix = base["fixture"]()
 queued = [te("vo_dup", 0), te("pm_active", 0), te("pm_queue"), te("vo_queue", 1)]
 start = te("pm_worker", tid=123)
@@ -55,10 +56,68 @@ def worker_rows(exe, active=False):
 
 
 def exercise(exe):
-    def reject(items, **kwargs):
+    def reject(items, reason=None, **kwargs):
         rows = run(exe, items, **kwargs)
-        assert [r for r in rows if r.startswith("WR ")] == ["WR unavailable"], rows
+        diag = worker["diagnostic"]([r for r in rows if r.startswith("WR ")])
+        assert reason is None or diag["reason"] == reason, (reason, diag)
+        try:
+            decode(rows)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(rows)
+        return diag
 
+    def bracket(events):
+        return [start, *((123, data) for _, data in events), end, te("vo_pending", 1, tid=123)]
+
+    parent = [entry(be), entry(dc, 0), ret(dc, 1), status(be, "RESUMING"),
+              status(be, "ACTIVE"), ret(be)]
+    for events, kind in ((parent, "parent-active"), ([entry(be), ret(be, 1)], "backend-active"),
+                         ([], "empty")):
+        d = reject(bracket(events), kind)
+        assert d["n"] == len(events) and not d["stack"] and not d["shared"]
+        for i, event in enumerate(events):
+            for replacement in ([], [event, event], [ret(be, -22)]):
+                mutated = events[:i] + replacement + events[i+1:]
+                assert reject(bracket(mutated))["reason"] not in ("parent-active", "backend-active")
+            if i:
+                swapped = events.copy()
+                swapped[i-1], swapped[i] = swapped[i], swapped[i-1]
+                assert reject(bracket(swapped))["reason"] not in ("parent-active", "backend-active")
+            wrong = bracket(events)
+            wrong[i+1] = (124, event[1])
+            reject(wrong, "rpm-task")
+    reject([start, entry(be), te("vo_get", 0xfffffffb, tid=124)], "rpm-task")
+    reject(bracket(parent * 7), "limit")
+    reject([start, te("vo_pending", 2, tid=123), end], "vo")
+    reject(bracket([entry(be), entry(dc, 0), status(dc, "RESUMING"),
+                    status(dc, "ACTIVE"), ret(dc), *parent[3:]]), "no-index")
+
+    # The skipped callback poisons GT. A later index-zero entry then
+    # sees an unadvanced get and sets the shared veto, even for a
+    # complete worker observed before that later entry.
+    earlier = runpy.run_path(str(root / "test-stock-active-parent.py"))["active_fixture"]()
+    cut = earlier.index(te("pm_got", 0)) + 1
+    assert not reject(bracket([]), "empty", initial=earlier[:cut], baseline=False)["shared"]
+    assert reject(bracket([]), "empty", initial=earlier, baseline=False)["shared"]
+    assert reject(bracket(parent), "parent", initial=earlier, baseline=False)["shared"]
+    for active in (False, True):
+        valid = fixture(active)
+        rows = run(exe, valid, initial=earlier[:cut], baseline=False)
+        assert decode(rows)["supplier_path"] == ("already_active" if active else "resume")
+        veto = reject(valid + earlier[cut:], "shared", initial=earlier[:cut], baseline=False)
+        assert veto["shared"] and veto["stack"] == 3
+        later = earlier.index(base["entry"], cut)
+        # Stop just before the next index-zero entry, then include it
+        # and its correct stack. The open GT bracket alone is insufficient.
+        prior = run(exe, valid + earlier[cut:later], initial=earlier[:cut], baseline=False)
+        assert decode(prior)["supplier_path"] == decode(rows)["supplier_path"]
+        reject(valid + earlier[cut:later+2], "shared", initial=earlier[:cut], baseline=False)
+    damaged = prefix.copy()
+    damaged.pop(next(i for i, (_, data) in enumerate(prefix) if data.startswith("<stack")))
+    assert reject(fixture(), "shared", initial=damaged, baseline=False)["shared"]
+    assert reject(bracket(parent), "parent", initial=damaged, baseline=False)["shared"]
     assert not any(r.startswith("WR ") for r in run(exe, []))
     for active in (False, True):
         items = fixture(active)
@@ -72,7 +131,7 @@ def exercise(exe):
         assert report["supplier_path"] == ("already_active" if active else "resume")
         assert [e["site"] for e in report["disable_observations"]] == ["vo_cancel"]
         assert report["pending"] == 0 and report["drop"] == "unproven"
-        reject(items * 2)
+        reject(items * 2, "repeated")
         reject([start] + items)
         reject(items + [end])
         # Every projected transition is required, even when ESP alone matches.
@@ -88,7 +147,10 @@ def exercise(exe):
             reject([bad if item == end else item for item in items])
         i = next(j for j, (_, data) in enumerate(items) if data.startswith("<stack"))
         before, after = items[:i], items[i+1:]
-        reject(before + after, baseline=False)
+        reject(before + after, "stack-header", baseline=False)
+        reject(before + [stack(sites + ["private_name"] * 126, tid=123)] + after,
+               "stack-depth", baseline=False)
+        reject(before + [items[i], before[-1], items[i]] + after, "duplicate-entry")
         reject(before + [stack(sites, tid=124)] + after, baseline=False)
         reject(items, migrate=i, baseline=False)
         assert run(exe, items, migrate=i+1) == rows

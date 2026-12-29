@@ -16877,3 +16877,32 @@ enforcing D1 baseline. Keep frame-start masked and resources pinned.
 
 Next replay the six-event active-parent branch separately and preserve
 the first worker rejection reason before another attended attempt.
+
+###### Offline active-parent replay after v122
+
+Both saved copies place runtime PM samples 29–34 inside the first
+117 µs enable. The backend entered, its parent returned 1 without a
+callback, and the backend resumed and returned zero. The enable ended
+358,719 µs before the vblank worker began. The worker markers from D1
+`vs_drm.ko` bracket 25 µs. The reset and enable stream does not cover
+that worker. Two successful DSI0 vote cycles still fail the three-cycle
+join. See the [replay and diagnostics](bringup/README.md#v123-worker-rejection-diagnostics).
+
+The missing callback leaves the get tracker invalid. Subsequent gets
+can open, but their boundary count stays at zero. The next index-zero
+entry expects one boundary and sets the shared stack veto. Samples 42
+and 70 are index-zero entries after the worker. They provide a route
+to rejection even if the worker itself completed a valid path.
+
+In synthetic replay with the v122 collector, both a resuming and an
+already-active supplier produced a valid worker summary up to the next
+index-zero entry. Adding that entry with a correct stack made both
+summaries unavailable. v123 retains the veto and reports it. The saved
+v122 refusal cannot establish the worker's own sequence or exclude
+an earlier independent error.
+
+Across 147 synthetic inputs, v122 and v123 produced identical output
+after replacing each new rejection line with the old bare refusal.
+Twelve worker summaries remained accepted, 134 stayed unavailable and
+one absent worker produced no summary. The check compares collector
+output only. It cannot recover an omitted event from the attended run.

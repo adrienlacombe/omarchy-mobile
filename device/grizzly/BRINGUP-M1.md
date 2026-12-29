@@ -7,7 +7,10 @@
 
 The [v122 trial](#v122-worker-resume) saw a 25 µs worker get.
 The worker summary was unavailable. An earlier enable found the
-parent already active. Its sequence cannot identify the worker path.
+parent already active. The [offline replay](TRIALS-M1.md#offline-active-parent-replay-after-v122)
+shows how a later supplier entry can veto a complete worker summary.
+[v123](#v123-worker-rejection-diagnostics) separates that veto from
+worker errors.
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
@@ -346,6 +349,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v123 worker rejection diagnostics
+
+**Built offline.** The [rejection diagnostic](bringup/README.md#v123-worker-rejection-diagnostics)
+changes only the tagged collector in the 46-entry inventory. The repeat
+build, AVB, layout and archived vendor boot comparison passed. The
+probe scripts and register access are unchanged.
+
+1. In bringup, run `python3 check-v101-build.py --v123 V122_DIR V123_DIR`.
+   Confirm the tag, manifest, D1 kernel and 131,027,802-byte payload.
+2. With separate approval for one attended attempt, apply
+   [all preconditions](#before-every-trial) and steps 2–4 of the
+   [v104 runbook](#v104-runbook) using the corrected rescue and v123.
+   Recheck 20 GB free and independently verify all nine partitions
+   in both fresh backups. Keep the NV guard, 120-second return and
+   mainline frame-start mask.
+3. Return to verified stock A. Compare matching copies. Record either
+   the complete worker result or its rejection reason, sample count,
+   stack count and shared veto. Record missing evidence explicitly.
+   Keep the independent hold pinned.
 
 ## v122 worker resume
 
