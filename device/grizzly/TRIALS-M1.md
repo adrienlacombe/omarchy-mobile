@@ -16297,3 +16297,30 @@ register access is needed.
    the existing same-task bracket and return checks.
 
 No collector, probe, MMIO or hardware changes. Frame-start stays masked.
+
+###### Offline v118 zero-task release diagnostics
+
+The [v118 runbook](BRINGUP-M1.md#v118-zero-task-release-diagnostics)
+keeps the original release rejection. The new
+[direct summary](bringup/README.md#v118-zero-task-release-diagnostics)
+counts exact idle-prefix observations at each helper site or reports
+the first obstacle. It checks all release sites against one 96-event
+budget. No filtered subset reaches the release comparison.
+
+Two synthetic histories with the same v117 first rejection and 41
+site hits produced different idle counts. A later invalid argument
+instead blocked the summary. Tests covered task-zero caller boundaries,
+unknown prefixes, clipping, profile misses, time bounds and overflow.
+A mixed four-get replay preserved the independent acquisition evidence
+while refusing release timing. The saved v117 capture still cannot
+supply idle counts. The host sanitizer and Linux ARM64 replays passed.
+
+The signed build changed only init_boot relative to v117. Only the
+collector changed among 46 archive entries. The fresh tag, reproducible
+static ARM64 binary, D1 boot pin, five-image manifests, AVB signature,
+signed ramdisk prefix and inventory readbacks, saved vendor readback
+and layout passed. The packed probe script rendered the same 163
+names in mock tracefs. The 131,027,802-byte payload, NV guard,
+120-second return and mainline frame-start mask remain unchanged.
+No new MMIO reads or device access. Actual idle counts, task text
+and the first blocking condition require an attended capture.

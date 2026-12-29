@@ -1490,6 +1490,16 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
                  t->pu_cpu, t->pu_us, t->pu_flags, t->pu_profile,
                  h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]);
         emit(line);
+        /* PU stays unavailable. Never emit a filtered task stream. */
+        if (t->pu_reason && !strcmp(t->pu_reason, "tid")) {
+            if (t->pz_reason)
+                snprintf(line, sizeof(line), "PZ unavailable reason=%s row=%u end",
+                         t->pz_reason, t->pz_row);
+            else
+                snprintf(line, sizeof(line), "PZ total=%u hits=%u,%u,%u end",
+                         t->pz_total, t->pz_hits[0], t->pz_hits[1], t->pz_hits[2]);
+            emit(line);
+        }
     } else {
         for (unsigned i = 0; i < t->pu_count; ++i) {
             const struct panel_note *n = &t->pu[i];

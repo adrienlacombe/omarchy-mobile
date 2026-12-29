@@ -67,4 +67,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert "rejected reason=tid row=1 site=rp_put" in str(exc), exc
     else:
         raise AssertionError("rejected release included in timing comparison")
+    # Canonical idle formatting permits counts only, never release timing.
+    idle_trace = entry["gets"]["s"]["frame"]["idle_trace"]
+    out = subprocess.run([exe], input=idle_trace(items), capture_output=True,
+                         text=True, check=True, timeout=15)
+    rows = [s for s in out.stdout.splitlines() if s.startswith(prefixes + ("PZ ",))]
+    diagnostic = runpy.run_path(str(root / "decode-stock-zero.py"))["decode"]
+    pair = [s for s in rows if s.startswith(("PU ", "PZ "))]
+    assert diagnostic(pair)["idle_hits"] == dict(put=1, raw=0, norm=0)
+    direct = [s for s in rows if s not in pair] + entry["gets"]["links"]
+    assert len(module["resumes"]["decode"](direct)["supplier_entry_paths"]) == 4
+    for extra in (pair, pair[:1], pair[1:], pair + pu):
+        try:
+            decode(direct + extra)
+        except ValueError:
+            continue
+        raise AssertionError("idle diagnostic authorized a release comparison")
 print("Single-ring release and four-get replay passed")

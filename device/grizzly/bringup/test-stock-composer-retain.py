@@ -141,7 +141,11 @@ def exercise(binary, collector):
               for i, (site, value) in enumerate([("put", 4), ("raw", 0), ("norm", 0)] * 32, 1)]
     rejected = (EXEC + "PU unavailable reason=limit row=97 site=rp_norm cpu=127 "
                 "us=119999999 flags=0 profile=1ff hits=99,99,99,99,99,99,99,99,99")
-    for extra in (direct, [EXEC + "PU unavailable"], [rejected]):
+    mixed = EXEC + ("PU unavailable reason=tid row=6 site=rp_put cpu=1 us=55760030 "
+                    "flags=5 profile=1ff hits=11,11,11,2,2,1,1,1,1")
+    for extra in (direct, [EXEC + "PU unavailable"], [rejected],
+                  [mixed, EXEC + "PZ total=41 hits=2,2,2 end"],
+                  [mixed, EXEC + "PZ unavailable reason=format row=6 end"]):
         assert run(first.replace(console(frame), console(frame + extra)), 2) == result
     assert all(row.encode() in result for row in frame)
     assert b"private" not in result and result.count(b"prop_dir ") == 2

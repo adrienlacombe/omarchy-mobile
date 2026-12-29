@@ -248,6 +248,9 @@ struct te_state {
     unsigned pu_count;
     const char *pu_reason;
     unsigned pu_profile, pu_site, pu_flags, pu_us, pu_cpu;
+    /* Diagnostic counts only. No task, callback or release ownership. */
+    unsigned pz_total, pz_hits[3], pz_row;
+    const char *pz_reason;
     struct panel_note rp[32];
     unsigned rp_count;
     int rp_task;
@@ -363,6 +366,33 @@ static bool lp_sample(struct te_state *t, const struct record *r)
     return true;
 }
 
+/* Observe the same bounded stream, including rows after PU froze.
+ * The exact idle prefix is a format check, not an interrupt identity. */
+static void zero_release_note(struct te_state *t, const struct record *r,
+                              int site, unsigned us, unsigned value)
+{
+    _Static_assert(TE_rp_raw == TE_rp_put + 1 && TE_rp_norm == TE_rp_put + 2,
+                   "PZ helper order");
+    if (t->pz_reason)
+        return;
+    if (++t->pz_total > COUNT(t->pu))
+        t->pz_reason = "limit";
+    else if (!us || us >= 120000000)
+        t->pz_reason = "time";
+    else if (site == TE_rp_put && value != 4 && value != 5)
+        t->pz_reason = "flags";
+    else if (r->tid == 0) {
+        if (!r->idle_prefix)
+            t->pz_reason = "format";
+        else if (site > TE_rp_norm)
+            t->pz_reason = "caller";
+        else
+            t->pz_hits[site - TE_rp_put]++;
+    }
+    if (t->pz_reason)
+        t->pz_row = t->pz_total;
+}
+
 static bool te_event(struct te_state *t, struct record *r, int i)
 {
     if (i == TE_on)
@@ -386,6 +416,7 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     /* Direct release evidence. No truncation or attribution to a get.
      * Preserve the record order across task migration and tied clocks. */
     if (i >= TE_rp_put && i <= TE_rp_oe) {
+        zero_release_note(t, r, i, us, (unsigned)v[0]);
         /* Freeze the first failure. hits[] still counts the entire ring. */
         if (t->pu_reason)
             return true;

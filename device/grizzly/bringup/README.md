@@ -2094,6 +2094,41 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v118 zero-task release diagnostics
+
+Apply the [v116 checks](#v116-backend-power-releases) to the current
+tag, direct console, independent profile, frame join and Android copy.
+Check all release records from one boot in their original order.
+The new PZ record is direct-only. Neither it nor a PU record belongs
+in the independent acquisition decoder. Never combine boots.
+
+* Ordinary PU calls and failures other than a first task-ID rejection
+  must have no PZ record. Use the existing checks. Never discard an
+  unexpected PZ to obtain a successful release comparison.
+* When PU reports `reason=tid`, require exactly that marker followed
+  by one PZ record. Feed all PU and PZ lines, stripping only log
+  prefixes, to `python3 decode-stock-zero.py`. Missing, extra,
+  conflicting, reordered or clipped records invalidate the diagnostic.
+  Legacy v117 markers alone cannot supply counts.
+* On success the PU marker gives the first zero-task ordinal, site,
+  CPU, time and flags. PZ total includes all nine sites across all
+  tasks. Its three counts describe only exact D1 idle-prefix hits
+  at put, raw and norm, respectively. They need not be equal.
+  The decoder checks totals, the shared 96-event cap, site bounds,
+  profile coverage and feasibility after the first rejection.
+* On failure PZ reports the first obstacle and its original ordinal.
+  Check order is capacity, rounded time, put flags, idle format and
+  caller boundary. These checks continue after PU stops collecting
+  rows. A zero-task caller boundary or unknown task-zero format is
+  never a helper observation. Both PZ forms require a final `end`.
+  Malformed probe fields, profile errors and trace loss still reject
+  the frame before any summary can be emitted.
+
+A decoded PZ result **never** authorizes a release comparison.
+Do not subtract idle counts, pair observations, assign a caller,
+infer interrupt context, or establish that a reference was dropped.
+Keep the original PU rejection even when the summary is valid.
+
 ### Backend release diagnostics after v116
 
 The original `PU unavailable` carries no cause. New collectors append

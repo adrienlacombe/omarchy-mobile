@@ -7,8 +7,8 @@
 
 The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v117)
 shows why filtering zero-task releases can hide interruptions. Keep
-mixed release timing unavailable. A separate bounded idle summary
-could identify which helper sites ran without assigning a caller.
+mixed release timing unavailable. The offline [v118 build](#v118-zero-task-release-diagnostics)
+counts idle helper hits separately without assigning a caller.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
@@ -318,6 +318,25 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v118 zero-task release diagnostics
+
+[Offline verification](TRIALS-M1.md#offline-v118-zero-task-release-diagnostics).
+One attended trial needs separate approval.
+
+1. Run `python3 check-v101-build.py --v118 V117_DIR V118_DIR` in
+   bringup. Check the fresh tag, signed ramdisk, AVB, layout and payload.
+   Require a collector-only archive change and the pinned D1 boot image.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v118 bundle. Require at least 20 GB free and both fresh verified
+   shared-store and standalone backups of all nine partitions.
+   Preserve the NV guard, 120-second return and mainline frame-start mask.
+3. Return to stock A and verify Android before interpreting results.
+   Apply the [zero-task checks](bringup/README.md#v118-zero-task-release-diagnostics).
+   Record the separate counts or first obstacle if task zero occurs.
+   Keep mixed release timing unavailable and resources pinned. Stop
+   after one attempt even if the capture is incomplete.
 
 ## v117 backend release diagnostics
 

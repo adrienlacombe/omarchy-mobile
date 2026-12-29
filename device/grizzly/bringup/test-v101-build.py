@@ -64,10 +64,14 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                     "--v111", old, new], check=True, stdout=subprocess.PIPE)
     # Even identical old/new kernels must match the pinned build.
-    for version in ("--v112", "--v113", "--v114", "--v115", "--v116", "--v117"):
+    for version in ("--v112", "--v113", "--v114", "--v115", "--v116", "--v117", "--v118"):
         wrong = subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                                 version, old, new], capture_output=True)
         assert wrong.returncode == 1 and b"unrecognized D1 kernel build" in wrong.stderr
+    # A probe-changing mode cannot be combined with the collector-only alias.
+    conflict = subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
+                               "--v116", "--v118", old, new], capture_output=True)
+    assert conflict.returncode == 2 and b"not allowed with argument" in conflict.stderr
     rejected("unexpected archive delta")
     archive.write_bytes(both.replace(b"guard", b"other"))
     rejected("unexpected archive delta", v104=True)
@@ -95,4 +99,4 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture(old, b"old", 41)
     fixture(new, b"new", 41)
     rejected("entry count")
-print("v101 through v117 manifest, image and archive controls passed")
+print("v101 through v118 manifest, image and archive controls passed")
