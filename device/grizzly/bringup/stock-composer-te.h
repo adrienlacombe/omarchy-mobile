@@ -309,6 +309,7 @@ struct te_state {
     unsigned pu_profile, pu_site, pu_flags, pu_us, pu_cpu;
     /* Diagnostic counts only. No task, callback or release ownership. */
     unsigned pz_total, pz_hits[3], pz_row;
+    unsigned po[2][6]; /* raw and normalized, bounded by the PZ stream */
     const char *pz_reason;
     unsigned pc_total, pc_profile, pc_site;
     unsigned pc_idle[PC_SITES], pc_task[PC_SITES];
@@ -487,8 +488,17 @@ static void zero_release_note(struct te_state *t, const struct record *r,
         else
             t->pz_hits[site - TE_rp_put]++;
     }
-    if (t->pz_reason)
+    if (t->pz_reason) {
         t->pz_row = t->pz_total;
+    } else if (site == TE_rp_raw || site == TE_rp_norm) {
+        /* D1 Linux x32 values, independent of host errno numbering.
+         * Count every context separately by site, never match calls. */
+        unsigned *bins = t->po[site == TE_rp_norm];
+        unsigned bucket = !value ? 1 : value <= INT32_MAX ? 2 :
+                          value == (uint32_t)-11 ? 3 : value == (uint32_t)-22 ? 4 : 5;
+        bins[0]++;
+        bins[bucket]++;
+    }
 }
 
 /* A hit proves execution at one D1 vs_drm.ko call instruction only.
@@ -556,13 +566,14 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     t->hits[i]++;
     int pc = pc_index(i);
     int vo = vo_index(i);
-    if (vo >= 0) {
+    bool outcome = i == TE_rp_raw || i == TE_rp_norm;
+    if (vo >= 0 || outcome) {
         const char *end = strchr(r->data, ')');
         if (r->data[0] != '(' || !end || end == r->data + 1 ||
             (te_sites[i].fields ? end + 1 != p : strcmp(end + 1, "\n")))
             return false;
     }
-    if (pc >= 0 || (vo >= 0 && te_sites[i].fields)) {
+    if (outcome || pc >= 0 || (vo >= 0 && te_sites[i].fields)) {
         if (!p || p == r->data || p[-1] != ')')
             return false;
         const char *digits = p + 3;

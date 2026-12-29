@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
+is source-only. It preserves independent counts when release attribution
+fails. It cannot certify a reference drop. A new capture still requires
+the 20 GB space check, separate trial approval and both fresh verified
+NV backups.
+
 The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v117)
 shows why filtering zero-task releases can hide interruptions. Keep
 mixed release timing unavailable. The [v118 trial](#v118-zero-task-release-diagnostics)

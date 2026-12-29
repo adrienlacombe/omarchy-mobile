@@ -1542,6 +1542,15 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
                  t->vo_count, t->vo_profile);
     }
     emit(line);
+    /* Keep PC and VO adjacent. Only supplement a valid idle summary. */
+    if (t->pu_reason && !strcmp(t->pu_reason, "tid") && !t->pz_reason) {
+        const unsigned *a = t->po[0], *b = t->po[1];
+        snprintf(line, sizeof(line),
+                 "PO raw=%u,%u,%u,%u,%u,%u norm=%u,%u,%u,%u,%u,%u end",
+                 a[0], a[1], a[2], a[3], a[4], a[5],
+                 b[0], b[1], b[2], b[3], b[4], b[5]);
+        emit(line);
+    }
     if (t->rp_bad || t->rp_task || t->rp_count > COUNT(t->rp)) {
         emit("RP unavailable");
     } else {

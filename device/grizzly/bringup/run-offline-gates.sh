@@ -64,6 +64,8 @@ gate 'release caller collector' python3 test-stock-caller-trace.py
 gate 'release caller decoder' python3 test-stock-callers.py
 gate 'zero-task observations' python3 test-stock-zero-trace.py
 gate 'zero-task decoder' python3 test-stock-zero.py
+gate 'PM outcome replay' python3 test-stock-pm-outcome-trace.py
+gate 'PM outcome decoder' python3 test-stock-pm-outcome.py
 gate 'zero-task release ambiguity' python3 test-stock-zero-release.py
 gate 'get attribution' python3 test-stock-gets.py
 gate 'get collector' python3 test-stock-gets-trace.py

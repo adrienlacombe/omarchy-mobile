@@ -2185,6 +2185,27 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### PM outcomes after an idle rejection
+
+This source-only extension reuses the existing raw and normalized
+return probes in `vs_drm.ko`. It adds no recovery relay records.
+On a PU task rejection with a valid PZ summary, one direct-console PO
+line follows VO. Other paths omit PO. An older capture without PO
+cannot establish how many raw errors occurred.
+
+Apply the [v120 checks](#v120-vblank-ownership) first. Compare copies
+from the same verified boot, strip log prefixes and select only the
+PU, PZ and PO lines in capture order. Pass exactly those three lines
+to `python3 decode-stock-pm-outcome.py` on standard input. Preserve
+the original PU rejection. Reject missing, repeated or inconsistent
+summaries. The shared stream is limited to 96 observations.
+
+Each vector counts all contexts at its own site, in order of total,
+zero, positive, Linux -EAGAIN, -EINVAL and other negative returns.
+Even equal totals cannot pair raw and normalized observations, assign
+an idle event to a caller or prove a decrement. A normalized zero
+alone cannot clear an ownership fault.
+
 ### v120 vblank ownership
 
 Run `python3 test-vblank-cancellation.py` for the offline branch replay.
