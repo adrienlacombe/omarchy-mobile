@@ -16623,3 +16623,41 @@ falling from three to two. Stock A matched its enforcing D1 baseline.
 
 Next replay cancellation before the worker takes the lock and compare
 the worker release case from v119 without joining events across boots.
+
+###### Offline cancellation replay after v120
+
+**The deciding point is the worker's locked pending check.** The
+[reference audit](#offline-vblank-reference-balance-after-v119) of
+D1 `vs_drm.ko` places the synchronous get before this check. The
+[offline test](bringup/test-vblank-cancellation.py) inserts disable
+before the get, during it, after it but before the check, or after
+the worker decides. In the first three schedules disable clears
+pending and skips both puts. The worker sees clear and reaches
+its own put. In the fourth it sees pending and retains the enable
+on a successful get. Ordinary disable reaches both puts with a
+positive temporary get and only the second otherwise.
+
+Both saved PH prefixes show active results 1, 1, 0 followed by
+queue and worker sites. The missing tails contain 15 and 12 events
+respectively. The replay assumes a fourth positive enable and
+three ordinary positive temporary gets outside the race. It tries
+all eight idle versus task assignments for those three disables.
+These are examples under fixed assumptions, never reconstructed
+invocations. Each boot was checked against its own two log copies.
+
+* [v119](#attended-v119-backend-release-callers) has one task worker
+  put and one idle plus two task hits at each disable put. Each
+  cancellation schedule fits with three possible assignments.
+  Even a failed synchronous get can lead to the same branches.
+  The two pre-call markers cannot time the cancellation.
+* [v120](#attended-v120-vblank-ownership) fits the worker-first
+  example with all four disables in idle context. It reproduces
+  all 37 site, value and idle versus task observations in order.
+  No worker put was seen. This does not identify a work generation.
+
+Re-enabling after cancellation can set pending again before an old
+worker checks it. Even a clear observation by a later invocation
+cannot identify which request was canceled. Keep mixed timing
+unavailable and resources pinned. Keep frame-start masked. Next
+check how the mainline model can track separate worker and retained
+obligations across re-enable without using a pending bit as identity.

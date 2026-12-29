@@ -16,6 +16,8 @@ call sites. The [reference audit](TRIALS-M1.md#offline-vblank-reference-balance-
 explains the temporary and retained puts. The [v120 trial](#v120-vblank-ownership)
 recorded one queued enable and four disables with positive temporary
 gets. None took the pending cancellation branch.
+The [offline replay](TRIALS-M1.md#offline-cancellation-replay-after-v120)
+found three cancellation timings compatible with v119's caller counts.
 Individual reference drops remain unproven.
 Keep resources pinned and frame-start masked.
 

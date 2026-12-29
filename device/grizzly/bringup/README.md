@@ -2096,6 +2096,10 @@ admission gates and frame-start masked.
 
 ### v120 vblank ownership
 
+Run `python3 test-vblank-cancellation.py` for the offline branch replay.
+Optionally pass the private work directory to compare the verified
+v119 and v120 captures separately. See the [replay limits](../TRIALS-M1.md#offline-cancellation-replay-after-v120).
+
 Follow the [v119 checks](#v119-backend-release-callers) on a fresh
 capture. The new direct-console VO rows follow PC immediately.
 They are outside the recovery relay. Compare both log copies in
