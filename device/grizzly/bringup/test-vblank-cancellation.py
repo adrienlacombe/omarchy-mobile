@@ -11,6 +11,7 @@ import sys
 HERE = Path(__file__).parent
 PC = runpy.run_path(str(HERE / "decode-stock-callers.py"))["decode"]
 VO = runpy.run_path(str(HERE / "decode-stock-vblank.py"))["with_callers"]
+PO = runpy.run_path(str(HERE / "decode-stock-pm-outcome.py"))["decode"]
 SITES = ("pc_a", "pc_b", "pc_c")
 
 
@@ -60,22 +61,22 @@ class Replay:
         self.emit("pc_c", idle=idle)
         self.emit("vo_final_ret", 0, idle)
 
-    def race(self, cut, result=0, temp=1):
+    def race(self, cut, result=0, temp=1, idle=True):
         # Insert disable before get, during get, before lock or after decision.
         self.enable(0)
         steps = [lambda: self.emit("pm_worker"), lambda: self.emit("vo_get", result),
                  self.decide]
-        steps.insert(cut, lambda: self.disable(True, temp))
+        steps.insert(cut, lambda: self.disable(idle, temp))
         for step in steps:
             step()
 
 
-def history(cut, contexts, result=0):
+def history(cut, contexts, result=0, idle_cancel=True):
     r = Replay()
     for idle in contexts[:2]:
         r.enable(1)
         r.disable(idle)
-    r.race(cut, result)
+    r.race(cut, result, idle=idle_cancel)
     r.enable(1)
     r.disable(contexts[2])
     return r
@@ -85,7 +86,32 @@ def project(r):
     return tuple((r.calls[s, True], r.calls[s, False]) for s in SITES)
 
 
+def matches_v121(target, events):
+    # PC misses the context of a disable that takes no put branch. Vary it
+    # independently of the three other disables and the worker get result.
+    by_cut = Counter()
+    exact = []
+    for args in product(range(4), product((False, True), repeat=3), (0, -5), (False, True)):
+        r = history(*args)
+        if project(r) == target:
+            by_cut[args[0]] += 1
+            if events == r.events:
+                exact.append(args)
+    return (by_cut == {0: 4, 1: 4, 2: 4} and len(events) == 34 and
+            exact == [(1, (True, True, True), 0, False)])
+
+
 def test():
+    target = ((0, 1), (3, 0), (3, 0))
+    for cut, result, idle in product(range(3), (0, -5), (False, True)):
+        r = history(cut, (True, True, True), result, idle)
+        assert project(r) == target
+        assert matches_v121(target, r.events) == (cut == 1 and result == 0 and not idle)
+    events = history(1, (True, True, True), idle_cancel=False).events
+    assert events[20:23] == [("pm_worker", 0, False), ("vo_cancel", 1, False),
+                             ("vo_get", 0, False)]
+    assert not matches_v121(target, events[:-1])
+    assert not matches_v121(target, events[:21] + events[22:])
     for result in (0, -5):
         for cut in range(4):
             r = history(cut, (True, cut == 3, cut == 3), result)
@@ -122,7 +148,7 @@ def test():
 
 
 def saved(work, version):
-    """Regression against two specific already verified captures, never a join."""
+    """Regression against specific already verified captures, never a join."""
     base = work / f"grizzly-v{version}-trial"
     tag = (work / f"grizzly-v{version}-puts" / "tag").read_bytes().strip()
     direct, android = [(base / f).read_bytes() for f in ("ramoops.local", "latest.local")]
@@ -130,22 +156,38 @@ def saved(work, version):
     assert len(direct) >= 65536 and direct[-65536:] in android
 
     def rows(data):
-        return re.findall(r"grizzly-composer-exec: ((?:PH|PC|VO) .*)",
+        return re.findall(r"grizzly-composer-exec: ((?:PH|PC|VO|PU|PZ|PO) .*)",
                           data.decode(errors="replace"))
 
     a = rows(direct)
     assert a == rows(android)
     ph = [line for line in a if line.startswith("PH ")]
     assert len(ph) == 42
-    assert ph[0] == ("PH on=1 pre=9 post=47 lost=0/15" if version == 119 else
+    assert ph[0] == ("PH on=1 pre=9 post=47 lost=0/15" if version in (119, 121) else
                      "PH on=1 pre=9 post=44 lost=0/12")
     assert [line.split()[-2:] for line in ph if " pm_" in line and
             line.split()[-2] in ("pm_active", "pm_queue", "pm_worker")] == [
         ["pm_active", "1"], ["pm_active", "1"], ["pm_active", "0"],
         ["pm_queue", "0"], ["pm_worker", "0"]]
-    block = [line for line in a if not line.startswith("PH ")]
+    block = [line for line in a if line.startswith(("PC ", "VO "))]
     counts = PC(block[:1])
     target = tuple((counts["idle_hits"][s], counts["task_hits"][s]) for s in SITES)
+    if version == 121:
+        detail = [line for line in a if not line.startswith("PH ")]
+        assert detail[2:-1] == block
+        outcome = PO(detail[:2] + detail[-1:])
+        for site in ("raw", "norm"):
+            assert outcome[site]["zero"] == outcome[site]["total"] == 11
+        assert outcome["zero_task"]["total"] == 41
+        assert outcome["zero_task"]["idle_hits"] == dict(put=6, raw=6, norm=6)
+        assert outcome["pairing"] == "unavailable" and outcome["drop"] == "unproven"
+        report = VO(block)
+        assert not report["tied_us"] and report["caller_counts_checked"]
+        events = [(e["site"], e["value"], e["tid"] == 0) for e in report["events"]]
+        assert matches_v121(target, events)
+        assert report["ownership"] == "unproven" and report["pairing"] == "unavailable"
+        print("v121 PC fits 12/128 histories, VO fits one, PO does not prove a drop")
+        return
     # The raced disable is idle in the v120 witness. For cancellation its
     # context is invisible to PC. Try every context for the other three.
     matches = [(cut, ctx) for cut in range(4) for ctx in product((False, True), repeat=3)
@@ -166,5 +208,5 @@ if __name__ == "__main__":
         sys.exit("Run without -O: test-vblank-cancellation.py [PRIVATE_WORK_DIR]")
     test()
     if len(sys.argv) == 2:
-        for version in (119, 120):
+        for version in (119, 120, 121):
             saved(Path(sys.argv[1]), version)

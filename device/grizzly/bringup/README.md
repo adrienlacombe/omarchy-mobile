@@ -983,8 +983,24 @@ settle. PM transitions never complete a flip or release a mapping.
 Run `python3 test-dc9x00-paths.py` for the [race tests](test-dc9x00-vblank.c)
 and `python3 test-vblank-cancellation.py` for the separate
 [stock replay](../TRIALS-M1.md#offline-cancellation-replay-after-v120).
-The model assumes a worker-based enable. Stock fast-path enable
-and hardware disable remain outside the model.
+Pass the private work directory to the second command to independently
+check the three saved boots through [v121](../TRIALS-M1.md#offline-cancellation-replay-after-v121).
+
+**Immediate enable.** Reserve with `dc9_vb_active_begin` under the lock,
+run get-if-active outside it and return the exact ticket and result to
+`dc9_vb_active_done`. A live positive get transfers directly to retained
+ownership. A late positive get belongs to the inline caller and must be
+balanced as `DC9_VB_INLINE`. Both require explicit caller exit. A live
+zero transfers the same reservation to the queue publisher. It must
+report publication even if cancellation intervenes. A negative result
+or a canceled miss ends the request at the locked return. After
+`DC9_ACTIVE_END`, the caller has no remaining right to access the record.
+Treat `DC9_ACTIVE_REJECT` as unmatched evidence.
+
+The [active replay](test-dc9x00-active.c) models ownership only. Its
+negative get ends the request conservatively. It does not emulate
+stock error handling or hardware disable. The [overlap tests](test-dc9x00-cancel-overlap.c)
+exercise a queued replacement as a separate counterfactual.
 
 **Temporary disable reference.** Choose plain disable or reserve a
 get-if-active with `dc9_vb_temp_begin` on a live retained ticket.

@@ -8,7 +8,8 @@
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
 All were zero. One disable saw pending set before the worker saw it
-clear and took the release path. Individual drops remain unproven.
+clear and took the release path. The [cancellation replay](TRIALS-M1.md#offline-cancellation-replay-after-v121)
+places the disable inside the worker get. Individual drops remain unproven.
 
 The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v117)
 shows why filtering zero-task releases can hide interruptions. Keep

@@ -16804,3 +16804,37 @@ three to two. Stock A returned to its enforcing D1 baseline.
 
 Next replay this cancellation order against the independent worker and
 retained obligations. Keep mixed timing unavailable.
+
+###### Offline cancellation replay after v121
+
+**The disable observed pending during the worker get.** In the
+[attended capture](#attended-v121-pm-return-counts), the worker call
+site preceded the disable check by 37 µs. The successful return
+followed the check by 3,551 µs. The worker saw pending clear 3 µs
+later and reached its release site after another 4 µs. This describes
+the order of recorded markers in D1 `vs_drm.ko`. It cannot date lock
+acquisition or identify a canceled generation.
+
+The [branch replay](bringup/test-vblank-cancellation.py) varies four
+disable positions, the contexts of all four disables and two worker
+results. Twelve of 128 histories match the three shared caller counts.
+Only one reproduces the 34 ordered site, value and idle-context
+observations. The disable inside the get ran in task context. The
+other three ran in idle context. This is unique only within that
+bounded family. The v119 and v120 comparisons remain independent.
+
+The [ownership replay](bringup/test-dc9x00-active.c) reserves three
+immediate gets and one queued worker. Under injected success, each
+immediate enable owes one retained release and each positive temporary
+get owes another. The canceled worker owes its own release. Replacing
+any one of those seven receipts with unknown evidence blocks drain
+even at status zero. The 11 raw and 11 normalized zeroes cannot supply
+the receipts. The [overlap replay](bringup/test-dc9x00-cancel-overlap.c)
+tests 176 schedules with a hypothetical queued replacement and late
+errors. Keep the independent scanout hold and frame-start mask.
+
+The worker get spans 3,588 µs. The clipped panel history retained
+a resume marker on its task. All four complete runtime PM windows
+belong to another task. The next measurement needs a separate worker
+window to check the index-zero supplier path without assigning a
+power vote, a drop or a work generation to the worker.

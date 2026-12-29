@@ -54,6 +54,56 @@ static inline unsigned long long dc9_vb_queue(struct dc9_scanout *s,
 	return free_slot->id;
 }
 
+/* Reserve before get-if-active. The queue reservation has no external
+ * effect. Do not expose it to worker publication until an inactive miss.
+ */
+static inline unsigned long long dc9_vb_active_begin(struct dc9_scanout *s,
+						     unsigned long long lease,
+						     unsigned long long gen)
+{
+	unsigned long long id = dc9_vb_queue(s, lease, gen);
+
+	if (id)
+		dc9_vb_find(s, gen, id)->phase = DC9_VB_ACTIVE_GETTING;
+	return id;
+}
+
+enum dc9_active_action {
+	DC9_ACTIVE_REJECT, DC9_ACTIVE_END, DC9_ACTIVE_QUEUE,
+	DC9_ACTIVE_RETAIN, DC9_ACTIVE_RELEASE
+};
+
+/* Only a live zero can proceed to worker publication on the same ID.
+ * Positive inline gets never publish a worker. Require explicit caller
+ * exit, including after balancing a late success. Negative results end
+ * the request under the lock without trying a different PM operation.
+ */
+static inline enum dc9_active_action
+dc9_vb_active_done(struct dc9_scanout *s, unsigned long long gen,
+		   unsigned long long id, int result)
+{
+	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
+
+	if (!v || v->phase != DC9_VB_ACTIVE_GETTING)
+		return DC9_ACTIVE_REJECT;
+	if (!result && !v->disabled && dc9_vb_live(s)) {
+		v->phase = DC9_VB_RESERVED;
+		return DC9_ACTIVE_QUEUE;
+	}
+	if (result <= 0) {
+		*v = (struct dc9_vblank){0};
+		return DC9_ACTIVE_END;
+	}
+	v->publication = DC9_VB_PUBLISHED;
+	if (!v->disabled && dc9_vb_live(s)) {
+		v->phase = DC9_VB_RETAINED;
+		return DC9_ACTIVE_RETAIN;
+	}
+	v->disabled = 1;
+	v->phase = DC9_VB_INLINE;
+	return DC9_ACTIVE_RELEASE;
+}
+
 static inline void dc9_vb_reap(struct dc9_vblank *v)
 {
 	if (v->publication == DC9_VB_PUBLISHED && v->exited &&
@@ -76,7 +126,7 @@ static inline int dc9_vb_publish(struct dc9_scanout *s, unsigned long long gen,
 {
 	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
 
-	if (!v || v->publication != DC9_VB_PUBLISHING)
+	if (!v || v->phase == DC9_VB_ACTIVE_GETTING || v->publication != DC9_VB_PUBLISHING)
 		return 0;
 	if (!published && v->phase == DC9_VB_RESERVED) {
 		*v = (struct dc9_vblank){0};
@@ -240,7 +290,8 @@ static inline int dc9_vb_put_begin(struct dc9_scanout *s, unsigned long long gen
 		v->temp = DC9_TEMP_PUTTING;
 		return 1;
 	}
-	if (v->temp != DC9_TEMP_NONE || (kind != DC9_VB_WORKER && kind != DC9_VB_RETAINED) ||
+	if (v->temp != DC9_TEMP_NONE || (kind != DC9_VB_WORKER && kind != DC9_VB_RETAINED &&
+				        kind != DC9_VB_INLINE) ||
 	    v->phase != kind || v->putting || (!v->disabled && !s->pipe.stopping))
 		return 0;
 	v->putting = 1;

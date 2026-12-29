@@ -97,7 +97,7 @@ struct dc9_backend {
  */
 enum dc9_vb_phase {
 	DC9_VB_RESERVED, DC9_VB_GETTING, DC9_VB_WORKER, DC9_VB_RETAINED,
-	DC9_VB_RELEASED, DC9_VB_UNCERTAIN,
+	DC9_VB_RELEASED, DC9_VB_UNCERTAIN, DC9_VB_ACTIVE_GETTING, DC9_VB_INLINE,
 	DC9_VB_TEMP /* put selector only, never the primary phase */
 };
 
