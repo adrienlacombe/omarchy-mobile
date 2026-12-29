@@ -84,7 +84,27 @@ struct dc9_backend {
 	int error;
 };
 
+/* One current request and space for an older callback or release.
+ * The record itself moves from worker to retained ownership.
+ */
+enum dc9_vb_phase {
+	DC9_VB_RESERVED, DC9_VB_GETTING, DC9_VB_WORKER, DC9_VB_RETAINED,
+	DC9_VB_RELEASED, DC9_VB_UNCERTAIN
+};
+
+enum dc9_vb_publication {
+	DC9_VB_PUBLISHING, DC9_VB_PUBLISHED, DC9_VB_UNKNOWN
+};
+
+struct dc9_vblank {
+	unsigned long long id;
+	enum dc9_vb_phase phase;
+	enum dc9_vb_publication publication;
+	int disabled, exited, putting;
+};
+
 struct dc9_scanout {
+	struct dc9_vblank vb[2];
 	struct dc9_owner *domain;
 	unsigned long long lease;
 	struct dc9_backend be;
@@ -355,9 +375,15 @@ static inline int dc9_producing(const struct dc9_owner *o, enum dc9_source sourc
 	return 0;
 }
 
+static inline int dc9_vb_busy(const struct dc9_scanout *s)
+{
+	return s->vb[0].id || s->vb[1].id;
+}
+
 static inline int dc9_pm_quiet(const struct dc9_owner *o)
 {
-	return !o->blocked && !dc9_probing(o) && !o->fence && !dc9_producing(o, DC9_SOURCE_COUNT) &&
+	return !dc9_vb_busy(&o->scan) && !o->blocked && !dc9_probing(o) &&
+	       !o->fence && !dc9_producing(o, DC9_SOURCE_COUNT) &&
 	       !o->work[0].id && !o->work[1].id &&
 	       (!o->withdrawing || (o->sealed && o->stage == DC9_SOURCE_COUNT));
 }
@@ -448,7 +474,7 @@ static inline int dc9_admitting(const struct dc9_scanout *s, unsigned long long 
 static inline unsigned long long
 dc9_get_begin(struct dc9_scanout *s, unsigned long long gen, enum dc9_operation op)
 {
-	if (!dc9_admitting(s, gen) || s->be.phase != DC9_PM_IDLE ||
+	if (dc9_vb_busy(s) || !dc9_admitting(s, gen) || s->be.phase != DC9_PM_IDLE ||
 	    s->be.ticket == ~0ULL ||
 	    (op != DC9_BE_RESET && op != DC9_BE_ENABLE && op != DC9_BE_RECOVERY) ||
 	    (s->path == DC9_ADOPT && op != DC9_BE_ENABLE))

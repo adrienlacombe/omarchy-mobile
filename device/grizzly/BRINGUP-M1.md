@@ -18,7 +18,9 @@ recorded one queued enable and four disables with positive temporary
 gets. None took the pending cancellation branch.
 The [offline replay](TRIALS-M1.md#offline-cancellation-replay-after-v120)
 found three cancellation timings compatible with v119's caller counts.
-Individual reference drops remain unproven.
+The [mainline model](bringup/dc9x00-vblank-model.h) tracks worker and
+retained references by enable ticket across cancellation and re-enable.
+Individual reference drops on stock remain unproven.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)

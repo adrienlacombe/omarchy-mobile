@@ -955,6 +955,38 @@ enable or register operations. Frame-start remains masked. The pins
 represent exclusive reservations of already mapped buffers. Actual
 DMA mapping, power, completion and stop guarantees remain unverified.
 
+**Vblank power ownership.** The [offline model](dc9x00-vblank-model.h)
+uses the scanout lease, power generation and a fresh nonwrapping owner
+ticket per enable. Reserve before publication. Use a distinct callback
+per ticket. One request may be current while its predecessor drains.
+If both slots are occupied, refuse another enable before issuing work.
+Keep backend reset, enable and recovery separate from this lifetime.
+
+A successful normalized worker get creates exactly one obligation.
+Under the same lock, transfer it to retained ownership only while
+that request is still current and admission remains open. Disable
+before transfer leaves the worker responsible for any late success.
+Disable after transfer leaves the retained owner responsible. Stop
+also permits draining either obligation. Re-enable cannot switch the
+owner of a prior get. A balanced negative get owes nothing. A zero
+put completion here requires independent proof of a reference drop.
+An ambiguous put blocks reuse and cannot be retried.
+
+Keep the queue caller, callback and reference alive independently.
+A false queue result alone cannot certify non-publication. An unknown
+publication pins the record and closes admission while preserving
+in-flight PM accounting. Before dispatch, cancellation needs proof
+the callback can no longer run. After dispatch, wait for explicit
+callback exit. Block drain and supplier fencing until all records
+settle. PM transitions never complete a flip or release a mapping.
+
+Run `python3 test-dc9x00-paths.py` for the [race tests](test-dc9x00-vblank.c)
+and `python3 test-vblank-cancellation.py` for the separate
+[stock replay](../TRIALS-M1.md#offline-cancellation-replay-after-v120).
+The mainline model assumes a worker-based enable. It does not issue
+a temporary disable get or reproduce the stock fast path. A future
+temporary get would require its own obligation before any such put.
+
 **Persistent DSI0 owner.** [The ownership model](dc9x00-owner-model.h)
 assumes one pinned platform record per physical path before clock
 registration and device publication. Keep the same record, callback

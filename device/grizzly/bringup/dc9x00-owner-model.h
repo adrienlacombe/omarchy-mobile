@@ -241,7 +241,7 @@ dc9_fence_begin(struct dc9_owner *o, unsigned long long binding, enum dc9_source
 {
 	if (!dc9_bound(o, binding) || !o->withdrawing || o->blocked || o->fence ||
 	    o->registry_hold || dc9_identity_present(o) || dc9_probing(o) || o->stage != source || source == DC9_SOURCE_COUNT || o->serial == ~0ULL ||
-	    o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE ||
+	    dc9_vb_busy(&o->scan) || o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE ||
 	    o->scan.pipe.owner || o->scan.pipe.pinned || dc9_producing(o, source))
 		return 0;
 	return o->fence = ++o->serial;
@@ -272,7 +272,7 @@ static inline int dc9_seal(struct dc9_owner *o, unsigned long long binding)
 {
 	if (!dc9_bound(o, binding) || !o->withdrawing || o->sealed || o->blocked ||
 	    o->registry_hold || dc9_identity_present(o) || dc9_probing(o) || o->stage != DC9_SOURCE_COUNT || o->fence || dc9_producing(o, DC9_SOURCE_COUNT) ||
-	    o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE)
+	    dc9_vb_busy(&o->scan) || o->work[0].id || o->work[1].id || o->scan.be.phase != DC9_PM_IDLE)
 		return 0;
 	o->sealed = 1;
 	return 1;
