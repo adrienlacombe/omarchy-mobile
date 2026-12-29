@@ -1325,6 +1325,25 @@ even if they occur during the put. Use `dc9_unregister_unknown` on
 unconfirmed outcomes. Never replay a decrement. Only successful
 `dc9_unregister_finish` releases the registration for reuse.
 
+**Independent cleanup ownership.** The [cleanup record](dc9x00-cleanup-model.h)
+belongs to the persistent registry. Typed registration reserves caller
+ownership before duplicate checking and producer ownership before add.
+Only a confirmed failure without initialization cancels the latter.
+Standalone rollback fixtures supply an equivalent acquired-resource
+inventory. Serialize transitions with namespace exclusion, never across
+native work. Keep the cookie independent of driver-private storage.
+
+After pre-put permission, report actual automatic withdrawal if still
+published, private free and finally saved-name disposal and parent put.
+Use LEAVE, RELEASE and TAIL for normal unregister. On rollback use
+`dc9_cleanup_leave`, `dc9_cleanup_free` and `dc9_cleanup_tail` with
+the saved epoch and reservation. Skip leave for never-joined objects
+and already confirmed transient withdrawal. Never report a tail from
+private free alone. A matching caller return releases only its own pin.
+Both pins must clear before finish. An absent acknowledgement keeps
+the reservation busy. This models neither a worker join nor physical
+shutdown.
+
 **Driver-name ownership.** Use one persistent [name table](dc9x00-lookup-model.h)
 shared by competing registrations under the same exclusion as registry
 closure. Reserve the stable bus and effective name before duplicate
@@ -1334,7 +1353,7 @@ miss for a busy name. The model copies up to 63 bytes and maps slash
 to exclamation mark. It has four slots, each with eight searches and
 eight retained users. Exhaustion refuses new work.
 
-Call `dc9_name_publish` before possible kset exposure. A never-exposed
+In standalone lookup tests call `dc9_name_publish` before possible kset exposure. A never-exposed
 attempt stays reserved. Report `dc9_name_withdraw` after confirmed
 withdrawal, including internal leave on add failure. A reservation
 survives withdrawal until the original caller finishes rollback.
@@ -1361,11 +1380,12 @@ since detaching the node can be necessary for a reader to finish.
 Arm `dc9_rollback_delist` before dispatch. Record DELIST after return
 and `dc9_rollback_terminal` after the final node access, in either order.
 Both prevent new borrows. Outstanding external tickets may outlive
-node use. Separately check lookup exclusion and drain, including for
+node use. Separately check lookup exclusion and user drain without requiring
+automatic withdrawal before the put. This applies even to
 early kobject failure without list publication. Obtain one-shot
 `dc9_rollback_preput` permission before the private reference drop.
 On refusal pause at that boundary, preserving the existing plan and
-caller. Report KOBJ only after confirmed completion. Unknown outcomes
+caller. Report KOBJ after the put returns, independently of cleanup. Unknown outcomes
 pin the attempt. The model trusts these receipts and the external
 exclusion to hold through release.
 

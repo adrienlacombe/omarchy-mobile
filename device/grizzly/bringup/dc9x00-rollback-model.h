@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only */
 #ifndef GRIZZLY_DC9X00_ROLLBACK_MODEL_H
 #define GRIZZLY_DC9X00_ROLLBACK_MODEL_H
-#include "dc9x00-lookup-model.h"
+#include "dc9x00-cleanup-model.h"
 
 enum dc9_rollback_site {
 	DC9_RB_EARLY_NONE, DC9_RB_EARLY_BUS, DC9_RB_EARLY_KOBJ,
@@ -57,6 +57,12 @@ static inline unsigned long long dc9_rollback_begin(struct dc9_rollback *rb,
 		rb->worker=++r->serial;
 		rb->phase=DC9_RB_PENDING;
 	}
+	/* Standalone rollback replays enter here with an acquired-resource
+	 * inventory. Typed attempts reserved both pins before dispatch. */
+	if(!r->cleanup.caller)
+		r->cleanup=(struct dc9_cleanup){.epoch=epoch,.name=r->name_id,
+			.caller=1,.producer=site>=DC9_RB_EARLY_KOBJ};
+	if(site<DC9_RB_EARLY_KOBJ)r->cleanup.producer=0;
 	r->rollback_hold=rb->id;
 	if(caller_issuer) {
 		/* Admission lock covers handoff, issuer retirement and close. */
@@ -154,7 +160,7 @@ static inline int dc9_rollback_terminal(struct dc9_rollback *rb,unsigned long lo
 static inline int dc9_rollback_lookup_closed(struct dc9_rollback *rb,unsigned long long id)
 {
 	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->lookup_closed ||
-	   rb->site<DC9_RB_EARLY_KOBJ || !dc9_name_quiet(rb->registry,rb->epoch))return 0;
+	   rb->site<DC9_RB_EARLY_KOBJ || !dc9_name_drained(rb->registry,rb->epoch))return 0;
 	rb->lookup_closed=1;
 	return 1;
 }
@@ -166,9 +172,10 @@ static inline int dc9_rollback_preput(struct dc9_rollback *rb,unsigned long long
 	if(!dc9_rollback_valid(rb,id) || !rb->entered || rb->put_started ||
 	   dc9_rollback_expected(rb)!=DC9_RB_KOBJ || !rb->lookup_closed ||
 	   !dc9_registry_drained(rb->registry,rb->epoch) ||
-	   !dc9_list_quiet(rb->registry) || !dc9_name_quiet(rb->registry,rb->epoch))return 0;
+	   !dc9_list_quiet(rb->registry) || !dc9_name_drained(rb->registry,rb->epoch))return 0;
 	if(rb->site>=DC9_RB_ATTACH &&
 	   (!rb->terminal || rb->registry->list!=DC9_LIST_WITHDRAWN))return 0;
+	if(!dc9_cleanup_arm(rb->registry,rb->epoch))return 0;
 	rb->put_started=1;
 	return 1;
 }
@@ -203,6 +210,7 @@ static inline int dc9_rollback_return(struct dc9_rollback *rb,unsigned long long
 		dc9_rollback_unknown(rb,id);
 		return 0;
 	}
+	rb->registry->cleanup.caller=0;
 	rb->returned=1;return 1;
 }
 /* Only the original outer caller consumes the result. out is separate
@@ -215,6 +223,7 @@ static inline int dc9_rollback_finish(struct dc9_rollback *rb,unsigned long long
 	/* Hold namespace exclusion across retirement and slot release. */
 	struct dc9_registry *r=rb->registry;
 	struct dc9_name *name=dc9_name_find(r,rb->epoch,r->name_id);
+	if(r->cleanup.caller || r->cleanup.producer)return 0;
 	if(r->name_id && !dc9_name_quiet(r,rb->epoch))return 0;
 	r->name_id=0;
 	r->rollback_hold=0;

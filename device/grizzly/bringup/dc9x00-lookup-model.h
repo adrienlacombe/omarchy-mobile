@@ -82,7 +82,7 @@ static inline int dc9_name_withdraw(struct dc9_registry *r,
 	unsigned long long epoch, unsigned long long id)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,id);
-	if(!s || r->registration || r->registered ||
+	if(!s || r->registration || r->registered || r->cleanup.typed || r->cleanup.armed ||
 	   s->phase!=DC9_EXPOSED)return 0;
 	s->phase=DC9_WITHDRAWN;
 	return 1;
@@ -145,12 +145,17 @@ static inline int dc9_lookup_release(struct dc9_registry *r,unsigned long long e
 	}
 	return 0;
 }
+static inline int dc9_name_drained(struct dc9_registry *r,unsigned long long epoch)
+{
+	struct dc9_name *s=dc9_name_find(r,epoch,r->name_id);
+	if(!s || r->phase!=DC9_REG_CLOSING)return 0;
+	for(int i=0;i<8;i++)if(s->searches[i].id || s->users[i])return 0;
+	return 1;
+}
 static inline int dc9_name_quiet(struct dc9_registry *r,unsigned long long epoch)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,r->name_id);
-	if(!s || r->phase!=DC9_REG_CLOSING || s->phase==DC9_EXPOSED)return 0;
-	for(int i=0;i<8;i++)if(s->searches[i].id || s->users[i])return 0;
-	return 1;
+	return s && s->phase!=DC9_EXPOSED && dc9_name_drained(r,epoch);
 }
 /* One publication per failed-registration epoch. Reserve its storage
  * before exposing the node. Reader debt survives activation closure and

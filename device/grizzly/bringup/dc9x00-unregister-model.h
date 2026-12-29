@@ -34,14 +34,13 @@ enum dc9_un_event {
 	DC9_UN_GROUPS, DC9_UN_BUS, DC9_UN_ATTRS, DC9_UN_DELIST,
 	DC9_UN_DETACH, DC9_UN_MODULE, DC9_UN_PREPUT, DC9_UN_PUT,
 	DC9_UN_BUS1, DC9_UN_BUS2, DC9_UN_RETURN, DC9_UN_DONE,
-	DC9_UN_LEAVE, DC9_UN_RELEASE
+	DC9_UN_LEAVE, DC9_UN_RELEASE, DC9_UN_TAIL
 };
 struct dc9_unregister {
 	struct dc9_unregister *self;
 	struct dc9_registry *r;
 	unsigned long long id, name;
 	enum dc9_un_event next;
-	int released;
 };
 
 /* One normal removal per successful epoch. Reuse its nonwrapping
@@ -77,27 +76,21 @@ static inline int dc9_unregister_unknown(struct dc9_unregister *u,unsigned long 
 
 /* PREPUT authorizes the single decrement. All other steps are receipts.
  * ATTRS includes completed removal of any exposed manual entry points.
- * LEAVE and RELEASE can occur inside the put or after outer return. */
+ * LEAVE, RELEASE and TAIL can occur inside the put or after outer return. */
 static inline int dc9_unregister_step(struct dc9_unregister *u,unsigned long long id,
 	enum dc9_un_event event)
 {
 	struct dc9_name *s=dc9_unregister_owner(u,id);
 	if(!s)return 0;
 	struct dc9_registry *r=u->r;
-	if(event==DC9_UN_LEAVE) {
-		if(u->next<DC9_UN_PUT || s->phase!=DC9_EXPOSED)return 0;
-		s->phase=DC9_WITHDRAWN;
-		return 1;
-	}
-	if(event==DC9_UN_RELEASE) {
-		if(s->phase!=DC9_WITHDRAWN || u->released)return 0;
-		u->released=1;
-		return 1;
-	}
+	if(event==DC9_UN_LEAVE)return dc9_cleanup_leave(r,id,u->name);
+	if(event==DC9_UN_RELEASE)return dc9_cleanup_free(r,id,u->name);
+	if(event==DC9_UN_TAIL)return dc9_cleanup_tail(r,id,u->name);
 	if(event!=u->next || event>=DC9_UN_DONE)return 0;
 	if(event==DC9_UN_DELIST)r->list=DC9_LIST_WITHDRAWN;
 	if(event==DC9_UN_PREPUT &&
-	   (r->list!=DC9_LIST_WITHDRAWN || !dc9_list_quiet(r)))return 0;
+	   (r->list!=DC9_LIST_WITHDRAWN || !dc9_cleanup_arm(r,id)))return 0;
+	if(event==DC9_UN_RETURN)r->cleanup.caller=0;
 	u->next++;
 	return 1;
 }
@@ -107,7 +100,8 @@ static inline int dc9_unregister_step(struct dc9_unregister *u,unsigned long lon
 static inline int dc9_unregister_finish(struct dc9_unregister *u,unsigned long long id)
 {
 	struct dc9_name *s=dc9_unregister_owner(u,id);
-	if(!s || u->next!=DC9_UN_DONE || !u->released ||
+	if(!s || u->next!=DC9_UN_DONE || u->r->cleanup.caller ||
+	   u->r->cleanup.producer ||
 	   !dc9_name_quiet(u->r,id) || !dc9_list_quiet(u->r))return 0;
 	struct dc9_registry *r=u->r;
 	r->registered=0;

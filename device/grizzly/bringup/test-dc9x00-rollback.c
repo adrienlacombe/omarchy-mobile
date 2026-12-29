@@ -68,6 +68,8 @@ static void events(struct dc9_rollback *rb,token t,int group)
  assert(dc9_rollback_lookup_closed(rb,t));
  assert(dc9_rollback_preput(rb,t));
  assert(dc9_rollback_step(rb,t,DC9_RB_KOBJ));
+ assert(dc9_cleanup_free(rb->registry,rb->epoch,rb->registry->name_id));
+ assert(dc9_cleanup_tail(rb->registry,rb->epoch,rb->registry->name_id));
  assert(!dc9_rollback_step(rb,t,DC9_RB_KOBJ));
  assert(dc9_rollback_step(rb,t,DC9_RB_BUSPUT));
  if(group)assert(dc9_rollback_step(rb,t,DC9_RB_BUSPUT));
@@ -123,6 +125,8 @@ static void early(int which)
   assert(dc9_rollback_lookup_closed(&rb,t));
   assert(dc9_rollback_preput(&rb,t));
   assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+  assert(dc9_cleanup_free(&r,e,r.name_id));
+  assert(dc9_cleanup_tail(&r,e,r.name_id));
  }
  if(which)assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
  assert(dc9_rollback_return(&rb,t,-EIO)&&dc9_rollback_finish(&rb,t,&out)&&out==-EIO);
@@ -156,6 +160,8 @@ static void attach_failure(void)
  assert(dc9_rollback_lookup_closed(&rb,t));
  assert(dc9_rollback_preput(&rb,t));
  assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+ assert(dc9_cleanup_free(&r,e,r.name_id));
+ assert(dc9_cleanup_tail(&r,e,r.name_id));
  assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
  assert(dc9_rollback_return(&rb,t,-EIO)&&dc9_rollback_finish(&rb,t,&out)&&out==-EIO);
 }

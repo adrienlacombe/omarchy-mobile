@@ -12,7 +12,15 @@ struct dc9_registry_owner {
 struct dc9_registry_issuer { unsigned long long id, enrollment; };
 enum dc9_registry_phase { DC9_REG_EMPTY, DC9_REG_OPEN, DC9_REG_CLOSING };
 enum dc9_list_phase { DC9_LIST_NONE, DC9_LIST_VISIBLE, DC9_LIST_WITHDRAWN };
+/* Core-owned storage, independent of the embedded kobject and driver.
+ * The two pins may be returned in either order. The registry owns the
+ * result until final consumption under namespace exclusion. */
+struct dc9_cleanup {
+	unsigned long long epoch, name;
+	int typed, caller, producer, armed, freed;
+};
 struct dc9_registry {
+	struct dc9_cleanup cleanup;
 	struct dc9_registry *self;
 	struct dc9_names *names;
 	struct dc9_registration *registration;
@@ -207,12 +215,14 @@ static inline int dc9_registry_drained(const struct dc9_registry *r, unsigned lo
 /* Releases modeled registry pins only. Physical shutdown has separate proof. */
 static inline int dc9_registry_retire(struct dc9_registry *r, unsigned long long epoch)
 {
-	if(r->registration || r->registered || r->removal || r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
+	if(r->cleanup.caller || r->cleanup.producer || r->registration ||
+	   r->registered || r->removal || r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
 	   !dc9_registry_drained(r,epoch)) return 0;
 	for(int i=0;i<4;i++) {
 		if(r->owners[i].id) r->owners[i].owner->registry_hold=0;
 		r->owners[i]=(struct dc9_registry_owner){0};
 	}
+	r->cleanup=(struct dc9_cleanup){0};
 	r->epoch=0;r->driver=0;r->phase=DC9_REG_EMPTY;return 1;
 }
 #endif

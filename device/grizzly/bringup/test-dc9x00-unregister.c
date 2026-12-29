@@ -39,13 +39,15 @@ static int step(struct fixture *v,enum dc9_un_event ev)
 	return ok;
 }
 
-static void complete(struct fixture *v,int leave,int release)
+static void complete(struct fixture *v,int leave,int release,int tail)
 {
 	token cursor=dc9_list_get(&v->r,v->e,0);
 	assert(cursor && !dc9_list_get(&v->r,v->e,1));
 	for(int i=0;i<=DC9_UN_DONE;i++) {
 		if(i==leave)assert(step(v,DC9_UN_LEAVE));
 		if(i==release)assert(step(v,DC9_UN_RELEASE));
+		if(i<release)assert(!step(v,DC9_UN_TAIL));
+		if(i==tail)assert(step(v,DC9_UN_TAIL));
 		if(i==DC9_UN_DONE)break;
 		if(i==DC9_UN_PREPUT) {
 			assert(!dc9_list_get(&v->r,v->e,0));
@@ -67,6 +69,7 @@ static void schedules(void)
 	int total=0;
 	for(int l=DC9_UN_PUT;l<=DC9_UN_DONE;l++)
 	for(int p=l;p<=DC9_UN_DONE;p++)
+	for(int t=p;t<=DC9_UN_DONE;t++)
 	for(int cancel=0;cancel<2;cancel++) {
 		start(&v,cancel);
 		if(!cancel)assert(dc9_registry_close(&v.r,v.e));
@@ -74,11 +77,11 @@ static void schedules(void)
 		assert(v.id && v.id!=stale);
 		assert(!dc9_unregister_step(&v.u,stale,DC9_UN_GROUPS));
 		assert(!step(&v,DC9_UN_RELEASE) && !step(&v,DC9_UN_LEAVE));
-		complete(&v,l,p);
+		complete(&v,l,p,t);
 		stale=v.id;
 		total++;
 	}
-	assert(total==30);
+	assert(total==70);
 }
 
 static void drain(void)
@@ -104,7 +107,7 @@ static void drain(void)
 	assert(dc9_lookup_release(&v.r,v.e,v.n,child));
 	v.id=dc9_unregister_begin(&v.u,&v.r,v.e);
 	assert(v.id && o.registry_hold);
-	complete(&v,DC9_UN_PUT,DC9_UN_DONE);
+	complete(&v,DC9_UN_PUT,DC9_UN_DONE,DC9_UN_DONE);
 	assert(!o.registry_hold);
 }
 
@@ -129,6 +132,6 @@ static void exhaustion(void)
 int main(void)
 {
 	schedules();drain();exhaustion();
-	puts("PASS 30 unregister schedules plus owner drain, capacity and uncertainty");
+	puts("PASS 70 unregister schedules plus owner drain, capacity and uncertainty");
 	return 0;
 }

@@ -81,6 +81,8 @@ static void replay(const enum evidence order[COUNT], int delayed)
 	assert(dc9_rollback_preput(&rb,t));
 	assert(!dc9_rollback_preput(&rb,t));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+	assert(dc9_cleanup_free(&r,e,r.name_id));
+	assert(dc9_cleanup_tail(&r,e,r.name_id));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
 	assert(dc9_rollback_return(&rb,t,-EIO));
 	assert(dc9_rollback_finish(&rb,t,&out) && out==-EIO);

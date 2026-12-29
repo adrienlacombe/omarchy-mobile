@@ -35,6 +35,7 @@ static inline unsigned long long dc9_reg_begin(struct dc9_registration *a,
 	*a=(struct dc9_registration){.self=a,.r=r,.epoch=epoch,.name=n,
 		.bus=bus,.driver=r->driver,.id=++table->serial};
 	memcpy(a->spelling,name,strlen(name)+1);
+	r->cleanup=(struct dc9_cleanup){.epoch=epoch,.name=n,.typed=1,.caller=1};
 	r->registration=a;
 	return a->id;
 }
@@ -84,6 +85,9 @@ static inline int dc9_reg_dispatch(struct dc9_registration *a,unsigned long long
 	if(!dc9_reg_owner(a,id) || a->phase!=DC9_REG_CHECKED ||
 	   a->r->cancel_requested || a->check_error || bus!=a->bus ||
 	   !name || strcmp(a->spelling,name))return 0;
+	/* Reserve before any possible initialization. Only confirmed
+	 * no-object failure can surrender this without a cleanup tail. */
+	a->r->cleanup.producer=1;
 	a->phase=DC9_REG_ADDING;
 	return 1;
 }

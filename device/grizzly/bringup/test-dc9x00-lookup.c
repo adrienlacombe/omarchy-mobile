@@ -84,6 +84,8 @@ static void transient(const enum event *order,int delayed)
 	assert(dc9_rollback_lookup_closed(&rb,t));
 	assert(dc9_rollback_preput(&rb,t));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+	assert(dc9_cleanup_free(&r,e,r.name_id));
+	assert(dc9_cleanup_tail(&r,e,r.name_id));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
 	assert(dc9_rollback_return(&rb,t,-EEXIST));
 	assert(!dc9_name_reserve(&names,&contender,other,1,"d!0"));
@@ -227,13 +229,15 @@ static void listed(int child_first)
 	assert(dc9_rollback_step(&rb,t,DC9_RB_DELIST));
 	assert(dc9_rollback_terminal(&rb,t));
 	for(int i=0;i<2;i++) {
-		assert(!dc9_rollback_lookup_closed(&rb,t));
+		if(!i || !child_first)assert(!dc9_rollback_lookup_closed(&rb,t));
 		assert(!dc9_rollback_preput(&rb,t));
 		if(i==child_first)assert(dc9_name_withdraw(&r,e,n));
 		else assert(dc9_lookup_release(&r,e,n,child));
 	}
 	assert(dc9_rollback_lookup_closed(&rb,t) && dc9_rollback_preput(&rb,t));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_KOBJ));
+	assert(dc9_cleanup_free(&r,e,r.name_id));
+	assert(dc9_cleanup_tail(&r,e,r.name_id));
 	assert(dc9_rollback_step(&rb,t,DC9_RB_BUSPUT));
 	assert(dc9_rollback_return(&rb,t,-EIO));
 	int out=0;

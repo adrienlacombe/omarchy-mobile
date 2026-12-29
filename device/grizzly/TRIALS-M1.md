@@ -16079,3 +16079,30 @@ unblocked each positive control. The earlier rollback replays therefore
 cannot establish progress with automatic deletion. Next model both
 paths with independent caller and cleanup references. Frame-start
 remained masked. No new MMIO reads or device access.
+
+###### Offline independent cleanup ownership after v115
+
+The [cleanup model](bringup/dc9x00-cleanup-model.h) tracks the caller
+and the cleanup producer independently in the persistent registry.
+Both use the same incarnation. After lookup admission closes, user
+drain can authorize the ordered put without waiting for automatic
+withdrawal. Every initialized object still owes private free and
+cleanup through saved-name disposal and parent put, even if it never
+joined the kset. Only actual exposure requires a leave receipt.
+A late or inline tail cannot substitute for outer return. Unknown
+outcomes pin storage. Failed registration retains its original errno.
+
+The 28 host programs passed Clang ASan and UBSan including the saved
+v115 acquisition sequence. Tests covered 70 normal schedules, 190
+failure interleavings, two no-object controls, uncertainty, stale
+cookies and premature raw withdrawal. Seven focused static ARM64
+Linux tests passed.
+
+The private Linux 354d0a8ac399 cleanup replay passed 36 schedules
+under both sanitizers. Normal removal and five failure dispositions
+crossed immediate or debug-delayed cleanup with zero to two extra
+holders. Each retired once after both receipts. This replay used
+actual heap frees and extracted cleanup bodies with synthetic reference
+drops, sysfs, delayed work and tail reporting. A kernel implementation
+still needs independently pinned core storage and a real tail hook.
+No device access, MMIO changes or frame-start unmasking.

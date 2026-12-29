@@ -13,9 +13,11 @@ found that manual bind and unbind can bypass the lookup gate. The
 [ownership model](TRIALS-M1.md#offline-manual-callback-ownership-after-v115)
 now drains these callbacks and requires confirmed private release before
 reuse. The [cleanup replay](TRIALS-M1.md#offline-delayed-kobject-cleanup-after-v115)
-shows that private free can precede the end of kobject cleanup. Next
-separate pre-put user drain from withdrawal and require a durable
-cleanup record for both rollback and normal removal. Keep frame-start masked.
+shows that private free can precede the end of kobject cleanup. The
+[cleanup model](TRIALS-M1.md#offline-independent-cleanup-ownership-after-v115)
+now separates user drain from automatic withdrawal and retains both
+paths through caller return and the cleanup tail. Kernel hooks remain
+unproven. Keep frame-start masked.
 
 [Driver-name lookup closure](TRIALS-M1.md#offline-driver-name-lookup-closure-after-v115)
 requires independent evidence of withdrawal and final caller use.
