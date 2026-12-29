@@ -13,8 +13,9 @@ The [caller audit](TRIALS-M1.md#offline-caller-site-investigation-after-v118)
 found two distinct vblank-disable calls. The [v119 trial](#v119-backend-release-callers)
 recorded idle activity at both and nowhere else among 18 direct
 call sites. The [reference audit](TRIALS-M1.md#offline-vblank-reference-balance-after-v119)
-explains the temporary and retained puts. The offline [v120 fixture](#v120-vblank-ownership)
-records pending and enabled state separately from the panel log.
+explains the temporary and retained puts. The [v120 trial](#v120-vblank-ownership)
+recorded one queued enable and four disables with positive temporary
+gets. None took the pending cancellation branch.
 Individual reference drops remain unproven.
 Keep resources pinned and frame-start masked.
 
@@ -328,8 +329,9 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v120 vblank ownership
 
-[Offline verification](TRIALS-M1.md#offline-v120-vblank-ownership).
-One attended trial needs separate approval.
+**Closed after one attempt.** See the [attended result](TRIALS-M1.md#attended-v120-vblank-ownership)
+and [offline verification](TRIALS-M1.md#offline-v120-vblank-ownership).
+The checklist below is historical.
 
 1. Run `python3 check-v101-build.py --v120 V119_DIR V120_DIR` in
    bringup. Check the fresh tag, signed ramdisk, AVB, layout and pinned

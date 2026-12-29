@@ -16582,3 +16582,44 @@ Offline regression and mutation checks passed. The recovery relay
 accepted 7,680 bytes and rejected 7,681 with the new direct detail
 excluded. The two BusyBox UFS cases skipped on macOS passed in the
 isolated ARM64 container.
+
+###### Attended v120 vblank ownership
+
+On 2026-12-29 one approved B attempt at fork revision `a3c318e`
+ran the [v120 collector](bringup/README.md#v120-vblank-ownership).
+**One enable queued work. No disable observed a pending cancellation.**
+All four enable checks saw the prior enabled flag clear. The active
+gets returned 1, 1, 0 and 1. The queue site fired once and the
+queue returned true. The worker's synchronous get helper returned
+zero and the locked pending bit was set. The worker release branch
+and its return site had no hits.
+
+All four disable checks saw pending clear, enabled set and a positive
+temporary get. Each disable put site recorded four idle-prefix hits
+and no positive-task hits. The final helper returned zero four times.
+The first put has no separate return measurement here. The 37 events
+had all 15 profile bits, 24 idle rows and no microsecond ties.
+The three shared site counts agreed with the 18-site caller summary.
+These observations fit the temporary and retained reference paths.
+They cannot pair individual calls, identify a work generation, prove
+a reference drop or validate the unobserved cancellation branch.
+
+Mixed timing remained unavailable at row 6, rp_put on CPU 1 at
+55.712041 s with task zero and flags 5. All nine release profiles
+were present. The 44 records included eight idle hits each at put,
+raw and norm. The third of four supplier paths again lacked a new
+ON vote. The matching CRTC fence signaled inside IRQ 387. Keep
+resources pinned and mainline frame-start masked.
+
+The direct console matched the trial tag. The new Android DropBox
+entry lacked that early tag but matched the final 64 KiB and all
+176 selected rows in order. Binder profile was intact. The rescue
+transport recovered framing after 42 bytes. Both fresh nine-partition
+backups, both vendor boot readbacks and the 131,027,802-byte payload
+verified. The guard covered five parents and nine read-only targets.
+Timed warm return was requested at 120.006978 s. USB observed one
+fixture. Fastboot recorded Volume Down and one B attempt with retries
+falling from three to two. Stock A matched its enforcing D1 baseline.
+
+Next replay cancellation before the worker takes the lock and compare
+the worker release case from v119 without joining events across boots.
