@@ -16906,3 +16906,40 @@ after replacing each new rejection line with the old bare refusal.
 Twelve worker summaries remained accepted, 134 stayed unavailable and
 one absent worker produced no summary. The check compares collector
 output only. It cannot recover an omitted event from the attended run.
+
+###### Attended v123 worker rejection diagnostics
+
+**A task mismatch rejected the worker trace.** On 2026-12-29 one
+approved B attempt at fork revision `32f6b35` captured the
+[diagnostic](bringup/README.md#v123-worker-rejection-diagnostics).
+The direct console matched the trial tag. One new Android DropBox
+entry lacked the early tag but matched the last 64 KiB and all 531
+collector lines it retained. Both copies reported `rpm-task` with
+28 selected samples, three matched stack frames and no shared veto.
+A runtime PM record carried a different task ID inside the worker get.
+The refusal does not retain its device, operation or exact time.
+The strict worker decoder rejected the summary as expected.
+
+The CPU 0 worker began at 56.007619 s and returned zero 4,149 µs
+later. CPU 1 recorded cancellation in idle context 403 µs into the
+get. The worker saw pending clear 4 µs after return, reached its put
+site 3 µs later and returned zero. All 34 vblank observations passed
+the caller check without ties. Proximity does not identify the
+mismatched PM event as cancellation. All 11 raw and 11 normalized
+returns were zero. Keep individual reference drops unproven.
+
+The four separate reset and enable gets passed the supplier decoder.
+The first reset, first enable and last reset had DSI0 ON votes.
+The worker fell inside the second ON interval. Its own supplier path
+remains unavailable. Keep frame-start masked and resources pinned.
+
+Fresh shared-store and standalone backups each passed phone-side and
+independent host verification of all nine partitions. Both vendor boot
+readbacks and the 131,027,802-byte payload verified. The guard covered
+five parents and nine read-only targets. Binder profile was intact.
+Timed warm return was requested at 120.006216 s. Fastboot recorded
+Volume Down and one B attempt with retries falling from three to two.
+Stock A returned to its enforcing D1 baseline.
+
+Next replay cross-task interference and bound the first conflicting
+event by role, operation and time without admitting it to the worker.

@@ -5,12 +5,12 @@
 
 ## Where it stands
 
-The [v122 trial](#v122-worker-resume) saw a 25 µs worker get.
-The worker summary was unavailable. An earlier enable found the
-parent already active. The [offline replay](TRIALS-M1.md#offline-active-parent-replay-after-v122)
-shows how a later supplier entry can veto a complete worker summary.
-[v123](#v123-worker-rejection-diagnostics) separates that veto from
-worker errors.
+The [v123 trial](#v123-worker-rejection-diagnostics) recorded a
+different task's runtime PM event during a 4,149 µs worker get.
+Cancellation overlapped the get. Its relationship to the conflicting
+event remains unknown. The shared stack veto stayed clear, unlike
+the possible [v122 rejection path](TRIALS-M1.md#offline-active-parent-replay-after-v122).
+All four independent supplier paths passed. Worker attribution remains open.
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
@@ -351,6 +351,9 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v123 worker rejection diagnostics
+
+**Closed after one attempt.** See the [attended result](TRIALS-M1.md#attended-v123-worker-rejection-diagnostics).
+The checklist below is historical.
 
 **Built offline.** The [rejection diagnostic](bringup/README.md#v123-worker-rejection-diagnostics)
 changes only the tagged collector in the 46-entry inventory. The repeat
