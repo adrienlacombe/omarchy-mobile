@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                     "--v111", old, new], check=True, stdout=subprocess.PIPE)
     # Even identical old/new kernels must match the pinned build.
-    for version in ("--v112", "--v113", "--v114", "--v115"):
+    for version in ("--v112", "--v113", "--v114", "--v115", "--v116"):
         wrong = subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                                 version, old, new], capture_output=True)
         assert wrong.returncode == 1 and b"unrecognized D1 kernel build" in wrong.stderr

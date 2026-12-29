@@ -61,8 +61,8 @@ def exercise(binary):
             "decode-stock-composer-te.py")))["decode"](field)
 
     def inspect(lines, expect_details, clipped, tokens=10):
-        assert lines[-1] == "PV count=0"
-        lines = lines[:-1]
+        assert lines[-2:] == ["PV count=0", "PU unavailable"]
+        lines = lines[:-2]
         assert lines[-1] == "PH on=0 pre=0 post=0 lost=0/0"
         assert lines[-3].startswith("FS path=unknown ") and " signal " in lines[-2]
         lines = lines[:-3]
@@ -173,7 +173,14 @@ def exercise(binary):
         votes += rows([(115, f"send_mail_mbfs: 0x203:test en:{direction}"),
                        (115, stack),
                        (116, f"recv_result_mbfs: 0x203:test en:{direction} (res:0)")])
-    full = run(binary, frame(lead + on + later + on + mixed + sends + votes))
+    puts = rows([FRAME["te"]("rp_put", 5), FRAME["te"]("rp_raw", 0xfffffff5),
+                 FRAME["te"]("rp_norm", 0)] * 32, cpu=6)
+    combined = run(binary, frame(lead + on + later + on + mixed + sends + votes + puts))
+    assert "joined=1" in combined[7]
+    full = combined[:-96]
+    pu = combined[-96:]
+    for i, line in enumerate(pu, 1):
+        assert line.startswith(f"PU {i}/96 us="), line
     assert full[-65] == "PV count=64"
     for i, line in enumerate(full[-64:], 1):
         assert line.startswith(f"PV {i} us=")
@@ -195,9 +202,9 @@ def exercise(binary):
     padding = rows([FRAME["te"]("on_end")])
     neutral = rows([FRAME["te"]("fs_tail"), FRAME["te"]("fs_arm")] * 32)
     control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 +
-                                on + mixed + neutral + votes))
+                                on + mixed + neutral + votes + puts))
     assert full[:8] == control[:8]
-    return full[:40] + detail + full[40:] + op + pv
+    return full[:40] + detail + full[40:] + op + pv + pu
 
 
 def boundary(validator, lines, relay):

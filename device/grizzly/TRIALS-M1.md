@@ -16106,3 +16106,32 @@ actual heap frees and extracted cleanup bodies with synthetic reference
 drops, sysfs, delayed work and tail reporting. A kernel implementation
 still needs independently pinned core storage and a real tail hook.
 No device access, MMIO changes or frame-start unmasking.
+
+###### Offline v116 backend power releases
+
+The D1 frame collector adds 140 sites through the supplemental table.
+The offline registration mock emitted 163 unique frame kprobes including
+the base probes. Nine new passive sites observe backend power release.
+
+Review of the D1 `vs_drm.ko` backend helper identified a distinction
+between the runtime PM result and the result returned to its caller.
+The helper converts -EAGAIN to success. Observe both sides, the flags
+and reset, disable and power-off call boundaries. Other callers exist.
+The [decoder](bringup/README.md#v116-backend-power-releases) leaves
+them unattributed and reports timing separately from ownership.
+
+The signed offline bundle changed only the collector and probe script
+among 46 archive members. Both five-image manifests, D1 boot pin,
+AVB, signed ramdisk readback, saved vendor readback, initrd allowance
+and layout checked out. Two static ARM64 collector builds matched.
+The packed BusyBox and script rendered all 163 names against mock
+tracefs. An ARM64 detail replay retained the frame join and separated
+a reset put from an unbracketed one. A synthetic single-ring replay
+preserved all four v115-style acquisition windows and their stacks.
+No new MMIO reads, driver binding, policy changes or phone access.
+The 131,027,802-byte payload, NV guard, 120-second return and mainline
+frame-start mask are unchanged.
+
+Live kprobe acceptance and the actual puts relative to the vote-free
+third get and OFF transactions require an [attended v116 trial](BRINGUP-M1.md#v116-backend-power-releases).
+This cannot prove hardware isolation or kobject cleanup.

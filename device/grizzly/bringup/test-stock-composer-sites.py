@@ -26,6 +26,16 @@ frame = re.search(r"stock_frame_sites='(.*?)'", source, re.S).group(1)
 expected_te = [ln.split()[0] for ln in te.splitlines() if ln.split()]
 expected_frame = [s.split(":")[0] for s in frame.split()]
 
+# Verify argument shape in the rendered probes, independently of the shell table.
+PUT_SITES = {
+    "gte_rp_put": ["a=%x1:x32"],
+    "gte_rp_raw": ["a=%x0:x32"],
+    "gte_rp_norm": ["a=%x0:x32"],
+    "gte_rp_rs": [], "gte_rp_re": ["a=%x0:x32"],
+    "gte_rp_ds": [], "gte_rp_de": ["a=%x0:x32"],
+    "gte_rp_os": [], "gte_rp_oe": ["a=%x0:x32"],
+}
+
 BARE = set("FWGI")
 OCTET = set("EC")
 PAIR = set("LDBSPAMNORTXV")
@@ -60,13 +70,13 @@ def render(root, ok=True, lose=None, bb=None):
 
 # Pinned totals: the writer renders whatever the tables hold, so a silently
 # dropped or added row needs an independent number to fail against.
-assert (len(expected_te), len(expected_frame)) == (131, 21), (len(expected_te), len(expected_frame))
+assert (len(expected_te), len(expected_frame)) == (140, 21), (len(expected_te), len(expected_frame))
 
 with tempfile.TemporaryDirectory() as tmp:
     result, text = render(tmp)
     assert result.returncode == 0, result.stderr
     lines = text.splitlines()
-    assert len(lines) == 154, len(lines)
+    assert len(lines) == 163, len(lines)
 
     seen_te = [ln.split()[0].split("/gte_")[1] for ln in lines if "/gte_" in ln]
     seen_frame = [ln.split()[0].split("/grc_")[1] for ln in lines if "/grc_" in ln]
@@ -74,6 +84,7 @@ with tempfile.TemporaryDirectory() as tmp:
     assert seen_frame == expected_frame + ["pending", "mode"], "frame registration order differs"
 
 
+    observed = {}
     for line in lines:
         assert re.fullmatch(r"p:grizzly_frame/(gte|grc)_[A-Za-z_]+ +\S+.*", line), line
         if "/grc_" in line:
@@ -98,9 +109,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert re.fullmatch(r"\w+=%x\d+:x(8|32|64)", arg), arg
         else:
             name, target, *args = line.split()
+            tag = name.split("/")[-1]
+            if tag in PUT_SITES:
+                observed[tag] = args
             assert "+0x" in target, target
             for arg in args:
                 assert re.fullmatch(r"[a-e]=%x\d+:x(32|64)", arg), arg
+
+    assert observed == PUT_SITES, observed
 
     # A pre-populated file must not disturb the delta check, and the audited
     # count must match the tables exactly.
@@ -109,13 +125,13 @@ with tempfile.TemporaryDirectory() as tmp:
         events.write_text("p:grizzly_frame/stale vs_drm:x+0x0\n" * 3)
         result, text = render(dirty)
         assert result.returncode == 0, result.stderr
-        assert len(text.splitlines()) == 3 + 154
+        assert len(text.splitlines()) == 3 + 163
 
     count = subprocess.run(["sh", "-c", probes + '\nstock_frame_site_count'],
                            env={"stock_te_sites": te, "stock_frame_sites": frame,
                                 "PATH": os.environ["PATH"]},
                            text=True, capture_output=True)
-    assert count.stdout == str(154), count.stdout
+    assert count.stdout == str(163), count.stdout
 
     bad, _ = render(tempfile.mkdtemp(), ok=False)
     assert bad.returncode == 1, bad.returncode
@@ -131,10 +147,10 @@ with tempfile.TemporaryDirectory() as tmp:
         assert marker.exists() and "wc -l" in marker.read_text(), marker
 
     # A silently lost registration must fail on the name check, not the count.
-    for name in ("gte_rp_sync", "gte_rp_fegot", "gte_lp_enter", "gte_lp_hop", "gte_dx_read", "gte_dx_second", "gte_fs_fake", "gte_pm_begin", "gte_ph_gate", "gte_ph_write_ms", "gte_clear", "grc_pending", "grc_mode"):
+    for name in (*PUT_SITES, "gte_rp_sync", "gte_rp_fegot", "gte_lp_enter", "gte_lp_hop", "gte_dx_read", "gte_dx_second", "gte_fs_fake", "gte_pm_begin", "gte_ph_gate", "gte_ph_write_ms", "gte_clear", "grc_pending", "grc_mode"):
         lost, text = render(tempfile.mkdtemp(), lose=name)
         assert lost.returncode == 1, lost.returncode
-        assert len(text.splitlines()) == 154
+        assert len(text.splitlines()) == 163
 
     # Cleanup must disarm exactly what arming could have registered.
     with tempfile.TemporaryDirectory() as clean:
@@ -171,7 +187,7 @@ with tempfile.TemporaryDirectory() as tmp:
         for name in [f"gte_{n}" for n in expected_te] + [f"grc_{c}" for c in expected_frame]:
             assert f"-:grizzly_frame/{name}" in disarmed, name
         lines = [ln for ln in disarmed.splitlines() if ln.startswith("-:")]
-        assert len(lines) == 154, lines[-3:]
+        assert len(lines) == 163, lines[-3:]
         # Without ownership cleanup must leave the kernel files alone.
         (root / "kprobe_events").write_text("p:x/y z+0x1 \n")
         entry.write_text("other\n")
@@ -264,7 +280,7 @@ exec "$@"
         lane = root / "instances/grizzly_frame/events/regmap/regmap_reg_read"
         assert (lane / "filter").read_text().strip() == 'name == "f7d8000.dsi2host" && reg == 264'
         assert (lane / "enable").read_text().strip() == "1"
-        assert len((root / "kprobe_events").read_text().splitlines()) == 154
+        assert len((root / "kprobe_events").read_text().splitlines()) == 163
         for event in ("irq_handler_entry", "irq_handler_exit"):
             actual = (root / f"instances/grizzly_frame/events/irq/{event}/filter").read_text()
             assert actual.strip() == " || ".join(f"irq == {n}" for n in range(439, 461))

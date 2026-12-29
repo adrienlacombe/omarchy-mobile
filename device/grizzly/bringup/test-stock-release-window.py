@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Require both streams, distinguish tied times and avoid inferring matching puts."""
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+
+root = Path(__file__).parent
+module = runpy.run_path(str(root / "decode-stock-release-window.py"))
+r = runpy.run_path(str(root / "test-stock-resumes.py"))
+p = runpy.run_path(str(root / "test-stock-puts.py"))
+decode = module["decode"]
+base = r["base"]["fixture"](focused=True) + r["STACKS"]
+pu = p["rows"](p["call"]("r", raw=-11) + p["call"](tid=2))
+result = decode(base + pu)
+assert result["matching_reference"] == "unproven"
+a, b = result["releases"]["puts"]
+assert a["get_returns"] == ["after"] * 4
+assert a["off_transactions"] == [dict(send="after", reply="after")] * 3
+assert a["eagain"] and b["caller"] is None
+for ns, expected in [(99499, "before"), (99500, "inside_or_tied"),
+                     (102499, "inside_or_tied"), (102500, "after")]:
+    assert module["position"](ns, 100, 102) == expected
+for bad in (base, pu, base[:-1] + pu, base + pu[:-1], base + ["PU unavailable"]):
+    try:
+        decode(bad)
+    except ValueError:
+        continue
+    raise AssertionError("accepted incomplete release comparison")
+print("Release comparison, tied clocks and independent acquisition checks passed")
+
+# Exercise the C collector and both streams in a single stopped-ring replay.
+
+entry = runpy.run_path(str(root / "test-stock-entry-trace.py"))
+te = entry["gets"]["te"]
+with tempfile.TemporaryDirectory() as tmp:
+    exe = Path(tmp) / "detail"
+    subprocess.run(["cc", "-Wall", "-Wextra", "-Werror", "-DFRAME_REPLAY", "-DFRAME_DETAIL",
+                    "-DFRAME_RESUME_ENTRY", "-DCLOCK114_SYNTHETIC",
+                    root / "stock-composer-frame.c", "-o", exe], check=True)
+    items = entry["fixture"]()
+    at = items.index(te("rp_fegot", 0)) + 1
+    items[at:at] = [te("rp_rs"), te("rp_put", 4), te("rp_raw", 0xfffffff5),
+                    te("rp_norm", 0), te("rp_re", 0)]
+    trace = entry["gets"]["trace"](items)
+    out = subprocess.run([exe], input=trace, capture_output=True, text=True, check=True, timeout=15)
+    prefixes = entry["decoder"]["PREFIXES"] + ("PU ",)
+    rows = [s for s in out.stdout.splitlines() if s.startswith(prefixes)]
+    assert "joined=1" in out.stdout and all(len(s) <= 232 for s in rows)
+    result = decode(rows + entry["gets"]["links"])
+    put, = result["releases"]["puts"]
+    assert put["caller"] == "reset" and put["eagain"]
+    assert put["get_returns"] == ["before", "after", "after", "after"]
+    assert len(result["acquisitions"]["supplier_entry_paths"]) == 4
+print("Single-ring release and four-get replay passed")

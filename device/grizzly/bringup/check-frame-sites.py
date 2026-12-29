@@ -116,7 +116,7 @@ def audit(te, frame):
 
 # Pin the reviewed D1 names, order, symbols, offsets and fetch expressions.
 # A new build needs a fresh review against its own modules before repinning.
-D1_SITES = "38485ace3767132aea59bb806de069c4820d9c1b4983e9bce42d2ad5b65e34c3"
+D1_SITES = "96474979a58df736d8ee7b410a70cd2c843a17d23bd47b03c957657713521021"
 
 
 def pinned(te, frame):
@@ -146,6 +146,15 @@ def self_test():
             pinned(te[:k] + [(name, symbol, ["a=%x0:x32"])] + te[k+1:], frame)):
         print("self-test FAIL D1 probe pin")
         failures += 1
+    for site in ("rp_put", "rp_raw", "rp_norm", "rp_rs", "rp_re", "rp_ds", "rp_de", "rp_os", "rp_oe"):
+        k = next(i for i, row in enumerate(te) if row[0] == site)
+        _, symbol, args = te[k]
+        other = ["a=%x0:x32"] if args != ["a=%x0:x32"] else ["a=%x1:x32"]
+        if (pinned(te[:k] + te[k+1:], frame) or
+                pinned(te[:k] + [(site, symbol + "4", args)] + te[k+1:], frame) or
+                pinned(te[:k] + [(site, symbol, other)] + te[k+1:], frame)):
+            print(f"self-test FAIL release probe pin {site}")
+            failures += 1
     real_enc, real_dec = field_orders()
     if orders_ok(real_enc, real_dec):
         print("self-test ok   field order")
@@ -185,7 +194,7 @@ def main(argv):
     found, stats = audit(te, frame)
     if not pinned(te, frame):
         found.append("D1 probe declarations changed, review before updating the pin")
-    header = "###### Offline v110 reset power requests"
+    header = "###### Offline v116 backend power releases"
     doc = DOC.read_text().partition(header)[2].split("\n#", 1)[0]
     declared = re.findall(r"X\((\w+), (\d+)\)", TE.read_text().split("#define TE_ENUM")[0])
     if declared != [(name, str(len(args))) for name, _, args in te]:

@@ -54,6 +54,9 @@ gate 'supplier collector' python3 test-stock-supplier-trace.py
 gate 'raw clock rendering' python3 test-stock-clock.py
 gate 'supplier entry stacks' python3 test-stock-entry-trace.py
 gate 'supplier execution' python3 test-stock-resumes.py
+gate 'backend put collector' python3 test-stock-put-trace.py
+gate 'backend put decoder' python3 test-stock-puts.py
+gate 'release timing comparison' python3 test-stock-release-window.py
 gate 'get attribution' python3 test-stock-gets.py
 gate 'get collector' python3 test-stock-gets-trace.py
 gate 'platform vote replay' python3 test-stock-votes.py

@@ -313,6 +313,24 @@ immediately.** See [return risks](#return-risks) before staging.
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
 
+## v116 backend power releases
+
+[Offline verification](TRIALS-M1.md#offline-v116-backend-power-releases).
+One attended trial needs separate approval. This stock fixture can
+observe release calls. It cannot run the offline ownership model.
+
+1. In bringup run `python3 check-v101-build.py --v116 V115_DIR V116_DIR`.
+   Confirm the tag, D1 pin, AVB, layout, signed ramdisk and payload.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v116 bundle. Require 20 GB free and both fresh verified copies of
+   all nine partitions before staging. Keep the NV guard, 120-second
+   return and mainline frame-start mask unchanged.
+3. Return to stock A and verify Android before interpreting results.
+   Follow the [release checks](bringup/README.md#v116-backend-power-releases).
+   Record failed calls and unattributed puts separately. Stop after one
+   attempt even if probe setup fails or evidence is incomplete.
+
 ## v115 DSI0 resume entry paths
 
 **Closed after one attempt.** See the [result](TRIALS-M1.md#attended-v115-dsi0-resume-entry-paths).

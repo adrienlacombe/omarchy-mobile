@@ -2094,6 +2094,36 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v116 backend power releases
+
+Follow the [v115 checks](#v115-dsi0-resume-entry-paths) with the new
+tag and matching signed bundle. PU rows belong to the same direct
+capture. Keep them out of the v115 decoder when running that check
+alone. Never combine boots. PU rows are outside the recovery relay.
+
+1. Check direct console identity, independent profile, integrity and
+   frame result first. Strip only log prefixes. Feed all PU rows in
+   order to `python3 decode-stock-puts.py`. Each release has flags,
+   a signed raw result and a helper result. The D1 helper in
+   `vs_drm.ko` maps -EAGAIN to zero. Preserve both values. A negative
+   normalized result is a failed call even if the rows decode.
+2. Require the caller pair on the same task around the helper to
+   attribute reset, disable or power-off. CPU migration is allowed.
+   Leave unbracketed puts unattributed. Refuse clipped or nested calls,
+   mismatched returns, zero task IDs and unknown flags. More than 96
+   events makes the entire PU stream unavailable.
+3. For a joint comparison feed the v115 input plus PU in original
+   order to `python3 decode-stock-release-window.py`. Each get return
+   and each OFF send and reply is compared with the whole reported
+   put interval. Times rounded to the same microsecond stay unresolved.
+   A changed acquisition sequence leaves this comparison inconclusive.
+   Report standalone PU observations separately if valid.
+
+These markers describe software requests. Other backend users can
+interleave. Do not assign a put to a specific acquired reference by
+time, infer supplier release from backend idle, or release resources
+on this evidence.
+
 ### v115 DSI0 resume entry paths
 
 Follow the [v114 checks](#v114-dsi0-get-windows) including the tagged

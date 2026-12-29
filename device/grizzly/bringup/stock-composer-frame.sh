@@ -139,6 +139,15 @@ stock_te_sites='
         rp_fegot vs_drm:vs_dc_sw_reset+0x48 a=%x0:x32
         rp_sync vs_drm:dc_be_power_get+0x60
         rp_syncret vs_drm:dc_be_power_get+0x64 a=%x0:x32
+        rp_put vs_drm:dc_be_power_put+0x64 a=%x1:x32
+        rp_raw vs_drm:dc_be_power_put+0x68 a=%x0:x32
+        rp_norm vs_drm:dc_be_power_put+0xd8 a=%x0:x32
+        rp_rs vs_drm:vs_dc_sw_reset+0x7c
+        rp_re vs_drm:vs_dc_sw_reset+0x80 a=%x0:x32
+        rp_ds vs_drm:vs_crtc_atomic_disable+0x200
+        rp_de vs_drm:vs_crtc_atomic_disable+0x204 a=%x0:x32
+        rp_os vs_drm:vs_crtc_enter_power_off+0x1a0
+        rp_oe vs_drm:vs_crtc_enter_power_off+0x1a4 a=%x0:x32
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124

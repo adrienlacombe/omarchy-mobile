@@ -116,6 +116,15 @@
     X(rp_fegot, 1) \
     X(rp_sync, 0) \
     X(rp_syncret, 1) \
+    X(rp_put, 1) \
+    X(rp_raw, 1) \
+    X(rp_norm, 1) \
+    X(rp_rs, 0) \
+    X(rp_re, 1) \
+    X(rp_ds, 0) \
+    X(rp_de, 1) \
+    X(rp_os, 0) \
+    X(rp_oe, 1) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -235,6 +244,9 @@ struct te_state {
     unsigned dx_count;
     struct panel_note lp[32];
     unsigned lp_count;
+    struct panel_note pu[96];
+    unsigned pu_count;
+    bool pu_bad;
     struct panel_note rp[32];
     unsigned rp_count;
     int rp_task;
@@ -367,6 +379,16 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    /* Direct release evidence. No truncation or attribution to a get.
+     * Preserve the record order across task migration and tied clocks. */
+    if (i >= TE_rp_put && i <= TE_rp_oe) {
+        if (t->pu_count == COUNT(t->pu) || r->tid <= 0 || us >= 120000000 ||
+            (i == TE_rp_put && v[0] != 4 && v[0] != 5))
+            t->pu_bad = true;
+        else
+            t->pu[t->pu_count++] = (struct panel_note){us, (unsigned)v[0], r->cpu, r->tid, i};
+        return true;
+    }
     /* Mirror parent resume only on the reset caller. Keep the original
      * panel history untouched and ignore unrelated synchronous gets. */
     bool outer = i >= TE_rp_be && i <= TE_rp_fegot;
