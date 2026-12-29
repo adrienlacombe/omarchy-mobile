@@ -16473,3 +16473,73 @@ from three to two. Stock A matched its enforcing D1 baseline. No retry.
 
 Next check offline how the disable path balances the temporary
 get-if-active reference separately from the retained vblank reference.
+
+###### Offline vblank reference balance after v119
+
+**Two puts are expected on the ordinary active path.** In the pinned
+D1 `vs_drm.ko`, a positive enable get-if-active leaves a backend
+reference held for vblank. When disable finds no pending enable,
+it clears the enabled state and tries another get-if-active. A
+positive result allows the disable callback. The first call
+(`pc_b`) balances this temporary get. The second (`pc_c`) assumes
+a retained enable reference. With a zero or negative temporary
+result the callback and first put are skipped, but the second
+still runs. These are intended obligations, not per-reference IDs.
+The saved [public CRTC implementation][v119-crtc] corroborates
+the branch structure.
+
+**Cancellation changes who owes the put.** A nonpositive enable
+result sets pending and attempts to queue work. The worker takes
+a synchronous get before locking. If still pending under the lock,
+it enables and retains the reference. If disable cleared pending
+first, disable issues neither put and the worker takes its own
+release branch (`pc_a`). This works for cancellation on either
+side of a successful worker get before its locked decision. A
+false queue return leaves pending set and does not establish a
+fresh work item. The worker does not check get success before
+its decision. Repeated enable can reuse the pending bit. Never
+treat this bit as a generation or assume each queue has a worker.
+
+**The warning is not an ownership guard.** If execution continues
+after the already-disabled warning, ordinary disable can still
+reach the second put. A local arithmetic replay checked positive,
+zero and negative temporary results with zero through three other
+users, plus worker completion and cancellation. With one retained
+reference the active path goes 1 → 2 → 1 → 0. With only an unrelated
+reference and no retained one the same calls can produce the same
+counts without underflow. This is a counterexample to inferring
+ownership, not an observed over-release.
+
+The pinned D1 `Image` allows get-if-active on an active device
+even with zero usage. The asynchronous put can decrement before
+idle processing reports an error. Underflow restores the count.
+The module normalizes -EAGAIN to zero, discards the first disable
+put result and checks the second for -EINPROGRESS. Do not retry
+a put based solely on a negative return. Mainline should track
+each acquired obligation, serialize cancellation with the worker
+and refuse a retained put without matching ownership.
+
+**Saved evidence.** The direct and Android PH copies agreed within
+each of v117, v118 and v119. All three showed two positive enable
+results, then zero, a queue site and a worker get site. The latter
+two probes precede their calls. PH omitted 12, 15 and 15 trailing
+events respectively. In [v119](#attended-v119-backend-release-callers)
+each disable branch ran three times and the worker release ran
+once. Assuming complete normal cycles would require three retained
+gets, three temporary gets and one canceled worker get. The PH
+prefix cannot establish that history. The four independent GT
+gets cover reset and atomic enable, not this vblank ledger.
+
+**Next passive test.** Keep a bounded direct record independent of
+PH clipping. Mirror the existing enable result and three caller
+sites. Capture the enable duplicate check, queue return, worker
+get return and locked pending decision, disable pending and enabled
+checks, temporary get result and unambiguous worker and final put
+returns. Use only scalar registers at verified D1 instruction sites.
+The join after the first put is reachable without that call.
+Reject partial profiles, overflow and ambiguous pairing. Preserve
+idle observations without matching by time or CPU. Keep the
+original mixed release rejection, resources pinned and frame-start
+masked. No collector changes, new MMIO reads or device access.
+
+[v119-crtc]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/vs_crtc.c#L911-L1007
