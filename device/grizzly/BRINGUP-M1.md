@@ -6,9 +6,10 @@
 ## Where it stands
 
 The [v125 worker](#v125-parent-suspend-comparison) found the parent
-already active. Its get returned in 26 µs, 266 µs before the second
-suspend sweep began. No conflicting event was available for a task
-comparison. The [v124 trial](#v124-first-worker-conflict) recorded
+already active on both attempts. The second suspend sweep began
+266 µs after the first get returned and 657 µs after the retry get
+returned. Neither run yielded a conflicting task ID. The retry also
+lacked independent supplier paths. The [v124 trial](#v124-first-worker-conflict) recorded
 a parent suspended status 10 µs after the sweep ended during the get.
 The [offline replay](TRIALS-M1.md#offline-parent-suspend-replay-after-v124)
 reproduced that timing with different tasks. Keep worker attribution
@@ -354,7 +355,8 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v125 parent suspend comparison
 
-**Closed after one attempt.** See the [attended result](TRIALS-M1.md#attended-v125-parent-suspend-comparison).
+**Closed after two attempts.** See the [first result](TRIALS-M1.md#attended-v125-parent-suspend-comparison)
+and [unchanged retry](TRIALS-M1.md#attended-v125-retry-parent-suspend-comparison).
 
 The [sweep comparison](bringup/README.md#v125-parent-suspend-comparison)
 uses existing suspend and PM records. Only the tagged collector changed

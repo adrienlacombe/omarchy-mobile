@@ -17080,3 +17080,36 @@ targets. Binder profile was intact. Timed warm return was requested
 at 120.006264 s. Fastboot recorded Volume Down and one B attempt with
 retries falling from three to two. Stock A returned to its enforcing
 D1 baseline. Retain the previous standalone backup pending a comparison.
+
+###### Attended v125 retry parent suspend comparison
+
+**No overlap on the unchanged retry.** On 2026-12-29 one approved
+B attempt at fork revision `4d95529` reused the verified v125 images.
+The direct console had the same collector tag and a different boot ID.
+One new Android DropBox entry omitted the early tag but matched the
+last 64 KiB and all 518 collector lines it retained. Both copies
+decoded independently to `parent-active` with six samples, no stack
+frames and no shared veto. Four sweeps were present. Neither WC nor
+WS was emitted, so no task ID comparison is possible.
+
+The worker started on CPU 4 at 55.975394 s. The get returned zero
+after 42 µs and the worker saw pending set 3 µs later. Cancellation
+on CPU 0 saw pending clear at +638 µs. The second sweep began at
++699 µs, 657 µs after the get returned. The corresponding gap in the
+[first attempt](#attended-v125-parent-suspend-comparison) was 266 µs.
+All 45 vblank events passed caller checks without ties. All 14 raw and
+14 normalized PM returns were zero. RM, GT and RS were unavailable
+in both copies. The independent decoder rejected the runtime PM
+sequence. No supplier attribution or individual drop is established.
+Keep frame-start masked and the independent hold pinned.
+
+Both fresh nine-partition backups passed phone-side and independent
+host verification. Both vendor boot readbacks and the 131,027,802-byte
+payload verified. The read-only NV guard covered five parents and nine
+targets. Binder profile was intact. Timed warm return was requested at
+120.005840 s. The USB monitor marked one ambiguous sample at 23.083 s
+before fixture enumeration at 23.706 s, so its coverage is inconclusive.
+Fastboot recorded Volume Down and one B attempt with retries falling
+from three to two. Stock A returned to its enforcing D1 baseline.
+Retain both standalone backups. Review the RM rejection offline
+before another trial.
