@@ -2187,7 +2187,7 @@ admission gates and frame-start masked.
 
 ### PM outcomes after an idle rejection
 
-This source-only extension reuses the existing raw and normalized
+The v121 collector reuses the existing raw and normalized
 return probes in `vs_drm.ko`. It adds no recovery relay records.
 On a PU task rejection with a valid PZ summary, one direct-console PO
 line follows VO. Other paths omit PO. An older capture without PO

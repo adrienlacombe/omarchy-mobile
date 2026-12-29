@@ -6,7 +6,7 @@
 ## Where it stands
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
-is source-only. It preserves independent counts when release attribution
+is built offline for [v121](#v121-pm-return-counts). It preserves independent counts when release attribution
 fails. It cannot certify a reference drop. A new capture still requires
 the 20 GB space check, separate trial approval and both fresh verified
 NV backups.
@@ -342,6 +342,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v121 PM return counts
+
+**Offline only.** The private build changed the tagged collector alone
+among 46 archive entries. The v120 probe script, kernel, runtime, NV
+guard, 120-second return and other four images are unchanged. The
+rebuilt collector matched byte for byte. AVB, signed ramdisk readback
+and layout checks used saved inputs. No device acceptance is implied.
+
+1. Run `python3 check-v101-build.py --v121 V120_DIR V121_DIR` in
+   bringup. Check the fresh tag and signed image against the private
+   manifest. Keep frame-start masked.
+2. Require separate approval, [all preconditions](#before-every-trial)
+   and steps 2–4 of the [v104 runbook](#v104-runbook) with the corrected
+   rescue and v121 bundle. Recheck 20 GB free and independently verify
+   both fresh nine-partition backups before the trial.
+3. Return to stock A after one attempt and verify Android. Apply the
+   [PM outcome checks](bringup/README.md#pm-outcomes-after-an-idle-rejection).
+   Report the two histograms separately if present. Leave attribution
+   unavailable on mixed traces and keep unresolved references pinned.
 
 ## v120 vblank ownership
 
