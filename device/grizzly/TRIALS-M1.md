@@ -16838,3 +16838,42 @@ a resume marker on its task. All four complete runtime PM windows
 belong to another task. The next measurement needs a separate worker
 window to check the index-zero supplier path without assigning a
 power vote, a drop or a work generation to the worker.
+
+###### Attended v122 worker resume
+
+**The worker get succeeded in 25 µs. Its DSI0 path remains unknown.**
+On 2026-12-29 one approved B attempt at fork revision `6bdbb46` ran
+the [worker collector](bringup/README.md#v122-worker-resume).
+The direct console matched the trial tag. One new Android DropBox
+entry lacked the early tag but matched the last 64 KiB and all 202
+selected rows. Both copies reported WR, GT and RS unavailable.
+
+The worker call site appeared at 55.755303 s and the return at
+55.755328 s. The worker saw pending set 4 µs later. Disable saw
+pending clear 691 µs after that check. No disable appeared inside
+the get. No worker put site fired. All 29 vblank observations passed
+the caller comparison. Each disable put site had three idle hits.
+All ten raw and ten normalized PM returns were zero. Keep mixed
+timing unavailable and individual reference drops unproven.
+
+The reset and enable stream contained 90 runtime PM observations.
+Inside the earlier 117 µs enable, the parent returned 1 without a
+resume callback or index-zero entry. The backend resumed successfully.
+This skips the two callback boundaries required by the get collector.
+Only two successful DSI0 ON/OFF cycles appeared. Both ON requests fell
+inside reset gets. The usual three-cycle decoder correctly refused
+the capture. The worker fell inside the first ON interval. Its own
+events are outside the reset and enable stream. The single WR refusal
+cannot distinguish an active parent from other missing or rejected
+evidence. Do not assign the earlier enable sequence to the worker.
+
+Both fresh nine-partition backups verified after three transport
+framing recoveries. Both vendor boot readbacks and the 131,027,802-byte
+payload verified. The guard covered five parents and nine read-only
+targets. Binder profile was intact. Timed warm return was requested
+at 120.005943 s. Fastboot recorded Volume Down and one B attempt
+with retries falling from three to two. Stock A returned to its
+enforcing D1 baseline. Keep frame-start masked and resources pinned.
+
+Next replay the six-event active-parent branch separately and preserve
+the first worker rejection reason before another attended attempt.

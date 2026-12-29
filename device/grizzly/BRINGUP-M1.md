@@ -5,9 +5,9 @@
 
 ## Where it stands
 
-The [v122 offline build](#v122-worker-resume) can distinguish two
-index-zero supplier paths during one vblank worker get. An attended
-capture is still needed.
+The [v122 trial](#v122-worker-resume) saw a 25 µs worker get.
+The worker summary was unavailable. An earlier enable found the
+parent already active. Its sequence cannot identify the worker path.
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
@@ -348,6 +348,9 @@ immediately.** See [return risks](#return-risks) before staging.
    pending separate implementation and validation.
 
 ## v122 worker resume
+
+**Closed after one attempt.** See the [attended result](TRIALS-M1.md#attended-v122-worker-resume).
+The checklist below is historical.
 
 **Built offline.** The [v121 replay](TRIALS-M1.md#offline-cancellation-replay-after-v121)
 left the worker get outside the four saved supplier windows.
