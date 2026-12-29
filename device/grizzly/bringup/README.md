@@ -1307,6 +1307,24 @@ the same site, error and delay choice. Mark unknown outcomes with
 require separate normal unregister. The lower-level helpers below
 support standalone tests and cannot publish over a typed attempt.
 
+**Manual callbacks and unregister.** The [normal removal model](dc9x00-unregister-model.h)
+uses the same namespace exclusion as registration. Hold independent
+lifetime pins and call `dc9_manual_begin` before bus lookup or matching
+(0 for bind, 1 for unbind). Zero refuses the operation. Eight outstanding
+tickets share a nonwrapping allocator with name lookups. Report the exact
+ticket and kind to `dc9_manual_end` after final use, including error paths.
+Enroll any child work separately before publication. Closing blocks new
+manual entries. Internal detach belongs to the unregister owner.
+
+After closure and drain, call `dc9_unregister_begin` once from outside
+readers and callbacks. Keep the record alive independently of driver
+private data. Run native operations and waits outside the lock. Report
+confirmed steps in order, including both bus puts. Gate the kobject put
+with PREPUT. Record actual name withdrawal and private release separately
+even if they occur during the put. Use `dc9_unregister_unknown` on
+unconfirmed outcomes. Never replay a decrement. Only successful
+`dc9_unregister_finish` releases the registration for reuse.
+
 **Driver-name ownership.** Use one persistent [name table](dc9x00-lookup-model.h)
 shared by competing registrations under the same exclusion as registry
 closure. Reserve the stable bus and effective name before duplicate

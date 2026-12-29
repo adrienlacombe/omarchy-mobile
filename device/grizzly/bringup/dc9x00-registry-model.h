@@ -17,6 +17,8 @@ struct dc9_registry {
 	struct dc9_names *names;
 	struct dc9_registration *registration;
 	int cancel_requested, registered;
+	struct dc9_unregister *removal;
+	struct { unsigned long long id; int unbind; } manual[8];
 	unsigned long long name_id;
 	unsigned long long serial, epoch, driver, rollback_hold;
 	enum dc9_registry_phase phase;
@@ -196,7 +198,7 @@ static inline int dc9_registry_owner_ack(struct dc9_registry *r,
 static inline int dc9_registry_drained(const struct dc9_registry *r, unsigned long long epoch)
 {
 	if(!dc9_registry_valid(r,epoch) || r->uncertain || r->phase!=DC9_REG_CLOSING) return 0;
-	for(int i=0;i<8;i++) if(r->issuers[i].id) return 0;
+	for(int i=0;i<8;i++) if(r->issuers[i].id || r->manual[i].id) return 0;
 	for(int i=0;i<4;i++) if(r->owners[i].id &&
 	   (!r->owners[i].drained || r->owners[i].owner->registry_hold!=r->owners[i].id ||
 	    !dc9_cont_drained(r->owners[i].owner,r->owners[i].binding))) return 0;
@@ -205,7 +207,7 @@ static inline int dc9_registry_drained(const struct dc9_registry *r, unsigned lo
 /* Releases modeled registry pins only. Physical shutdown has separate proof. */
 static inline int dc9_registry_retire(struct dc9_registry *r, unsigned long long epoch)
 {
-	if(r->registration || r->registered || r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
+	if(r->registration || r->registered || r->removal || r->name_id || r->rollback_hold || r->list!=DC9_LIST_NONE || !dc9_list_quiet(r) ||
 	   !dc9_registry_drained(r,epoch)) return 0;
 	for(int i=0;i<4;i++) {
 		if(r->owners[i].id) r->owners[i].owner->registry_hold=0;

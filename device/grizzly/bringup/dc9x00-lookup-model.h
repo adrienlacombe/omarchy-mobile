@@ -82,7 +82,7 @@ static inline int dc9_name_withdraw(struct dc9_registry *r,
 	unsigned long long epoch, unsigned long long id)
 {
 	struct dc9_name *s=dc9_name_find(r,epoch,id);
-	if(!s || r->registration || (r->registered && r->phase==DC9_REG_OPEN) ||
+	if(!s || r->registration || r->registered ||
 	   s->phase!=DC9_EXPOSED)return 0;
 	s->phase=DC9_WITHDRAWN;
 	return 1;

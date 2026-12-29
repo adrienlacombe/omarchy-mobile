@@ -15980,3 +15980,37 @@ release operations. They do not prove kernel synchronization or physical
 shutdown. Next model manual callback ownership and single-use normal
 unregister completion. Frame-start stayed masked. No new MMIO reads
 or device access.
+
+###### Offline manual callback ownership after v115
+
+The [normal unregister model](bringup/dc9x00-unregister-model.h) closes
+the manual entry gap identified by the [source replay](#offline-normal-unregister-after-v115).
+Bind and unbind require separate tickets after successful publication.
+A callback admitted before close still owes its final return. Removal
+waits for those returns, issuer and continuation drain, pending searches
+and retained name users. Late registration success enters the same
+closed path without reopening manual admission.
+
+One owner per epoch records removal. Delist ends head selection.
+Outstanding list readers block the private put until final use.
+Name withdrawal and private release can occur inside the put or after
+outer return. Both are required alongside the ordered native receipts
+before the model can retire the registry and release the name. An
+uncertain outcome keeps ownership pinned.
+
+All 27 host programs passed under Clang ASan and UBSan with the saved
+v115 acquisition sequence. The new tests cover 1,440 manual callback
+orders and 30 release schedules including reuse after cancellation.
+Six focused ARM64 Linux programs passed. Three byte-identical private
+runs exercised 144 schedules using Linux 354d0a8ac399 registration,
+manual store and removal bodies. The adapter refused all 72 provisional
+callback pairs, including 36 after cancellation. Twelve live pairs
+ran with an unbind ticket held across close. All 72 complete removals
+retired once. All 72 injected missing-bus or missing-private cases
+stayed pinned. In 24 complete removals a lingering cursor delayed the put.
+
+These serialized checks simulate device matching, sysfs exposure,
+list completion and private release. Next check how to pin the owner
+across delayed kobject cleanup and observe final release without
+dereferencing freed storage. Frame-start remained masked. No new MMIO
+reads, rebooting or flashing.
