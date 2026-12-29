@@ -61,7 +61,9 @@ def exercise(binary):
             "decode-stock-composer-te.py")))["decode"](field)
 
     def inspect(lines, expect_details, clipped, tokens=10):
-        assert lines[-2:] == ["PV count=0", "PU unavailable"]
+        assert lines[-2] == "PV count=0"
+        assert lines[-1] == ("PU unavailable reason=empty row=0 site=- cpu=0 us=0 flags=0 "
+                             "profile=1ff hits=0,0,0,0,0,0,0,0,0")
         lines = lines[:-2]
         assert lines[-1] == "PH on=0 pre=0 post=0 lost=0/0"
         assert lines[-3].startswith("FS path=unknown ") and " signal " in lines[-2]

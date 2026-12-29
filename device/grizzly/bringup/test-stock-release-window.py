@@ -53,4 +53,18 @@ with tempfile.TemporaryDirectory() as tmp:
     assert put["caller"] == "reset" and put["eagain"]
     assert put["get_returns"] == ["before", "after", "after", "after"]
     assert len(result["acquisitions"]["supplier_entry_paths"]) == 4
+    # A rejected release does not invalidate independently usable get evidence.
+    items.insert(at, te("rp_put", 5, tid=0))
+    out = subprocess.run([exe], input=entry["gets"]["trace"](items), capture_output=True,
+                         text=True, check=True, timeout=15)
+    rows = [s for s in out.stdout.splitlines() if s.startswith(prefixes)] + entry["gets"]["links"]
+    assert "joined=1" in out.stdout
+    assert len(module["resumes"]["decode"]([s for s in rows if not s.startswith("PU ")])
+               ["supplier_entry_paths"]) == 4
+    try:
+        decode(rows)
+    except ValueError as exc:
+        assert "rejected reason=tid row=1 site=rp_put" in str(exc), exc
+    else:
+        raise AssertionError("rejected release included in timing comparison")
 print("Single-ring release and four-get replay passed")

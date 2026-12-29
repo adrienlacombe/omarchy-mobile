@@ -1474,8 +1474,22 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
             emit(line);
         }
     }
-    if (t->pu_bad || !t->pu_count) {
-        emit("PU unavailable");
+    if (t->pu_reason || !t->pu_count) {
+        _Static_assert(TE_rp_oe - TE_rp_put == 8, "PU diagnostic order");
+        /* Bound direct detail to 135 bytes. 99 means at least 99. */
+        unsigned h[9];
+        for (unsigned i = 0; i < COUNT(h); ++i) {
+            unsigned n = t->hits[TE_rp_put + i];
+            h[i] = n < 99 ? n : 99;
+        }
+        snprintf(line, sizeof(line),
+                 "PU unavailable reason=%s row=%u site=%s cpu=%u us=%u flags=%x profile=%03x "
+                 "hits=%u,%u,%u,%u,%u,%u,%u,%u,%u",
+                 t->pu_reason ?: "empty", t->pu_reason ? t->pu_count + 1 : 0,
+                 t->pu_reason ? te_sites[t->pu_site].name + 4 : "-",
+                 t->pu_cpu, t->pu_us, t->pu_flags, t->pu_profile,
+                 h[0], h[1], h[2], h[3], h[4], h[5], h[6], h[7], h[8]);
+        emit(line);
     } else {
         for (unsigned i = 0; i < t->pu_count; ++i) {
             const struct panel_note *n = &t->pu[i];

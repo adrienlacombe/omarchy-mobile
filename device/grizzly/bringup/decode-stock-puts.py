@@ -12,6 +12,41 @@ ROW = re.compile(r"PU ([1-9][0-9]?)/([1-9][0-9]?) us=(0|[1-9][0-9]{0,8}) "
 CALLERS = {"rs": "reset", "ds": "disable", "os": "power_off"}
 
 
+SITES = ("put", "raw", "norm", "rs", "re", "ds", "de", "os", "oe")
+DIAG = re.compile(r"PU unavailable reason=(empty|tid|time|flags|limit) row=([0-9]{1,2}) "
+                  r"site=(-|rp_[a-z]{2,4}) cpu=([0-9]{1,3}) us=([0-9]{1,9}) "
+                  r"flags=([0-9a-f]{1,8}) profile=([01][0-9a-f]{2}) "
+                  r"hits=([0-9]{1,2}(?:,[0-9]{1,2}){8})")
+
+
+def diagnostic(line):
+    """Explain a failure only. A diagnostic can never supply a release."""
+    if line == "PU unavailable":
+        return "legacy marker, cause unknown"
+    m = DIAG.fullmatch(line)
+    if not m:
+        return "malformed PU diagnostic"
+    reason, row, site, cpu, us, flags, mask, counts = m.groups()
+    row, cpu, us = map(int, (row, cpu, us))
+    flags, mask = int(flags, 16), int(mask, 16)
+    hits = list(map(int, counts.split(",")))
+    if any(n and not mask & (1 << i) for i, n in enumerate(hits)):
+        return "inconsistent PU profile"
+    if reason == "empty":
+        if site != "-" or any([row, cpu, us, flags, *hits]):
+            return "inconsistent empty PU diagnostic"
+        return "empty ring selection, " + ("profile hits only" if mask else "no profile hits")
+    name = site.removeprefix("rp_")
+    if (name not in SITES or not hits[SITES.index(name)] or cpu >= 128 or
+            not 1 <= row <= min(97, sum(hits)) or (row == 97) != (reason == "limit") or
+            not 1 <= us <= 120000000 or (name != "put" and flags) or
+            (reason == "flags" and (name != "put" or flags in (4, 5))) or
+            (reason == "time" and us != 120000000) or
+            (reason == "flags" and us >= 120000000)):
+        return "inconsistent PU rejection"
+    return "rejected " + line.removeprefix("PU unavailable ")
+
+
 class Event(NamedTuple):
     row: int
     us: int
@@ -25,6 +60,8 @@ def decode(lines):
     last_us = -1
     total = 0
     for i, line in enumerate(lines, 1):
+        if i == 1 and line.startswith("PU unavailable"):
+            raise ValueError(diagnostic(line))
         m = ROW.fullmatch(line)
         if i == 1 and m:
             total = int(m[2])

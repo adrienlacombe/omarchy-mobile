@@ -58,6 +58,16 @@ def exercise():
     reject(rows(other * 33))
     reject([])
     reject(["PU unavailable"])
+    marker = ("PU unavailable reason=tid row=1 site=rp_put cpu=1 us=55736018 "
+              "flags=5 profile=007 hits=1,1,1,0,0,0,0,0,0")
+    for item in (marker, marker[:-1], marker.replace("007", "003"),
+                 marker.replace("tid", "limit"), marker.replace("rp_put", "rp_other")):
+        reject([item])
+        reject([item] + mixed)
+        reject(mixed + [item])
+    bad = subprocess.run([sys.executable, str(script)], input=marker + "\n",
+                         text=True, capture_output=True)
+    assert bad.returncode and not bad.stdout and "rejected reason=tid row=1" in bad.stderr
     reject(mixed + ["PU unavailable"])
     for j in range(len(mixed)):
         reject(mixed[:j] + mixed[j+1:])

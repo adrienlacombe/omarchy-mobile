@@ -246,7 +246,8 @@ struct te_state {
     unsigned lp_count;
     struct panel_note pu[96];
     unsigned pu_count;
-    bool pu_bad;
+    const char *pu_reason;
+    unsigned pu_profile, pu_site, pu_flags, pu_us, pu_cpu;
     struct panel_note rp[32];
     unsigned rp_count;
     int rp_task;
@@ -273,6 +274,9 @@ static bool te_profile(struct te_state *t, int i, const char *line)
     if (t->seen[i] || sscanf(line, "%*s %lu %lu", &hit, &miss) != 2 ||
         miss || hit < t->hits[i])
         return false;
+    /* The profile can include hits outside the stopped ring. */
+    if (i >= TE_rp_put && i <= TE_rp_oe && hit)
+        t->pu_profile |= 1U << (i - TE_rp_put);
     t->seen[i] = true;
     return true;
 }
@@ -382,10 +386,24 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     /* Direct release evidence. No truncation or attribution to a get.
      * Preserve the record order across task migration and tied clocks. */
     if (i >= TE_rp_put && i <= TE_rp_oe) {
-        if (t->pu_count == COUNT(t->pu) || r->tid <= 0 || us >= 120000000 ||
-            (i == TE_rp_put && v[0] != 4 && v[0] != 5))
-            t->pu_bad = true;
-        else
+        /* Freeze the first failure. hits[] still counts the entire ring. */
+        if (t->pu_reason)
+            return true;
+        if (t->pu_count == COUNT(t->pu))
+            t->pu_reason = "limit";
+        else if (r->tid <= 0)
+            t->pu_reason = "tid";
+        else if (us >= 120000000)
+            t->pu_reason = "time";
+        else if (i == TE_rp_put && v[0] != 4 && v[0] != 5)
+            t->pu_reason = "flags";
+        if (t->pu_reason) {
+            t->pu_site = i;
+            t->pu_us = us;
+            t->pu_cpu = r->cpu;
+            if (i == TE_rp_put)
+                t->pu_flags = (unsigned)v[0];
+        } else
             t->pu[t->pu_count++] = (struct panel_note){us, (unsigned)v[0], r->cpu, r->tid, i};
         return true;
     }

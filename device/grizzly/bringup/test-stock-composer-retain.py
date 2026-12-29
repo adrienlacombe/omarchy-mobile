@@ -139,7 +139,9 @@ def exercise(binary, collector):
     # A full v116 direct stream must not displace any retained frame data.
     direct = [EXEC + f"PU {i}/96 us=55500000 cpu=1 tid=21 rp_{site} {value}"
               for i, (site, value) in enumerate([("put", 4), ("raw", 0), ("norm", 0)] * 32, 1)]
-    for extra in (direct, [EXEC + "PU unavailable"]):
+    rejected = (EXEC + "PU unavailable reason=limit row=97 site=rp_norm cpu=127 "
+                "us=119999999 flags=0 profile=1ff hits=99,99,99,99,99,99,99,99,99")
+    for extra in (direct, [EXEC + "PU unavailable"], [rejected]):
         assert run(first.replace(console(frame), console(frame + extra)), 2) == result
     assert all(row.encode() in result for row in frame)
     assert b"private" not in result and result.count(b"prop_dir ") == 2

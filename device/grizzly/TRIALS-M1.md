@@ -16168,3 +16168,27 @@ No retry or standalone rotation.
 
 Next check the put flags and caller sites offline. Preserve a bounded
 first rejection reason and hit counts without accepting rejected rows.
+
+###### Offline backend release diagnostics after v116
+
+The saved console and Android copy agree on 128 diagnostic rows,
+including the undifferentiated marker. The four acquisition windows
+still decode independently. D1 `vs_drm.ko` review confirmed all nine
+sites and the expected put flags. Its vblank disable path can also
+issue asynchronous backend puts outside the three caller brackets.
+The trace includes vblank mask changes with task ID zero at 55.736018,
+55.860025 and 56.144069 s. A put in that context would reject the
+entire release stream. No saved row establishes that this happened.
+
+The [diagnostic](bringup/README.md#backend-release-diagnostics-after-v116)
+preserves the first rejection and counts later hits without publishing
+partial releases. Offline replay distinguishes an empty ring with and
+without profile activity, task zero, unexpected flags, rounding at the
+deadline and overflow. A synthetic task-zero rejection left all four
+acquisition windows intact and blocked the combined comparison.
+The relay still accepted 7,680 bytes and refused 7,681. The ARM64
+collector compiled with a test tag. A Linux ARM64 replay flagged
+the sixth PU row with task zero and kept the frame join. The focused
+host tests passed Apple Clang ASan and UBSan. No new probes, MMIO reads, device
+access or frame-start unmasking. A new signed fixture and an attended
+capture are needed to identify the live cause.

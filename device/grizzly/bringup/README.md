@@ -2094,6 +2094,32 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### Backend release diagnostics after v116
+
+The original `PU unavailable` carries no cause. New collectors append
+one diagnostic to that marker in place of all release rows. Both decoders
+still fail the release comparison. Check the independent acquisition
+stream separately. Never merge partial release data across boots.
+
+* `empty` means no release sites in the captured ring. Row zero and the
+  dash site denote absence. A nonzero profile mask means at least one
+  site had hits in the broader profile. It does not establish ring loss.
+* Otherwise the first rejected PU row (one-based) records its site, CPU
+  and rounded microseconds. The checks run in order: `limit` at row 97,
+  `tid` for no task identity, `time` for a rounded value reaching 120 s,
+  then `flags` for an unexpected put argument. Only `rp_put` supplies
+  hexadecimal flags. Other sites and empty captures use zero.
+* The nine ring counts and profile bits (low bit first) follow
+  `put,raw,norm,rs,re,ds,de,os,oe` with the common `rp_` prefix.
+  Counts include rejected and subsequent records, saturating at 99.
+  The profile mask records nonzero hits after the normal profile checks.
+  A malformed event, missing profile site, missed probe, undercount or
+  raw time outside the trace window still invalidates the whole frame.
+
+These direct diagnostics do not enter the recovery relay. The
+[original trial](../TRIALS-M1.md#attended-v116-backend-power-releases)
+cannot be reclassified from the marker alone.
+
 ### v116 backend power releases
 
 Follow the [v115 checks](#v115-dsi0-resume-entry-paths) with the new
