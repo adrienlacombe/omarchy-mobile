@@ -16772,3 +16772,35 @@ when mixed timing is refused. Even that can diagnose hidden errors
 only. Actual attribution requires a pinned device, an owned get and
 an invocation-specific disposition or an independently proved balance
 invariant. Keep the driver unbound and frame-start masked.
+
+###### Attended v121 PM return counts
+
+On 2026-12-29 one approved B attempt at fork revision `4cda2b8`
+ran the [PM outcome collector](bringup/README.md#pm-outcomes-after-an-idle-rejection).
+**All 11 raw and all 11 normalized returns were zero.** Neither site
+recorded an error. Six hits at each of put, raw and normalized were
+in idle context. The first task rejection was row 6 at 55.740040 s
+on CPU 0 with flags 5. All nine release profiles were present across
+41 observations. These counts do not pair calls or prove a decrement.
+
+The 34 vblank observations agree with all 18 caller site counters.
+Three disables saw pending clear, enabled set and a positive temporary
+get. Each disable put site had three idle hits. One disable saw pending
+set after worker entry and before the worker observed pending clear.
+The worker put site fired once and its return was zero. This ordering
+fits cancellation during the worker get in D1 `vs_drm.ko`, without
+identifying the canceled generation. The third of four supplier paths
+again lacked a new ON vote. Keep resources pinned and frame-start masked.
+
+The direct console matched the trial tag. The one new Android DropBox
+entry lacked that early tag but matched the final 64 KiB and all 174
+selected rows in order. Binder profile was intact. The rescue recovered
+framing after 42 bytes. Both fresh nine-partition backups, both vendor
+boot readbacks and the 131,027,802-byte payload verified. The read-only
+NV guard covered five parents and nine targets. The timed warm return
+was requested at 120.005353 s. USB observed one fixture. Fastboot
+recorded Volume Down and one B attempt with retries falling from
+three to two. Stock A returned to its enforcing D1 baseline.
+
+Next replay this cancellation order against the independent worker and
+retained obligations. Keep mixed timing unavailable.

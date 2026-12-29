@@ -6,10 +6,9 @@
 ## Where it stands
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
-is built offline for [v121](#v121-pm-return-counts). It preserves independent counts when release attribution
-fails. It cannot certify a reference drop. A new capture still requires
-the 20 GB space check, separate trial approval and both fresh verified
-NV backups.
+recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
+All were zero. One disable saw pending set before the worker saw it
+clear and took the release path. Individual drops remain unproven.
 
 The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v117)
 shows why filtering zero-task releases can hide interruptions. Keep
@@ -345,7 +344,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v121 PM return counts
 
-**Offline only.** The private build changed the tagged collector alone
+**Closed after one attempt.** See the [attended result](TRIALS-M1.md#attended-v121-pm-return-counts).
+The checklist below is historical.
+
+The private build changed the tagged collector alone
 among 46 archive entries. The v120 probe script, kernel, runtime, NV
 guard, 120-second return and other four images are unchanged. The
 rebuilt collector matched byte for byte. AVB, signed ramdisk readback
