@@ -16248,3 +16248,52 @@ its enforcing D1 baseline. No retry.
 
 Next evaluate a separate diagnostic stream for task-zero activity
 offline. Do not assign releases to a task by CPU or proximity.
+
+###### Offline zero-task release investigation after v117
+
+**Keep mixed captures unavailable for release attribution.** The
+[v117 result](#attended-v117-backend-release-diagnostics) identifies
+one zero task ID. Both saved copies agree on all 128 diagnostic rows.
+Replay recovered four independent acquisition paths and rejected the
+release comparison. The first rejection freezes PU storage while
+site counts continue. The 41 hits cannot tell us how many had task
+zero, whether later flags were valid or which calls returned.
+
+The [offline regression](bringup/test-stock-zero-release.py) exercised
+the collector under Apple Clang ASan and UBSan and on Linux ARM64.
+Synthetic histories with the same first failure and nine counts gave
+identical diagnostics despite a different number of zero-task events,
+a later invalid flag or a different task prefix. The inputs model the
+shape of the capture. They do not reconstruct the missing rows.
+With tied timestamps on one CPU, removing a zero-task sequence and
+renumbering the surviving rows yielded a byte-identical clean reset.
+Keeping original indices exposed the gap. A profile miss still rejected
+the frame. The first failure stayed visible across overflow.
+
+**Proposed next diagnostic, not implemented.** Keep the original PU
+failure and both decoders' refusal. Add only a bounded direct-console
+summary of zero-task helper observations. No additional probe or
+register access is needed.
+
+1. Account for all nine sites before the first-error early return.
+   Preserve the global 96-event cap, original PU ordinal, ordering,
+   timestamp and flags checks even after a zero task ID. Keep all
+   existing ring, profile, frame, boot and relay checks. Loss or a
+   malformed profile still invalidates the frame. Suppress the new
+   summary on overflow, bad time or flags, or an unknown zero format
+   or zero caller boundary. Report the first such obstacle separately.
+2. Count only exact D1 idle-prefix observations at put, raw and norm.
+   Keep the first ordinal, CPU, time, site and put flags when applicable.
+   Check counts against the full ring totals. Never pair these events,
+   infer a return or normalize an error from counts. The prefix only
+   describes the interrupted task. The parser skips trace context flags
+   and the BE IRQ filter does not cover every interrupt. Neither an
+   idle G elsewhere nor a nearby mask write identifies this caller.
+3. Require the matching unavailable marker and a single consistent
+   summary in the same direct capture. Reject missing, duplicated,
+   conflicting or clipped evidence. Keep this detail out of the relay
+   and out of the independent acquisition decoder. Never convert a
+   mixed capture to ordinary PU rows. Positive-only captures retain
+   the existing same-task bracket and return checks.
+
+No collector, probe, MMIO or hardware changes. Frame-start stays masked.

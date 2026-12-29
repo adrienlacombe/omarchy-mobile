@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v117)
+shows why filtering zero-task releases can hide interruptions. Keep
+mixed release timing unavailable. A separate bounded idle summary
+could identify which helper sites ran without assigning a caller.
+Keep resources pinned and frame-start masked.
+
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
 now reserves the driver name through duplicate detection and provisional
 publication. Cancellation after dispatch leaves the caller responsible
