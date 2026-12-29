@@ -1527,6 +1527,21 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
                  t->pc_total, t->pc_profile, idle_counts, task_counts);
     }
     emit(line);
+    if (t->vo_reason) {
+        snprintf(line, sizeof(line), "VO unavailable reason=%s row=%u site=%s end",
+                 t->vo_reason, t->vo_count + 1, te_sites[t->vo_site].name + 4);
+    } else {
+        for (unsigned i = 0; i < t->vo_count; ++i) {
+            const struct panel_note *n = &t->vo[i];
+            snprintf(line, sizeof(line), "VO %u/%u us=%u cpu=%d tid=%d %s %x",
+                     i + 1, t->vo_count, n->us, n->cpu, n->tid,
+                     te_sites[n->site].name + 4, n->value);
+            emit(line);
+        }
+        snprintf(line, sizeof(line), "VO total=%u profile=%04x end",
+                 t->vo_count, t->vo_profile);
+    }
+    emit(line);
     if (t->rp_bad || t->rp_task || t->rp_count > COUNT(t->rp)) {
         emit("RP unavailable");
     } else {

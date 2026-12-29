@@ -63,6 +63,8 @@ def exercise(binary):
     zeros = ",".join(["0"] * 18)
 
     def inspect(lines, expect_details, clipped, tokens=10):
+        assert lines[-1] == "VO total=0 profile=7fff end"
+        lines = lines[:-1]
         assert lines[-1] == f"PC total=0 profile=3ffff idle={zeros} task={zeros} end"
         lines = lines[:-1]
         assert lines[-2] == "PV count=0"
@@ -184,8 +186,18 @@ def exercise(binary):
     # Nine two-digit buckets give the widest PC row within 96 calls.
     counts = [16] + [10] * 8 + [0] * 9
     calls = rows([FRAME["te"]("pc_" + code, int(code not in "abchi"))
-                  for code, count in zip("abcdefghi", counts) for _ in range(count)])
-    combined = run(binary, frame(lead + on + later + on + mixed + sends + votes + puts + calls))
+                  for code, count in zip("abcdefghi", counts) for _ in range(count)], cpu=7)
+    # The first three PC sites also generate VO. Fill the remaining
+    # independent VO capacity with signed return values at maximum width.
+    returns = rows([FRAME["te"]("vo_worker_ret", 0xffffffff)] * (64 - sum(counts[:3])), cpu=7)
+    combined = run(binary, frame(lead + on + later + on + mixed + sends + votes + puts + calls + returns))
+    vo = combined[-65:]
+    assert vo[-1] == "VO total=64 profile=7fff end"
+    for i, line in enumerate(vo[:-1], 1):
+        assert line.startswith(f"VO {i}/64 us=")
+        if i > sum(counts[:3]):
+            assert line.endswith(f" cpu=7 tid={MAX_INT} vo_worker_ret ffffffff")
+    combined = combined[:-65]
     pc = combined.pop()
     assert pc == f"PC total=96 profile=3ffff idle={zeros} task={','.join(map(str, counts))} end"
     assert "joined=1" in combined[7]
@@ -214,9 +226,9 @@ def exercise(binary):
     padding = rows([FRAME["te"]("on_end")])
     neutral = rows([FRAME["te"]("fs_tail"), FRAME["te"]("fs_arm")] * 32)
     control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 +
-                                on + mixed + neutral + votes + puts + calls))
+                                on + mixed + neutral + votes + puts + calls + returns))
     assert full[:8] == control[:8]
-    return full[:40] + detail + full[40:] + op + pv + pu + [pc]
+    return full[:40] + detail + full[40:] + op + pv + pu + [pc] + vo
 
 
 def boundary(validator, lines, relay):

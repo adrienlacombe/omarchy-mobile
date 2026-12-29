@@ -36,7 +36,8 @@ def exercise(exe):
         pc, = [s for s in lines if s.startswith("PC ")]
         assert len(pc) < 136
         assert lines[lines.index(pc)-1].startswith(("PU ", "PZ "))
-        return pc, [s for s in lines if not s.startswith("PC ")]
+        assert lines[lines.index(pc)+1].startswith("VO ")
+        return pc, [s for s in lines if not s.startswith(("PC ", "VO "))]
 
     def count(rows, idle=(), task=(), **kwargs):
         pc, other = run(rows, **kwargs)

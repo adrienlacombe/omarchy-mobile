@@ -146,7 +146,11 @@ def exercise(binary, collector):
     zero = ",".join(["0"] * 18)
     pc = EXEC + f"PC total=0 profile=3ffff idle={zero} task={zero} end"
     blocked = EXEC + "PC unavailable reason=selector row=96 site=pc_m end"
-    for extra in (direct, direct + [pc], [EXEC + "PU unavailable"], [rejected],
+    vo = [EXEC + f"VO {i}/64 us=55500000 cpu=1 tid=21 vo_get 0" for i in range(1, 65)]
+    vo.append(EXEC + "VO total=64 profile=7fff end")
+    overflow = EXEC + "VO unavailable reason=limit row=65 site=vo_get end"
+    for extra in (direct, direct + [pc], direct + [pc] + vo, direct + [pc, overflow],
+                  [EXEC + "PU unavailable"], [rejected],
                   [mixed, EXEC + "PZ total=41 hits=2,2,2 end", blocked],
                   [mixed, EXEC + "PZ total=41 hits=2,2,2 end"],
                   [mixed, EXEC + "PZ unavailable reason=format row=6 end"]):

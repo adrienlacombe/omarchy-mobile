@@ -76,13 +76,17 @@ with tempfile.TemporaryDirectory() as tmp:
     caller = runpy.run_path(str(root / "decode-stock-callers.py"))["decode"](pc)
     assert caller["total"] == 2 and caller["attribution"] == "unavailable"
     assert caller["idle_hits"]["pc_b"] == caller["task_hits"]["rp_rs"] == 1
+    vo = [s for s in out.stdout.splitlines() if s.startswith("VO ")]
+    observed = runpy.run_path(str(root / "decode-stock-vblank.py"))["decode"](vo)
+    assert observed["ownership"] == "unproven"
+    assert any(e["site"] == "pc_b" and e["tid"] == 0 for e in observed["events"])
     rows = [s for s in out.stdout.splitlines() if s.startswith(prefixes + ("PZ ",))]
     diagnostic = runpy.run_path(str(root / "decode-stock-zero.py"))["decode"]
     pair = [s for s in rows if s.startswith(("PU ", "PZ "))]
     assert diagnostic(pair)["idle_hits"] == dict(put=1, raw=0, norm=0)
     direct = [s for s in rows if s not in pair] + entry["gets"]["links"]
     assert len(module["resumes"]["decode"](direct)["supplier_entry_paths"]) == 4
-    for extra in (pair, pair[:1], pair[1:], pair + pu, pair + pc, pu + pc):
+    for extra in (pair, pair[:1], pair[1:], pair + pu, pair + pc, pu + pc, pair + pc + vo, pu + vo):
         try:
             decode(direct + extra)
         except ValueError:

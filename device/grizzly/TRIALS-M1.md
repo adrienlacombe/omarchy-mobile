@@ -16543,3 +16543,42 @@ original mixed release rejection, resources pinned and frame-start
 masked. No collector changes, new MMIO reads or device access.
 
 [v119-crtc]: https://github.com/GrapheneOS/kernel_pixel/blob/cbc6305f4ca4f4a63c4e6f476fd0d0aa09fa2122/private/google-modules/display/vsi-drm/verisilicon/vs_crtc.c#L911-L1007
+
+###### Offline v120 vblank ownership
+
+The [v120 runbook](BRINGUP-M1.md#v120-vblank-ownership) uses nine
+new register-only probes in the pinned D1 `vs_drm.ko` and mirrors
+six existing sites. The TE table adds 164 sites to the base frame
+probes. The mock writer emitted 187 unique frame kprobes including
+the two special probes.
+
+The separate VO log preserves up to 64 decisions in ring order
+even when later panel events clip PH. It distinguishes a queue
+attempt from the returned bit, a worker get from the locked pending
+check, and cancellation from disable with an already-clear enabled
+bit. It records the temporary get and the worker and second disable
+put returns. The first disable put has no dedicated return probe
+because its successor is also a join. An obstacle withholds the
+history and reports the first offending ordinal.
+
+Isolated Linux ARM64 replay matched all 178 existing targets and
+arguments plus the nine new sites. Host sanitizer replay covered
+both cancellation orders, a tied cross-CPU history, a failed
+temporary get and independent overflow. The caller comparison
+rejected swapped branch or idle counts at equal totals. Six scratch
+mutations of capacity, idle detection, queue masking, shared sites,
+flag validation and worker identity were caught.
+
+The signed bundle changed only init_boot from v119. Of 46 inventory
+members only the collector and probe script changed. A fresh tag,
+reproducible collector, AVB, layout, saved vendor readback, pinned
+D1 kernel and 131,027,802-byte payload verified offline. The NV
+guard, 120-second return and mainline frame-start mask remain
+unchanged. No new MMIO reads or device access. Actual registration
+and decision coverage require an attended run. A complete log
+cannot prove a reference drop or identify a work generation.
+
+Offline regression and mutation checks passed. The recovery relay
+accepted 7,680 bytes and rejected 7,681 with the new direct detail
+excluded. The two BusyBox UFS cases skipped on macOS passed in the
+isolated ARM64 container.

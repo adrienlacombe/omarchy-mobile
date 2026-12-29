@@ -141,6 +141,15 @@
     X(pc_m, 1) \
     X(pc_n, 1) \
     X(pc_o, 1) \
+    X(vo_dup, 1) \
+    X(vo_queue, 1) \
+    X(vo_get, 1) \
+    X(vo_pending, 1) \
+    X(vo_cancel, 1) \
+    X(vo_enabled, 1) \
+    X(vo_temp, 1) \
+    X(vo_worker_ret, 1) \
+    X(vo_final_ret, 1) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -270,6 +279,23 @@ static int pc_index(int site)
     }
 }
 
+/* The vblank log mirrors six existing sites without borrowing any
+ * PH or PC capacity. Coverage is independent of observed activity. */
+_Static_assert(TE_vo_final_ret - TE_vo_dup == 8 &&
+               TE_pm_worker - TE_pm_active == 2 &&
+               TE_pc_c - TE_pc_a == 2, "VO site ranges");
+
+static int vo_index(int site)
+{
+    if (site >= TE_vo_dup && site <= TE_vo_final_ret)
+        return site - TE_vo_dup;
+    if (site >= TE_pm_active && site <= TE_pm_worker)
+        return 9 + site - TE_pm_active;
+    if (site >= TE_pc_a && site <= TE_pc_c)
+        return 12 + site - TE_pc_a;
+    return -1;
+}
+
 struct te_state {
     struct suspend_log suspend;
     /* Separate direct-console evidence. Never join these to a fence. */
@@ -287,6 +313,9 @@ struct te_state {
     unsigned pc_total, pc_profile, pc_site;
     unsigned pc_idle[PC_SITES], pc_task[PC_SITES];
     const char *pc_reason;
+    struct panel_note vo[64];
+    unsigned vo_count, vo_profile, vo_site;
+    const char *vo_reason;
     struct panel_note rp[32];
     unsigned rp_count;
     int rp_task;
@@ -311,9 +340,10 @@ static bool te_profile(struct te_state *t, int i, const char *line)
 {
     unsigned long hit, miss;
     int pc = pc_index(i);
+    int vo = vo_index(i);
     if (t->seen[i])
         return false;
-    if (pc >= 0) {
+    if (pc >= 0 || vo >= 0) {
         /* Do not let a signed or clipped count certify an inactive site. */
         const char *p = line + strspn(line, " \t");
         p += strcspn(p, " \t");
@@ -343,6 +373,8 @@ static bool te_profile(struct te_state *t, int i, const char *line)
     /* PC records coverage even at zero hits. PU tracks nonzero hits. */
     if (pc >= 0)
         t->pc_profile |= 1U << pc;
+    if (vo >= 0)
+        t->vo_profile |= 1U << vo;
     /* The profile can include hits outside the stopped ring. */
     if (i >= TE_rp_put && i <= TE_rp_oe && hit)
         t->pu_profile |= 1U << (i - TE_rp_put);
@@ -486,6 +518,33 @@ static void pc_note(struct te_state *t, const struct record *r, int site,
         t->pc_site = site;
 }
 
+/* Preserve ring order, including ties. An idle prefix describes only
+ * interrupted context. Neither CPU nor proximity identifies an owner. */
+static void vo_note(struct te_state *t, const struct record *r, int site,
+                    unsigned us, unsigned value)
+{
+    if (t->vo_reason)
+        return;
+    /* Only the low bit of the queue result is tested at this D1 site. */
+    if (site == TE_vo_queue)
+        value &= 1U;
+    bool flag = site == TE_vo_dup || site == TE_vo_pending ||
+                site == TE_vo_cancel || site == TE_vo_enabled;
+    if (t->vo_count == COUNT(t->vo))
+        t->vo_reason = "limit";
+    else if (!us || us >= 120000000)
+        t->vo_reason = "time";
+    else if (r->cpu > 7 || (!r->tid && !r->idle_prefix))
+        t->vo_reason = "format";
+    else if ((flag && value > 1) ||
+             (site >= TE_pc_a && site <= TE_pc_c && value))
+        t->vo_reason = "value";
+    if (t->vo_reason)
+        t->vo_site = site;
+    else
+        t->vo[t->vo_count++] = (struct panel_note){us, value, r->cpu, r->tid, site};
+}
+
 static bool te_event(struct te_state *t, struct record *r, int i)
 {
     if (i == TE_on)
@@ -496,7 +555,14 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     const char *p = strstr(r->data, " a=");
     t->hits[i]++;
     int pc = pc_index(i);
-    if (pc >= 0) {
+    int vo = vo_index(i);
+    if (vo >= 0) {
+        const char *end = strchr(r->data, ')');
+        if (r->data[0] != '(' || !end || end == r->data + 1 ||
+            (te_sites[i].fields ? end + 1 != p : strcmp(end + 1, "\n")))
+            return false;
+    }
+    if (pc >= 0 || (vo >= 0 && te_sites[i].fields)) {
         if (!p || p == r->data || p[-1] != ')')
             return false;
         const char *digits = p + 3;
@@ -517,6 +583,11 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    if (vo >= 0) {
+        vo_note(t, r, i, us, (unsigned)v[0]);
+        if (i >= TE_vo_dup && i <= TE_vo_final_ret)
+            return true;
+    }
     if (pc >= 0) {
         pc_note(t, r, i, pc, us, (unsigned)v[0]);
         if (pc < PC_NEW)

@@ -13,9 +13,9 @@ The [caller audit](TRIALS-M1.md#offline-caller-site-investigation-after-v118)
 found two distinct vblank-disable calls. The [v119 trial](#v119-backend-release-callers)
 recorded idle activity at both and nowhere else among 18 direct
 call sites. The [reference audit](TRIALS-M1.md#offline-vblank-reference-balance-after-v119)
-explains the temporary and retained puts. Capture pending and
-enabled state before inferring balance. Individual reference drops
-remain unproven.
+explains the temporary and retained puts. The offline [v120 fixture](#v120-vblank-ownership)
+records pending and enabled state separately from the panel log.
+Individual reference drops remain unproven.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
@@ -325,6 +325,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v120 vblank ownership
+
+[Offline verification](TRIALS-M1.md#offline-v120-vblank-ownership).
+One attended trial needs separate approval.
+
+1. Run `python3 check-v101-build.py --v120 V119_DIR V120_DIR` in
+   bringup. Check the fresh tag, signed ramdisk, AVB, layout and pinned
+   D1 boot image. Only the collector and probe script may change in
+   the inventory.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v120 bundle. Require at least 20 GB free and both fresh verified
+   shared-store and standalone backups of all nine partitions.
+   Preserve the NV guard, 120-second return and mainline frame-start mask.
+3. Return to stock A and verify Android before interpreting results.
+   Apply the [decision checks](bringup/README.md#v120-vblank-ownership).
+   Report the enable result, worker and cancellation decisions,
+   disable state and temporary get separately. Preserve all unavailable
+   markers and keep resources pinned. Stop after one attempt.
 
 ## v119 backend release callers
 

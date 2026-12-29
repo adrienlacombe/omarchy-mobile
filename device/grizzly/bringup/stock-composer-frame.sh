@@ -163,6 +163,15 @@ stock_te_sites='
         pc_m vs_drm:vs_dc_disable_writeback_irq+0x5c a=%x1:x32
         pc_n vs_drm:be_bind+0x84 a=%x1:x32
         pc_o vs_drm:wb_bind+0x60 a=%x1:x32
+        vo_dup vs_drm:vs_crtc_enable_vblank+0x28 a=%x8:x32
+        vo_queue vs_drm:vs_crtc_enable_vblank+0xa8 a=%x0:x32
+        vo_get vs_drm:vs_drm_vblank_enable_work_thread+0x2c a=%x0:x32
+        vo_pending vs_drm:vs_drm_vblank_enable_work_thread+0x3c a=%x8:x32
+        vo_cancel vs_drm:vs_crtc_disable_vblank+0x3c a=%x9:x32
+        vo_enabled vs_drm:vs_crtc_disable_vblank+0x50 a=%x8:x32
+        vo_temp vs_drm:vs_crtc_disable_vblank+0x60 a=%x0:x32
+        vo_worker_ret vs_drm:vs_drm_vblank_enable_work_thread+0x90 a=%x0:x32
+        vo_final_ret vs_drm:vs_crtc_disable_vblank+0xac a=%x0:x32
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124

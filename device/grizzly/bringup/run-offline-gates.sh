@@ -57,6 +57,8 @@ gate 'supplier execution' python3 test-stock-resumes.py
 gate 'backend put collector' python3 test-stock-put-trace.py
 gate 'backend put decoder' python3 test-stock-puts.py
 gate 'release timing comparison' python3 test-stock-release-window.py
+gate 'vblank ownership collector' python3 test-stock-vblank-trace.py
+gate 'vblank ownership decoder' python3 test-stock-vblank.py
 gate 'release caller collector' python3 test-stock-caller-trace.py
 gate 'release caller decoder' python3 test-stock-callers.py
 gate 'zero-task observations' python3 test-stock-zero-trace.py

@@ -2094,6 +2094,49 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v120 vblank ownership
+
+Follow the [v119 checks](#v119-backend-release-callers) on a fresh
+capture. The new direct-console VO rows follow PC immediately.
+They are outside the recovery relay. Compare both log copies in
+order where available. Keep VO separate from the panel, acquisition,
+release and caller decoders. Never join separate boots.
+
+Strip only log prefixes. Feed the PC summary followed by the entire
+VO block to `python3 decode-stock-vblank.py --with-callers`. Require
+the same idle and positive-task counts for the three shared put sites.
+A mismatch invalidates the comparison. If PC is unavailable, the VO
+block alone can be decoded without that option for independent
+observations only. Preserve both failure reasons. Missing profile
+coverage, trace loss and malformed arguments invalidate the capture.
+
+The last VO row must confirm the count and all 15 profile bits,
+including for zero activity. The 65th event, invalid time, unknown
+idle context or invalid decision value withholds the entire history
+and reports the first obstacle. A clipped PH log cannot evict VO
+records. Compare only the portion of PH that survived.
+
+* **Enable.** Check the prior enabled flag and get-if-active result.
+  A nonpositive result takes the queue path. Distinguish the queue
+  site from the low bit returned by the queue operation. A false
+  result does not establish that no worker exists.
+* **Worker.** The worker can start before the queue call returns.
+  Check its synchronous get result and the pending bit observed
+  under the lock. A clear bit takes the worker release path. Report
+  that branch and its helper result separately. A failed get leaves
+  ownership unresolved even when the pending bit is set.
+* **Disable.** A pending enable takes the cancellation path. Otherwise
+  check whether the enabled bit was already clear and inspect the
+  temporary get result. A positive get normally leads to both disable
+  put sites. A nonpositive one skips the first. Only the final put
+  has an unambiguous return site here. Report signed helper results
+  separately from raw runtime PM outcomes.
+
+The pinned D1 `vs_drm.ko` probes sample registers only. Ring order,
+a task ID, a pending bit and the idle prefix cannot identify a work
+generation. Leave ties and interleaving unresolved. Never infer a
+reference drop, retry a put or reopen rejected PU timing from VO.
+
 ### v119 backend release callers
 
 Follow the [v118 checks](#v118-zero-task-release-diagnostics) on the
