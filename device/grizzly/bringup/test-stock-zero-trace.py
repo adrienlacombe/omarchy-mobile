@@ -55,8 +55,8 @@ def exercise(exe):
 
     # Different idle counts are observable even when PU freezes at the same row.
     # These synthetic histories have the v117 hit pattern, not reconstructed calls.
-    tail = (reset + [te("rp_ds"), *helper, te("rp_de", 0)] +
-            [te("rp_os"), *helper, te("rp_oe", 0)] + helper * 5)
+    tail = (reset + [te("rp_ds", 1), *helper, te("rp_de", 0)] +
+            [te("rp_os", 1), *helper, te("rp_oe", 0)] + helper * 5)
     mixed = reset + idle + tail
     first = replay(mixed + helper, "total=41 hits=1,1,1")
     assert "row=6 site=rp_put " in first and first.endswith("hits=11,11,11,2,2,1,1,1,1")
@@ -79,7 +79,7 @@ def exercise(exe):
                       canonical.replace("(-------)", "(broken)")):
         replay(reset + idle, "unavailable reason=format row=6", change=(canonical, malformed))
     for site in ("rs", "re", "ds", "de", "os", "oe"):
-        caller = te("rp_" + site, *(() if site.endswith("s") else (0,)), tid=0)
+        caller = te("rp_" + site, int(site.endswith("s")), tid=0)
         replay(idle + [caller], "unavailable reason=caller row=4")
     replay([caller], "unavailable reason=format row=1", change=(canonical, "worker-0 ( 0)"))
 

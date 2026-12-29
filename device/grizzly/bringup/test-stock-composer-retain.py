@@ -143,7 +143,11 @@ def exercise(binary, collector):
                 "us=119999999 flags=0 profile=1ff hits=99,99,99,99,99,99,99,99,99")
     mixed = EXEC + ("PU unavailable reason=tid row=6 site=rp_put cpu=1 us=55760030 "
                     "flags=5 profile=1ff hits=11,11,11,2,2,1,1,1,1")
-    for extra in (direct, [EXEC + "PU unavailable"], [rejected],
+    zero = ",".join(["0"] * 18)
+    pc = EXEC + f"PC total=0 profile=3ffff idle={zero} task={zero} end"
+    blocked = EXEC + "PC unavailable reason=selector row=96 site=pc_m end"
+    for extra in (direct, direct + [pc], [EXEC + "PU unavailable"], [rejected],
+                  [mixed, EXEC + "PZ total=41 hits=2,2,2 end", blocked],
                   [mixed, EXEC + "PZ total=41 hits=2,2,2 end"],
                   [mixed, EXEC + "PZ unavailable reason=format row=6 end"]):
         assert run(first.replace(console(frame), console(frame + extra)), 2) == result

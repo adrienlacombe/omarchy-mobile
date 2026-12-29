@@ -60,7 +60,11 @@ def exercise(binary):
         return runpy.run_path(str(Path(__file__).with_name(
             "decode-stock-composer-te.py")))["decode"](field)
 
+    zeros = ",".join(["0"] * 18)
+
     def inspect(lines, expect_details, clipped, tokens=10):
+        assert lines[-1] == f"PC total=0 profile=3ffff idle={zeros} task={zeros} end"
+        lines = lines[:-1]
         assert lines[-2] == "PV count=0"
         assert lines[-1] == ("PU unavailable reason=empty row=0 site=- cpu=0 us=0 flags=0 "
                              "profile=1ff hits=0,0,0,0,0,0,0,0,0")
@@ -177,7 +181,13 @@ def exercise(binary):
                        (116, f"recv_result_mbfs: 0x203:test en:{direction} (res:0)")])
     puts = rows([FRAME["te"]("rp_put", 5), FRAME["te"]("rp_raw", 0xfffffff5),
                  FRAME["te"]("rp_norm", 0)] * 32, cpu=6)
-    combined = run(binary, frame(lead + on + later + on + mixed + sends + votes + puts))
+    # Nine two-digit buckets give the widest PC row within 96 calls.
+    counts = [16] + [10] * 8 + [0] * 9
+    calls = rows([FRAME["te"]("pc_" + code, int(code not in "abchi"))
+                  for code, count in zip("abcdefghi", counts) for _ in range(count)])
+    combined = run(binary, frame(lead + on + later + on + mixed + sends + votes + puts + calls))
+    pc = combined.pop()
+    assert pc == f"PC total=96 profile=3ffff idle={zeros} task={','.join(map(str, counts))} end"
     assert "joined=1" in combined[7]
     full = combined[:-96]
     pu = combined[-96:]
@@ -204,9 +214,9 @@ def exercise(binary):
     padding = rows([FRAME["te"]("on_end")])
     neutral = rows([FRAME["te"]("fs_tail"), FRAME["te"]("fs_arm")] * 32)
     control = run(binary, frame(padding * 18 + on + rows([FRAME["te"]("flush")]) * 34 +
-                                on + mixed + neutral + votes + puts))
+                                on + mixed + neutral + votes + puts + calls))
     assert full[:8] == control[:8]
-    return full[:40] + detail + full[40:] + op + pv + pu
+    return full[:40] + detail + full[40:] + op + pv + pu + [pc]
 
 
 def boundary(validator, lines, relay):

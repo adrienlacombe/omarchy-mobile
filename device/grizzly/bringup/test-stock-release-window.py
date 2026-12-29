@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     root / "stock-composer-frame.c", "-o", exe], check=True)
     items = entry["fixture"]()
     at = items.index(te("rp_fegot", 0)) + 1
-    items[at:at] = [te("rp_rs"), te("rp_put", 4), te("rp_raw", 0xfffffff5),
+    items[at:at] = [te("rp_rs", 1), te("rp_put", 4), te("rp_raw", 0xfffffff5),
                     te("rp_norm", 0), te("rp_re", 0)]
     trace = entry["gets"]["trace"](items)
     out = subprocess.run([exe], input=trace, capture_output=True, text=True, check=True, timeout=15)
@@ -69,15 +69,20 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("rejected release included in timing comparison")
     # Canonical idle formatting permits counts only, never release timing.
     idle_trace = entry["gets"]["s"]["frame"]["idle_trace"]
+    items.insert(at, te("pc_b", 0, tid=0))
     out = subprocess.run([exe], input=idle_trace(items), capture_output=True,
                          text=True, check=True, timeout=15)
+    pc = [s for s in out.stdout.splitlines() if s.startswith("PC ")]
+    caller = runpy.run_path(str(root / "decode-stock-callers.py"))["decode"](pc)
+    assert caller["total"] == 2 and caller["attribution"] == "unavailable"
+    assert caller["idle_hits"]["pc_b"] == caller["task_hits"]["rp_rs"] == 1
     rows = [s for s in out.stdout.splitlines() if s.startswith(prefixes + ("PZ ",))]
     diagnostic = runpy.run_path(str(root / "decode-stock-zero.py"))["decode"]
     pair = [s for s in rows if s.startswith(("PU ", "PZ "))]
     assert diagnostic(pair)["idle_hits"] == dict(put=1, raw=0, norm=0)
     direct = [s for s in rows if s not in pair] + entry["gets"]["links"]
     assert len(module["resumes"]["decode"](direct)["supplier_entry_paths"]) == 4
-    for extra in (pair, pair[:1], pair[1:], pair + pu):
+    for extra in (pair, pair[:1], pair[1:], pair + pu, pair + pc, pu + pc):
         try:
             decode(direct + extra)
         except ValueError:

@@ -10,8 +10,9 @@ shows why filtering zero-task releases can hide interruptions. Keep
 mixed release timing unavailable. The [v118 trial](#v118-zero-task-release-diagnostics)
 counted six idle hits per helper without assigning a caller.
 The [caller audit](TRIALS-M1.md#offline-caller-site-investigation-after-v118)
-found two distinct vblank-disable calls. Trace direct call sites
-before attributing any idle activity to that path.
+found two distinct vblank-disable calls. The offline
+[v119 fixture](#v119-backend-release-callers) counts execution at
+each direct call site independently of helper timing.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
@@ -321,6 +322,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v119 backend release callers
+
+[Offline verification](TRIALS-M1.md#offline-v119-backend-release-callers).
+One attended trial needs separate approval.
+
+1. Run `python3 check-v101-build.py --v119 V118_DIR V119_DIR` in
+   bringup. Verify the fresh tag, signed ramdisk, AVB, layout and
+   pinned D1 boot image. Require changes to exactly the collector
+   and probe script in the archive.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v119 bundle. Require at least 20 GB free and both fresh verified
+   shared-store and standalone backups of all nine partitions.
+   Preserve the NV guard, 120-second return and mainline frame-start mask.
+3. Return to stock A and verify Android before interpreting results.
+   Apply the [caller checks](bringup/README.md#v119-backend-release-callers).
+   Report the two vblank-disable branches separately, including zero
+   counts or the first obstacle. Keep resources pinned. Stop after
+   one attempt even if the capture is incomplete.
 
 ## v118 zero-task release diagnostics
 

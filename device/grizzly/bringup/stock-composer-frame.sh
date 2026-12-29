@@ -142,12 +142,27 @@ stock_te_sites='
         rp_put vs_drm:dc_be_power_put+0x64 a=%x1:x32
         rp_raw vs_drm:dc_be_power_put+0x68 a=%x0:x32
         rp_norm vs_drm:dc_be_power_put+0xd8 a=%x0:x32
-        rp_rs vs_drm:vs_dc_sw_reset+0x7c
+        rp_rs vs_drm:vs_dc_sw_reset+0x7c a=%x1:x32
         rp_re vs_drm:vs_dc_sw_reset+0x80 a=%x0:x32
-        rp_ds vs_drm:vs_crtc_atomic_disable+0x200
+        rp_ds vs_drm:vs_crtc_atomic_disable+0x200 a=%x1:x32
         rp_de vs_drm:vs_crtc_atomic_disable+0x204 a=%x0:x32
-        rp_os vs_drm:vs_crtc_enter_power_off+0x1a0
+        rp_os vs_drm:vs_crtc_enter_power_off+0x1a0 a=%x1:x32
         rp_oe vs_drm:vs_crtc_enter_power_off+0x1a4 a=%x0:x32
+        pc_a vs_drm:vs_drm_vblank_enable_work_thread+0x8c a=%x1:x32
+        pc_b vs_drm:vs_crtc_disable_vblank+0x9c a=%x1:x32
+        pc_c vs_drm:vs_crtc_disable_vblank+0xa8 a=%x1:x32
+        pc_d vs_drm:vs_crtc_debugfs_show+0x194 a=%x1:x32
+        pc_e vs_drm:vs_get_ltm_hist_ioctl+0xc8 a=%x1:x32
+        pc_f vs_drm:dc_bind+0x11c a=%x1:x32
+        pc_g vs_drm:dc_bind+0x2fc a=%x1:x32
+        pc_h vs_drm:dc_unbind+0x128 a=%x1:x32
+        pc_i vs_drm:vs_dc_sscd_reg_payload_prepare+0x200 a=%x1:x32
+        pc_j vs_drm:vs_dc_sscd_reg_payload_prepare+0x2bc a=%x1:x32
+        pc_k vs_drm:vs_dc_sscd_reg_payload_prepare+0x378 a=%x1:x32
+        pc_l vs_drm:reg_dump_show+0x10c a=%x1:x32
+        pc_m vs_drm:vs_dc_disable_writeback_irq+0x5c a=%x1:x32
+        pc_n vs_drm:be_bind+0x84 a=%x1:x32
+        pc_o vs_drm:wb_bind+0x60 a=%x1:x32
         fs_flags vs_drm:vs_crtc_atomic_flush+0x40 a=%x8:x32
         fs_skip vs_drm:vs_crtc_atomic_flush+0x68 a=%x8:x32
         fs_arm vs_drm:vs_crtc_atomic_flush+0x124

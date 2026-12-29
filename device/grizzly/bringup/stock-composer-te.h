@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 /* Bounded D1 observations. The frame join never consumes TE state. */
 #pragma once
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -119,12 +120,27 @@
     X(rp_put, 1) \
     X(rp_raw, 1) \
     X(rp_norm, 1) \
-    X(rp_rs, 0) \
+    X(rp_rs, 1) \
     X(rp_re, 1) \
-    X(rp_ds, 0) \
+    X(rp_ds, 1) \
     X(rp_de, 1) \
-    X(rp_os, 0) \
+    X(rp_os, 1) \
     X(rp_oe, 1) \
+    X(pc_a, 1) \
+    X(pc_b, 1) \
+    X(pc_c, 1) \
+    X(pc_d, 1) \
+    X(pc_e, 1) \
+    X(pc_f, 1) \
+    X(pc_g, 1) \
+    X(pc_h, 1) \
+    X(pc_i, 1) \
+    X(pc_j, 1) \
+    X(pc_k, 1) \
+    X(pc_l, 1) \
+    X(pc_m, 1) \
+    X(pc_n, 1) \
+    X(pc_o, 1) \
     X(fs_flags, 1) \
     X(fs_skip, 1) \
     X(fs_arm, 0) \
@@ -237,6 +253,23 @@ bad:
     log->bad = true;
 }
 
+/* Direct call branches only. The three existing PU starts share probes,
+ * not ordinals, validity or selector payloads, with this diagnostic. */
+enum { PC_NEW = 15, PC_SITES = PC_NEW + 3, PC_LIMIT = 96 };
+_Static_assert(TE_pc_o - TE_pc_a + 1 == PC_NEW, "PC branch order");
+
+static int pc_index(int site)
+{
+    if (site >= TE_pc_a && site <= TE_pc_o)
+        return site - TE_pc_a;
+    switch (site) {
+    case TE_rp_rs: return PC_NEW;
+    case TE_rp_ds: return PC_NEW + 1;
+    case TE_rp_os: return PC_NEW + 2;
+    default: return -1;
+    }
+}
+
 struct te_state {
     struct suspend_log suspend;
     /* Separate direct-console evidence. Never join these to a fence. */
@@ -251,6 +284,9 @@ struct te_state {
     /* Diagnostic counts only. No task, callback or release ownership. */
     unsigned pz_total, pz_hits[3], pz_row;
     const char *pz_reason;
+    unsigned pc_total, pc_profile, pc_site;
+    unsigned pc_idle[PC_SITES], pc_task[PC_SITES];
+    const char *pc_reason;
     struct panel_note rp[32];
     unsigned rp_count;
     int rp_task;
@@ -274,9 +310,39 @@ struct te_state {
 static bool te_profile(struct te_state *t, int i, const char *line)
 {
     unsigned long hit, miss;
-    if (t->seen[i] || sscanf(line, "%*s %lu %lu", &hit, &miss) != 2 ||
-        miss || hit < t->hits[i])
+    int pc = pc_index(i);
+    if (t->seen[i])
         return false;
+    if (pc >= 0) {
+        /* Do not let a signed or clipped count certify an inactive site. */
+        const char *p = line + strspn(line, " \t");
+        p += strcspn(p, " \t");
+        unsigned long counts[2];
+        for (unsigned n = 0; n < COUNT(counts); ++n) {
+            char *end;
+            if (*p != ' ' && *p != '\t')
+                return false;
+            p += strspn(p, " \t");
+            if (*p < '0' || *p > '9')
+                return false;
+            errno = 0;
+            counts[n] = strtoul(p, &end, 10);
+            if (errno)
+                return false;
+            p = end;
+        }
+        if (strcmp(p + strspn(p, " \t"), "\n"))
+            return false;
+        hit = counts[0];
+        miss = counts[1];
+    } else if (sscanf(line, "%*s %lu %lu", &hit, &miss) != 2) {
+        return false;
+    }
+    if (miss || hit < t->hits[i])
+        return false;
+    /* PC records coverage even at zero hits. PU tracks nonzero hits. */
+    if (pc >= 0)
+        t->pc_profile |= 1U << pc;
     /* The profile can include hits outside the stopped ring. */
     if (i >= TE_rp_put && i <= TE_rp_oe && hit)
         t->pu_profile |= 1U << (i - TE_rp_put);
@@ -393,6 +459,33 @@ static void zero_release_note(struct te_state *t, const struct record *r,
         t->pz_row = t->pz_total;
 }
 
+/* A hit proves execution at one D1 vs_drm.ko call instruction only.
+ * Never map it to a helper, return, IRQ, or acquired reference. */
+static void pc_note(struct te_state *t, const struct record *r, int site,
+                    int pc, unsigned us, unsigned selector)
+{
+    bool async = site == TE_pc_a || site == TE_pc_b || site == TE_pc_c ||
+                 site == TE_pc_h || site == TE_pc_i || site == TE_pc_j ||
+                 site == TE_pc_k || site == TE_pc_m;
+
+    if (t->pc_reason)
+        return;
+    if (++t->pc_total > PC_LIMIT)
+        t->pc_reason = "limit";
+    else if (!us || us >= 120000000)
+        t->pc_reason = "time";
+    else if (selector != (async ? 0U : 1U))
+        t->pc_reason = "selector";
+    else if (r->tid > 0)
+        t->pc_task[pc]++;
+    else if (r->idle_prefix)
+        t->pc_idle[pc]++;
+    else
+        t->pc_reason = "format";
+    if (t->pc_reason)
+        t->pc_site = site;
+}
+
 static bool te_event(struct te_state *t, struct record *r, int i)
 {
     if (i == TE_on)
@@ -402,6 +495,17 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     unsigned long long v[5] = {0};
     const char *p = strstr(r->data, " a=");
     t->hits[i]++;
+    int pc = pc_index(i);
+    if (pc >= 0) {
+        if (!p || p == r->data || p[-1] != ')')
+            return false;
+        const char *digits = p + 3;
+        if (!strncmp(digits, "0x", 2))
+            digits += 2;
+        size_t n = strspn(digits, "0123456789abcdefABCDEF");
+        if (!n || n > 8 || digits[n] != '\n')
+            return false;
+    }
     for (int k = 0; k < te_sites[i].fields; k++) {
         char key;
         int n = 0;
@@ -413,6 +517,12 @@ static bool te_event(struct te_state *t, struct record *r, int i)
     if (p && strcmp(p, "\n"))
         return false;
     unsigned us = (unsigned)(r->time * 1000000 + 0.5);
+    if (pc >= 0) {
+        pc_note(t, r, i, pc, us, (unsigned)v[0]);
+        if (pc < PC_NEW)
+            return true;
+        v[0] = 0;  /* Preserve the original value-less PU start. */
+    }
     /* Direct release evidence. No truncation or attribution to a get.
      * Preserve the record order across task migration and tied clocks. */
     if (i >= TE_rp_put && i <= TE_rp_oe) {

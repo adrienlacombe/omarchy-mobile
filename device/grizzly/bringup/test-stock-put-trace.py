@@ -15,7 +15,7 @@ decode = runpy.run_path(str(root / "decode-stock-puts.py"))["decode"]
 te = frame["te"]
 prefix = frame["START"] + frame["MODE"] + frame["overflow_irq"]() + frame["RETURN"]
 helper = [te("rp_put", 5), te("rp_raw", 0xfffffff5), te("rp_norm", 0)]
-events = [te("rp_rs"), *helper, te("rp_re", 0)]
+events = [te("rp_rs", 1), *helper, te("rp_re", 0)]
 
 
 def exercise(exe):
@@ -72,7 +72,7 @@ def exercise(exe):
     for index, suffix in enumerate(("put", "raw", "norm", "rs", "re", "ds", "de", "os", "oe")):
         name = "rp_" + suffix
         flags = 5 if suffix == "put" else 0
-        args = () if suffix in ("rs", "ds", "os") else (flags,)
+        args = (1,) if suffix in ("rs", "ds", "os") else (flags,)
         counts = ",".join(str(int(i == index)) for i in range(9))
         rejected([te(name, *args, tid=0)], "tid", 1, name, counts, flags,
                  transform=profile_only(name), mask=f"{1 << index:03x}")

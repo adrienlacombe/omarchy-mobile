@@ -16401,3 +16401,37 @@ the interrupted task as initiator, the enclosing IRQ, a particular
 helper return or a reference drop. Preserve the mixed timing refusal
 even if all counts agree. No collector changes, new MMIO reads or
 device access. Keep resources pinned and frame-start masked.
+
+###### Offline v119 backend release callers
+
+The [v119 runbook](BRINGUP-M1.md#v119-backend-release-callers)
+covers all 18 direct calls identified in the pinned D1 `vs_drm.ko`.
+The TE table adds 155 sites to the base frame probes. The mock writer
+emitted 178 unique frame kprobes including the two special probes.
+Fifteen sites are new. Three existing caller boundaries also record
+the selector, leaving their original release records unchanged.
+
+The separate direct PC diagnostic counts idle and positive-task
+observations by site across at most 96 branch hits. Synthetic traces
+with identical helper summaries distinguished the first and second
+vblank-disable sites and writeback. A registered zero-hit site was
+distinct from missing coverage. Selector mismatches, unknown idle
+text and overflow withheld counts. Neither stream borrowed the
+other's capacity. The four-get replay retained the original mixed
+release rejection.
+
+The host sanitizer replay and isolated Linux ARM64 replays passed.
+The packed writer matched all expected targets and fetch expressions
+in mock tracefs. Compared with v118, only init_boot changed. Its
+46-member inventory changed only the collector and probe script.
+The new tag, rebuilt collector, AVB, saved vendor readback, layout,
+131,027,802-byte payload, NV guard and 120-second return verified
+offline. No new MMIO reads or device access. Mainline frame-start
+remains masked. Actual registration, ring pressure and branch counts
+remain unknown. A branch hit cannot establish a reference drop.
+
+The offline suite passed, including relay acceptance at 7,680 bytes
+and refusal at 7,681. The two BusyBox UFS cases skipped on the host
+passed separately in the isolated ARM64 container. Five additional
+scratch mutations broke selector validation, idle accounting, the cap,
+shared-site indexing and profile checks. Replay caught all five.

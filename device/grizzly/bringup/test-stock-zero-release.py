@@ -34,7 +34,7 @@ def rows(events):
 def replay(exe, events, idle=True, corrupt=False):
     items = list(trace["prefix"])
     for tid, site, value in events:
-        args = () if site in ("rs", "ds", "os") else (value & 0xffffffff,)
+        args = (1,) if site in ("rs", "ds", "os") else (value & 0xffffffff,)
         items.append(trace["te"]("rp_" + site, *args, tid=tid))
     frame = trace["frame"]
     data = frame["idle_trace" if idle else "trace"](items)

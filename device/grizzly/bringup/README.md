@@ -2094,6 +2094,35 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v119 backend release callers
+
+Follow the [v118 checks](#v118-zero-task-release-diagnostics) on the
+fresh v119 boot. The direct console must contain exactly one PC row
+immediately after the last PU or PZ row. Compare both log copies in
+order where available. PC is outside the recovery relay. Never use a
+missing summary as evidence of zero activity. Keep PC out of the
+acquisition, release and zero-task decoders. Preserve all PU and PZ
+rows and their original checks.
+
+Strip only the log prefix and feed the PC row to
+`python3 decode-stock-callers.py`. Check the full 18-site profile,
+both vectors and the combined 96-hit cap. Profile bits indicate valid
+coverage even at zero hits. Counts come from the captured ring.
+A missing or duplicate profile, a miss, an undercount or malformed
+probe data invalidates the frame. An unavailable PC row reports the
+first obstacle and one-based caller ordinal. Reject partial results.
+
+* The pinned D1 `vs_drm.ko` probes read only the selector register
+  at direct call branches. The decoder names the sites. Compare
+  `pc_b` and `pc_c` separately. The second disable branch can run
+  without the first. Include the enable worker, writeback and other
+  branches in the comparison.
+* Idle means the exact D1 idle prefix. Task means a positive task ID.
+  Both describe the interrupted context. Neither establishes who
+  scheduled the work, interrupt identity or a completed helper call.
+  Do not match hits to PU/PZ by count, CPU or timing, infer a dropped
+  reference, or reopen a rejected release comparison.
+
 ### v118 zero-task release diagnostics
 
 Apply the [v116 checks](#v116-backend-power-releases) to the current

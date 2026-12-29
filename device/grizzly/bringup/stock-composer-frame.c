@@ -1509,6 +1509,24 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
             emit(line);
         }
     }
+    if (t->pc_reason) {
+        snprintf(line, sizeof(line), "PC unavailable reason=%s row=%u site=%s end",
+                 t->pc_reason, t->pc_total, te_sites[t->pc_site].name + 4);
+    } else {
+        /* Each count is at most two digits. Include every zero bucket. */
+        _Static_assert(PC_LIMIT < 100 && PC_SITES == 18, "PC summary bounds");
+        char idle_counts[3 * PC_SITES], task_counts[3 * PC_SITES];
+        unsigned a = 0, b = 0;
+        for (unsigned i = 0; i < PC_SITES; ++i) {
+            a += snprintf(idle_counts + a, sizeof(idle_counts) - a, "%s%u",
+                          i ? "," : "", t->pc_idle[i]);
+            b += snprintf(task_counts + b, sizeof(task_counts) - b, "%s%u",
+                          i ? "," : "", t->pc_task[i]);
+        }
+        snprintf(line, sizeof(line), "PC total=%u profile=%05x idle=%s task=%s end",
+                 t->pc_total, t->pc_profile, idle_counts, task_counts);
+    }
+    emit(line);
     if (t->rp_bad || t->rp_task || t->rp_count > COUNT(t->rp)) {
         emit("RP unavailable");
     } else {
