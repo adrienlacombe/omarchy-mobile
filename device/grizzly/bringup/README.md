@@ -1009,6 +1009,15 @@ withdrawal, inactive and failed gets, uncertain publication and
 ambiguous release. The [callback tests](test-dc9x00-vblank.c) check
 replacement, stop and late return. Both run in the display suite.
 
+**Reference-drop evidence.** Run
+`python3 test-dc9x00-pm-drop.py LOCAL_LINUX_REPOSITORY` with a local
+Git checkout or bare repository containing `228a3870510e`. The test
+checks both source hashes before compiling selected functions with
+host substitutes. It is an optional source replay outside the default
+gates. It does not exercise kernel locking or physical power state.
+See the [drop evidence and adapter requirements](../TRIALS-M1.md#offline-runtime-pm-drop-evidence-after-v120)
+before mapping a kernel return to a model completion.
+
 **Persistent DSI0 owner.** [The ownership model](dc9x00-owner-model.h)
 assumes one pinned platform record per physical path before clock
 registration and device publication. Keep the same record, callback

@@ -16661,3 +16661,80 @@ cannot identify which request was canceled. Keep mixed timing
 unavailable and resources pinned. Keep frame-start masked. Next
 check how the mainline model can track separate worker and retained
 obligations across re-enable without using a pending bit as identity.
+
+###### Offline runtime PM drop evidence after v120
+
+**Keep the accounting result separate from the idle or suspend
+result.** The #402 and #403 snapshots use Linux `228a3870510e`.
+The same runtime PM sources are present at `354d0a8ac`. In
+`drivers/base/power/runtime.c:1079–1096,1111–1133,1149–1171`,
+both synchronous put paths decrement first. If users remain, the
+call returns zero without an idle or suspend decision. If the count
+reaches zero, policy runs and can fail after consuming the reference.
+Underflow restores the count and returns `-EINVAL`. An existing runtime
+error after a real decrement can produce the same errno through
+`rpm_check_suspend_allowed` (lines 271–295, 488–518 and 590–595).
+
+The [host replay](bringup/test-dc9x00-pm-drop.py) compiled the pinned
+accounting functions and wrappers with simulated atomics, locks and
+downstream callbacks. Both paths produced these counterexamples.
+
+* Starting at zero, underflow restored zero. Starting at one with a
+  runtime error, the decrement reached zero. Both returned `-EINVAL`.
+* A peer get after the decrement restored the observed count to one.
+  The check returned `-EAGAIN`. A deliberately incorrect second put
+  consumed the peer's reference.
+* A retained worker get and an unrelated peer get gave the same
+  1 → 2 → 1 → 0 history around a temporary get and two puts. Only
+  the first history authorized both puts for the disable caller.
+
+The PM-disabled stubs also normalized resume-and-get to zero without
+taking a usage reference. Require CONFIG_PM. With PM enabled, distinguish
+a successful normalized resume-and-get from a strictly positive
+get-if-active. A failed get_sync still needs separate balancing.
+See `include/linux/pm_runtime.h:261–284,502–552,677–708` and
+`drivers/base/power/runtime.c:1185–1201,1228–1264`.
+
+**Integration contract.** Pin the exact device and owner through
+completion. Under the owner lock reserve one put for an outstanding
+get, keyed by binding, power generation, enable or operation ticket
+and reference kind. Reserve coverage for downstream work before
+calling out. Release the lock for PM. Never use a matching name,
+aggregate counter, PM vote or fence to identify the obligation.
+
+1. For the two pinned synchronous wrappers with PM enabled, a valid
+   nonoverflowing count and an exact unmodified return, every result
+   except `-EINVAL` implies the decrement occurred. This identifies
+   a counter operation only. Attribution still requires the matched
+   get and exclusion of unmatched releases by other users.
+2. Where that invariant also proves underflow impossible, a call
+   that completed consumes one owned reference even on policy error.
+   Otherwise leave `-EINVAL` unresolved unless the same invocation
+   reports the decrement outcome directly. A proposed core helper
+   could return consumed or restored from the existing decrement
+   branch, separately from the downstream status. No extra count
+   sample or driver-side counter modification is needed. This helper
+   does not exist in the reviewed tree.
+3. Record confirmed consumption once. Preserve policy errors and block
+   unsafe progress independently. Restored underflow, missing evidence
+   or conflicting identity requires quarantine and reconciliation,
+   never a speculative retry. An unresolved temporary release keeps
+   the retained one pinned. Drain callbacks, suppliers and hardware
+   independently before allowing power release.
+
+Do not pass a raw PM return to either model completion helper.
+`dc9_vb_put_done` reports acceptance of evidence. Its zero result
+argument means a confirmed drop. `dc9_put_done` also expects a
+disposition but returns status. Neither records a separate PM outcome
+yet. The bridge and PHY sync puts and controller domain sync-suspend
+puts need that distinction at their call sites before error handling
+can be used as evidence. Do not change atomic paths to sleeping calls
+just to obtain a return value.
+
+**Stock limit.** The pinned D1 `vs_drm.ko` helper normalizes errors
+and the first disable put lacks an independent return in v120.
+Linux `include/trace/events/rpm.h:18–45,77–100` has no owner ticket.
+A usage sample may follow a competing get. The idle return trace
+can also precede a further suspend decision (`runtime.c:557–559`).
+Neither saved boot proves an individual drop. Keep frame-start
+masked, the driver unbound and the independent scanout hold pinned.
