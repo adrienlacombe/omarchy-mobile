@@ -16324,3 +16324,37 @@ names in mock tracefs. The 131,027,802-byte payload, NV guard,
 120-second return and mainline frame-start mask remain unchanged.
 No new MMIO reads or device access. Actual idle counts, task text
 and the first blocking condition require an attended capture.
+
+###### Attended v118 zero-task release diagnostics
+
+On 2026-12-29 one approved B attempt at fork revision `08c14ba`
+ran the [v118 collector](bringup/README.md#v118-zero-task-release-diagnostics).
+**Six idle-prefix hits at each of put, raw and norm.** The separate
+diagnostic passed. All nine profile bits were set and the 44 records
+included 12 hits per helper, two per reset boundary and one per
+disable and power-off boundary.
+
+The original release comparison remained unavailable. Its first
+zero task ID was row 6 at rp_put on CPU 0 at 55.740028 s with flags 5.
+As in v117, a task-zero vblank disable mask write on the same CPU
+preceded it by 6 µs. Neither proximity nor equal totals pair events,
+identify a caller or interrupt context, or prove a reference drop.
+
+All four acquisition paths traversed the supplier helper. The third
+again had no new ON vote. The named topology check remained
+unconfirmed. The matching CRTC fence signaled inside IRQ 387.
+Keep resources pinned and mainline frame-start masked.
+
+The direct console matched the trial tag. The new Android DropBox
+entry lacked that early tag but matched the final 64 KiB and all
+137 selected rows, including eight frame rows and both diagnostic
+markers in order. Binder profile was intact. The rescue recovered
+one framing interruption. Both fresh nine-partition backups, both
+vendor boot readbacks and the 131,027,802-byte payload verified.
+The guard covered five parents and nine read-only targets. Timed
+warm return was requested at 120.005813 s. USB observed one fixture.
+Fastboot recorded Volume Down and one B attempt with retries falling
+from three to two. Stock A matched its enforcing D1 baseline. No retry.
+
+Next check offline whether a passive caller-site marker can distinguish
+the disable path independently of task identity and timing.

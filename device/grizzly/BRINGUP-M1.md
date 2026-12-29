@@ -7,8 +7,8 @@
 
 The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v117)
 shows why filtering zero-task releases can hide interruptions. Keep
-mixed release timing unavailable. The offline [v118 build](#v118-zero-task-release-diagnostics)
-counts idle helper hits separately without assigning a caller.
+mixed release timing unavailable. The [v118 trial](#v118-zero-task-release-diagnostics)
+counted six idle hits per helper without assigning a caller.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
@@ -321,8 +321,11 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v118 zero-task release diagnostics
 
+**Closed after one attempt.** The [result](TRIALS-M1.md#attended-v118-zero-task-release-diagnostics)
+preserves the first zero-task rejection alongside separate counts.
+The checklist below is historical.
+
 [Offline verification](TRIALS-M1.md#offline-v118-zero-task-release-diagnostics).
-One attended trial needs separate approval.
 
 1. Run `python3 check-v101-build.py --v118 V117_DIR V118_DIR` in
    bringup. Check the fresh tag, signed ramdisk, AVB, layout and payload.
