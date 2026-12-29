@@ -17048,3 +17048,35 @@ byte for byte after excluding only the new WS line. The 34 accepted
 summaries, 374 refusals and one absent worker kept their classifications.
 The ten-microsecond gap alone cannot establish a common task, a
 specific runtime PM transaction or a physical shutdown.
+
+###### Attended v125 parent suspend comparison
+
+**The parent was already active. No conflicting task was available
+for comparison.** On 2026-12-29 one approved B attempt at fork revision
+`9e1ddac` ran the [sweep comparison](bringup/README.md#v125-parent-suspend-comparison).
+The direct console matched the trial tag. One new Android DropBox
+entry omitted the early tag but matched the last 64 KiB and all 527
+collector rows it retained. Both copies decoded independently to
+`parent-active` with six samples, no stack frames and no shared veto.
+Both contained four suspend sweeps and neither contained WC or WS.
+
+The worker started on CPU 0 at 55.971768 s. The get returned zero
+26 µs later and the worker saw pending set after another 3 µs.
+Cancellation on CPU 1 saw pending clear at +257 µs. The second sweep
+began at +292 µs, 266 µs after the get returned. In contrast, the
+[v124 sweep](#attended-v124-first-worker-conflict) overlapped the get.
+There is no task equality or mismatch result for either trial.
+
+All four independent supplier paths passed in both copies. The first,
+second and fourth had an ON vote. All 37 vblank events passed caller
+checks without timestamp ties. All 12 raw and 12 normalized PM returns
+were zero. Worker supplier attribution and individual drops remain
+unproven. Keep the independent hold pinned and frame-start masked.
+
+Both fresh nine-partition backups passed phone-side and independent
+host verification. Both vendor boot readbacks and the 131,027,802-byte
+payload verified. The NV guard covered five parents and nine read-only
+targets. Binder profile was intact. Timed warm return was requested
+at 120.006264 s. Fastboot recorded Volume Down and one B attempt with
+retries falling from three to two. Stock A returned to its enforcing
+D1 baseline. Retain the previous standalone backup pending a comparison.

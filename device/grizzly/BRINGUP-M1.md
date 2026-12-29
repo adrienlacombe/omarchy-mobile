@@ -5,13 +5,14 @@
 
 ## Where it stands
 
-The [v124 trial](#v124-first-worker-conflict) recorded a suspended
-status for the display parent 10 µs after the suspend sweep ended.
-The worker get succeeded in 2,373 µs. All four independent supplier
-paths passed. The [offline replay](TRIALS-M1.md#offline-parent-suspend-replay-after-v124)
-reproduced the same records with different tasks.
-[v125](#v125-parent-suspend-comparison) compares numeric task IDs
-while preserving the [worker rejection](TRIALS-M1.md#offline-cross-task-replay-after-v123).
+The [v125 worker](#v125-parent-suspend-comparison) found the parent
+already active. Its get returned in 26 µs, 266 µs before the second
+suspend sweep began. No conflicting event was available for a task
+comparison. The [v124 trial](#v124-first-worker-conflict) recorded
+a parent suspended status 10 µs after the sweep ended during the get.
+The [offline replay](TRIALS-M1.md#offline-parent-suspend-replay-after-v124)
+reproduced that timing with different tasks. Keep worker attribution
+unavailable in both cases.
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
@@ -353,7 +354,9 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v125 parent suspend comparison
 
-**Built offline.** The [sweep comparison](bringup/README.md#v125-parent-suspend-comparison)
+**Closed after one attempt.** See the [attended result](TRIALS-M1.md#attended-v125-parent-suspend-comparison).
+
+The [sweep comparison](bringup/README.md#v125-parent-suspend-comparison)
 uses existing suspend and PM records. Only the tagged collector changed
 in the 46-entry inventory. The repeat build, AVB, layout and archived
 vendor boot comparison passed. Probe scripts and register access are unchanged.
