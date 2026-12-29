@@ -16215,3 +16215,36 @@ sites. Mainline frame-start stays masked.
 Only an attended capture can show whether the ring is empty, the
 collector rejects an event, or complete calls survive. The old v116
 marker alone cannot distinguish these outcomes. No phone access.
+
+###### Attended v117 backend release diagnostics
+
+On 2026-12-29 one approved B attempt at fork revision `15ec21a`
+ran the [v117 collector](bringup/README.md#backend-release-diagnostics-after-v116).
+**The first rejection was a zero task ID at rp_put.** Row 6 was
+on CPU 1 at 55.760030 s with flags 5 (asynchronous). A vblank
+disable mask write with task ID zero on CPU 1 preceded it by 6 µs.
+This supports the disable hypothesis but cannot identify the caller
+or retroactively classify v116.
+
+All nine profile bits were set. The ring had 11 hits at each helper
+site, two per reset boundary and one per disable and power-off
+boundary, 41 records in total. The decoder refused the joint timing
+comparison. Counts cannot pair calls, returns or acquired references.
+All four acquisition stacks independently traversed the DSI0 supplier
+path. The third get again lacked a new ON vote. The matching CRTC
+fence signaled inside IRQ 387. Keep resources pinned and mainline
+frame-start masked.
+
+The direct console matched the trial tag. The new Android DropBox
+entry lacked that early tag but matched the final 64 KiB, 128
+diagnostic rows and eight frame rows. Binder profile was intact.
+The rescue transport recovered one framing interruption. Both fresh
+nine-partition backups, both vendor boot readbacks and the
+131,027,802-byte payload verified. The guard covered five parents and
+nine read-only targets. Timed warm return was requested at 120.005084 s.
+USB observed one fixture. Fastboot recorded Volume Down and one B
+attempt with retries falling from three to two. Stock A matched
+its enforcing D1 baseline. No retry.
+
+Next evaluate a separate diagnostic stream for task-zero activity
+offline. Do not assign releases to a task by CPU or proximity.

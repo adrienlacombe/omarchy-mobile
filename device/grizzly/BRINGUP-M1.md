@@ -315,6 +315,10 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v117 backend release diagnostics
 
+**Closed after one attempt.** The [result](TRIALS-M1.md#attended-v117-backend-release-diagnostics)
+identifies a zero task ID at the sixth release record. Release
+ownership remains unresolved. The checklist below is historical.
+
 [Offline build](TRIALS-M1.md#offline-v117-backend-release-diagnostics).
 One attended trial requires separate approval. The goal is to explain
 an unavailable release stream or record complete release calls.
