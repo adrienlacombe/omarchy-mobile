@@ -16358,3 +16358,46 @@ from three to two. Stock A matched its enforcing D1 baseline. No retry.
 
 Next check offline whether a passive caller-site marker can distinguish
 the disable path independently of task identity and timing.
+
+###### Offline caller-site investigation after v118
+
+The pinned D1 `vs_drm.ko` has 18 direct calls to `dc_be_power_put`
+in its ARM64 call relocations. Eight select the asynchronous form
+(flags 5 at the runtime helper), ten the synchronous form (4).
+Only the first rejected put in v118 carries flags. The six idle hits
+need not share a caller or even a selector.
+
+**The disable callback can issue two asynchronous puts.** In
+`vs_crtc_disable_vblank` a positive get-if-active result leads through
+the disable callback to the first call at +0x9c and then the second
+at +0xa8. A nonpositive result skips the callback and first call but
+can still reach the second. The instruction at +0xa0 is a join and
+cannot prove the first call returned. Cancellation can skip both.
+Other asynchronous sites include the enable worker, writeback IRQ
+disable, unbind and diagnostic paths. The two retained idle mask
+writes in v118 cannot account for individual puts. The repeated
+6 µs separation in v117 and v118 remains a clue only.
+
+**Next passive test.** Observe execution at the call instructions
+themselves, before the branch. Sample only the selector in w1.
+The live link register at the existing runtime put probe has already
+been changed by an internal call. Avoid address, stack and pointer
+capture. Cover both selectors, reusing the three existing reset,
+atomic-disable and power-off call sites without changing their PU
+semantics. Check selectors against the pinned module. Keep an
+independent bounded count per site split by exact idle prefix and
+positive task, with separate profile coverage and the first obstacle.
+Distinguish a registered site with zero ring hits from missing
+coverage. Fail closed on unknown prefixes, selector mismatch, loss,
+misses, duplicate or absent profile rows, undercounts and overflow.
+Keep the summary direct-only and outside PU/PZ ordinals and relay.
+
+A local LLVM relocation audit and mock tracefs rendering with the
+v118 writer gave 171 unique targets for eight extra asynchronous sites
+and 178 for full coverage with 15 additions. This checks table wiring
+only. Live registration, ring pressure and exact task text remain
+untested. A site hit identifies the immediate branch reached, never
+the interrupted task as initiator, the enclosing IRQ, a particular
+helper return or a reference drop. Preserve the mixed timing refusal
+even if all counts agree. No collector changes, new MMIO reads or
+device access. Keep resources pinned and frame-start masked.

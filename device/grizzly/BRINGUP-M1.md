@@ -9,6 +9,9 @@ The [v117 replay](TRIALS-M1.md#offline-zero-task-release-investigation-after-v11
 shows why filtering zero-task releases can hide interruptions. Keep
 mixed release timing unavailable. The [v118 trial](#v118-zero-task-release-diagnostics)
 counted six idle hits per helper without assigning a caller.
+The [caller audit](TRIALS-M1.md#offline-caller-site-investigation-after-v118)
+found two distinct vblank-disable calls. Trace direct call sites
+before attributing any idle activity to that path.
 Keep resources pinned and frame-start masked.
 
 The offline [registration model](TRIALS-M1.md#offline-registration-ownership-after-v115)
