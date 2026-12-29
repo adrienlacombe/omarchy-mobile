@@ -16943,3 +16943,40 @@ Stock A returned to its enforcing D1 baseline.
 
 Next replay cross-task interference and bound the first conflicting
 event by role, operation and time without admitting it to the worker.
+
+###### Offline cross-task replay after v123
+
+Both saved copies place cancellation 403 µs into the 4,149 µs worker
+get. The stock parent resume marker from D1 `vs_drm.ko` is on the
+worker's task and CPU at +4,015 µs. It is the last retained panel
+history row. Fifteen later rows were clipped, so this history cannot
+establish callback completion. The reset and enable decoder still
+accepts all four independent supplier paths.
+
+The second display suspend sweep on another task started 106 µs
+before the worker and ended 1,388 µs into the get. The task that
+queued the worker also reached a lane check at +179 µs and the
+commit tail at +211 µs on CPU 5. Neither overlap identifies the
+conflicting record. Replaying a concurrent suspend sweep with the
+cancellation marker preserved worker acceptance. Adding a parent
+suspend return from the sweep task triggered rejection.
+
+In the v123 collector a different task ID rejects a runtime PM record
+before its operation is parsed. Even an idle return ignored on the
+worker task is sufficient on another task. A cancellation marker alone
+did not reject the synthetic get. With cancellation removed, inserting
+a foreign PM record still rejected it. Events outside the bracket did
+not cause that rejection.
+
+Twenty-four synthetic histories produced identical VO and WR lines.
+They cover two possible supplier outcomes, four different foreign
+records and placement before, after or on both sides of cancellation.
+The same final count of 28 is possible with different sibling paths.
+The count and three matched stack frames cannot recover the supplier
+outcome or establish that cancellation caused the mismatch.
+
+The [v124 diagnostic](bringup/README.md#v124-first-worker-conflict)
+keeps the first foreign observation separate. In 361 replay cases,
+removing only the extra WC line left the output byte-identical to
+v123. All 26 successful summaries, 334 refusals and one absent worker
+kept their original classification.

@@ -59,6 +59,8 @@ gate 'backend put decoder' python3 test-stock-puts.py
 gate 'release timing comparison' python3 test-stock-release-window.py
 gate 'vblank cancellation replay' python3 test-vblank-cancellation.py
 gate 'active parent replay' python3 test-stock-active-parent.py
+gate 'worker interference replay' python3 test-stock-worker-conflict.py
+gate 'worker conflict detail' python3 test-stock-wc-trace.py
 gate 'worker resume decoder' python3 test-stock-worker.py
 gate 'worker resume replay' python3 test-stock-worker-trace.py
 gate 'vblank ownership collector' python3 test-stock-vblank-trace.py

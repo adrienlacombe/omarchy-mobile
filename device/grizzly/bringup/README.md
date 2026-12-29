@@ -2201,6 +2201,43 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v124 first worker conflict
+
+Start with the [worker capture checks](#v122-worker-resume). Use the
+normal decoder for success and [diagnostic mode](#v123-worker-rejection-diagnostics)
+for a refusal. Only an `rpm-task` refusal can have a WC line immediately
+after WR. Require matching copies where available. From that one capture,
+strip log prefixes and pipe every VO, WR and WC line in original order to
+`python3 decode-stock-worker.py --conflict`. Exclude the optional PO line.
+This direct-console detail adds no recovery relay records.
+
+WC describes the first conflicting runtime PM record inside the worker
+get. The timestamp is in boot microseconds. The CPU and task class
+describe the interrupted context. Only an exact idle prefix yields
+`idle`. A positive foreign task is `other`. Neither identifies the
+initiator. An invalid zero prefix or out-of-range CPU suppresses the
+detail without allowing a later event to replace it. The prior count
+is the number of selected worker samples already recorded. The foreign
+event never enters the worker sequence or the four reset and enable
+windows.
+
+Roles B and D denote backend and parent, 0–3 the indexed domains,
+H the DSI host, Y the PHY and M the display SMMU. E is a resume entry.
+R, A, P and D describe resuming, active, suspending and suspended
+status. X, I and S denote resume, idle and suspend returns. Unrecognized
+records use a question mark for both fields. No raw device string,
+symbol or return address is copied.
+
+The timing decoder requires one successful worker get with a pending
+check, strict interior time and no tie with any VO event. A clipped,
+missing or inconsistent WC leaves the refusal intact. Never infer
+causation, supplier activation, pairing or a reference drop from it.
+
+Run `python3 test-stock-worker-conflict.py` for the ambiguous histories.
+Pass the private work directory as its only argument to recheck the two
+v123 copies. Run `python3 test-stock-wc-trace.py` for the collector and
+`python3 test-stock-worker.py` for strict decoder tests.
+
 ### v123 worker rejection diagnostics
 
 Run `python3 test-stock-active-parent.py` for the two-cycle regression.

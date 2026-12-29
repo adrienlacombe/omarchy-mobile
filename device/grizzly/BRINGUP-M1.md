@@ -11,6 +11,9 @@ Cancellation overlapped the get. Its relationship to the conflicting
 event remains unknown. The shared stack veto stayed clear, unlike
 the possible [v122 rejection path](TRIALS-M1.md#offline-active-parent-replay-after-v122).
 All four independent supplier paths passed. Worker attribution remains open.
+The [cross-task replay](TRIALS-M1.md#offline-cross-task-replay-after-v123)
+reproduced the refusal with or without cancellation. [v124](#v124-first-worker-conflict)
+records the first conflicting event separately.
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
@@ -349,6 +352,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v124 first worker conflict
+
+**Built offline.** The [first conflict record](bringup/README.md#v124-first-worker-conflict)
+uses existing runtime PM events. Only the tagged collector changed
+in the 46-entry inventory. The repeat build, AVB, layout and archived
+vendor boot comparison passed. No probe or register access changed.
+
+1. In bringup, run `python3 check-v101-build.py --v124 V123_DIR V124_DIR`.
+   Confirm the tag, manifest, D1 kernel and 131,027,802-byte payload.
+2. With separate approval for one attended attempt, apply
+   [all preconditions](#before-every-trial) and steps 2–4 of the
+   [v104 runbook](#v104-runbook) with the corrected rescue and v124.
+   Recheck 20 GB free. Verify all nine partitions independently in
+   both fresh backups. Preserve the NV guard, 120-second return
+   and mainline frame-start mask.
+3. Return to verified stock A. Compare copies and check all four
+   independent paths. For a task rejection, compare the first conflict
+   with the worker bracket and any cancellation. Report missing detail
+   or ambiguous ordering explicitly. Keep the independent hold pinned.
 
 ## v123 worker rejection diagnostics
 

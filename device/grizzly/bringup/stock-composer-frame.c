@@ -105,7 +105,14 @@ struct rpm_row {
 
 /* A single direct-only worker bracket, separate from the reset/enable
  * ledger. Keep every selected sibling until the nesting check succeeds. */
+struct worker_conflict {
+    bool seen, idle;
+    unsigned us, cpu, prior;
+    char role, op;
+};
+
 struct worker_resume {
+    struct worker_conflict conflict;
     struct entry_stack entry;
     struct rpm_sample samples[8 + 7 * 4]; /* backend, parent and seven supplier groups */
     int tid;
@@ -782,7 +789,7 @@ static bool rpm_return_site(const char **cursor, bool *resume)
     return true;
 }
 
-static bool rpm_note(struct window *w, const struct record *r)
+static bool rpm_parse(const struct record *r, struct rpm_sample *out, bool conflict)
 {
     static const char *const names[] = {
         DISPLAY_IRQ_NAME, "f600000.dc9x00", "genpd:0:f600000.dc9x00",
@@ -790,11 +797,6 @@ static bool rpm_note(struct window *w, const struct record *r)
         "genpd:3:f600000.dc9x00", "f7d8000.dsi2host",
         "f7c0000.dw_mipi_cdphy", "f190000.disp_smmu",
     };
-    bool worker = !w->rm_tid && w->wr.open;
-    if (!w->rm_tid && !worker)
-        return true;
-    if (r->tid != (worker ? w->wr.tid : w->rm_tid))
-        return false;
     const char *p = r->data;
     bool returning = !strcmp(r->event, "rpm_return_int"), resume = false;
     if (returning && !rpm_return_site(&p, &resume))
@@ -815,9 +817,7 @@ static bool rpm_note(struct window *w, const struct record *r)
         p += 4;
         if (!rpm_number(&p, 10, &sample.value) || strcmp(p, "\n"))
             return false;
-        if (!resume)
-            return true;
-        sample.kind = 'X';
+        sample.kind = resume ? 'X' : !strncmp(r->data, "rpm_idle", 8) ? 'I' : 'S';
     } else if (!strcmp(r->event, "rpm_resume")) {
         static const char *const keys[] = {
             "flags-", "cnt-", "dep-", "auto-", "p-", "irq-", "child-",
@@ -846,11 +846,57 @@ static bool rpm_note(struct window *w, const struct record *r)
             sample.kind = 'R';
         else if (!strcmp(p, "status=RPM_ACTIVE\n"))
             sample.kind = 'A';
+        else if (conflict && !strcmp(p, "status=RPM_SUSPENDING\n"))
+            sample.kind = 'P';
+        else if (conflict && !strcmp(p, "status=RPM_SUSPENDED\n"))
+            sample.kind = 'D';
         else
             return false;
     } else {
         return false;
     }
+    *out = sample;
+    return true;
+}
+
+/* A foreign return vetoes the worker even if a same-task idle or
+ * suspend return would be ignored. Never add it to either ledger. */
+static void wr_conflict(struct worker_resume *wr, const struct record *r)
+{
+    struct worker_conflict *c = &wr->conflict;
+    if (c->seen)
+        return;
+    c->seen = true;
+    if ((!r->tid && !r->idle_prefix) || r->cpu > 7)
+        return;
+    c->us = (unsigned)(r->time * 1000000 + 0.5);
+    c->cpu = r->cpu;
+    c->idle = r->idle_prefix;
+    c->prior = wr->count;
+    struct rpm_sample sample;
+    if (rpm_parse(r, &sample, true)) {
+        c->role = sample.role;
+        c->op = sample.kind;
+    } else {
+        c->role = c->op = '?';
+    }
+}
+
+static bool rpm_note(struct window *w, const struct record *r)
+{
+    bool worker = !w->rm_tid && w->wr.open;
+    if (!w->rm_tid && !worker)
+        return true;
+    if (r->tid != (worker ? w->wr.tid : w->rm_tid)) {
+        if (worker)
+            wr_conflict(&w->wr, r);
+        return false;
+    }
+    struct rpm_sample sample;
+    if (!rpm_parse(r, &sample, false))
+        return false;
+    if (sample.kind == 'I' || sample.kind == 'S')
+        return true;
     if (worker) {
         if (w->wr.count == COUNT(w->wr.samples)) {
             wr_fail(&w->wr, "limit");
@@ -953,6 +999,12 @@ static void report_worker(const struct window *w, void (*emit)(const char *))
         snprintf(note, sizeof(note), "WR unavailable reason=%s n=%u stack=%u shared=%u end",
                  reason, wr->count, wr->entry.matched, (unsigned)w->entry_bad);
         emit(note);
+        const struct worker_conflict *c = &wr->conflict;
+        if (!strcmp(reason, "rpm-task") && c->role) {
+            snprintf(note, sizeof(note), "WC us=%u cpu=%u task=%s role=%c op=%c prior=%u end",
+                     c->us, c->cpu, c->idle ? "idle" : "other", c->role, c->op, c->prior);
+            emit(note);
+        }
         return;
     }
     char seq[12 * 4 + 1] = {0}, line[136];

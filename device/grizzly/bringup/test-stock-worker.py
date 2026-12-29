@@ -85,6 +85,64 @@ def exercise_diagnostic():
     print("Worker rejection reasons, bounds, clipping and strict mode separation passed")
 
 
+def exercise_conflict():
+    conflict = module["conflict"]
+    wr = "WR unavailable reason=rpm-task n=28 stack=3 shared=0 end"
+    wc = "WC us=121 cpu=1 task=idle role=B op=I prior=4 end"
+    rows = capture(events, wr) + [wc]
+    result = conflict(iter(rows))
+    assert result["conflict"] == dict(us=121, cpu=1, task="idle", role="B", op="I", prior=4)
+    assert (result["tid"], result["begin_us"], result["end_us"], result["pending"]) == (123, 100, 200, 0)
+    assert [e["us"] for e in result["disable_observations"]] == [120]
+    assert result["causal_link"] == "unproven"
+    assert diagnostic([wr]).items() <= result.items()
+    reject(rows)
+    reject(rows, diagnostic)
+    for args in ([], ["--diagnostic"], ["--diagnostic", "--conflict"]):
+        refused = cli(rows, *args)
+        assert refused.returncode and not refused.stdout
+    good = cli(rows, "--conflict")
+    assert good.returncode == 0 and json.loads(good.stdout) == result
+
+    for role in "BD0123HYM":
+        for op in "ERAXISPD":
+            note = wc.replace("role=B op=I", f"role={role} op={op}")
+            event = conflict(rows[:-1] + [note])["conflict"]
+            assert (event["role"], event["op"]) == (role, op)
+    unknown = "WC us=101 cpu=7 task=other role=? op=? prior=0 end"
+    assert conflict(rows[:-2] + [wr.replace("n=28 stack=3", "n=0 stack=0"), unknown])[
+        "conflict"]["role"] == "?"
+    for i in range(len(wc)):
+        reject(rows[:-1] + [wc[:i]], conflict)
+    for old, new in (("121", "0121"), ("121", "１２１"), ("121", "0"), ("121", "99"),
+                     ("121", "100"), ("121", "120"), ("121", "160"), ("121", "200"),
+                     ("121", "201"), ("121", "120000000"), ("cpu=1", "cpu=8"),
+                     ("cpu=1", "cpu=01"), ("idle", "worker"), ("role=B", "role=4"),
+                     ("op=I", "op=N"), ("op=I", "op=?"), ("role=B", "role=?"),
+                     ("prior=4", "prior=29"), ("prior=4", "prior=04"), ("prior=4", "prior=-1"),
+                     ("prior=4", "prior=４"), ("WC ", " WC "), ("end", "end ")):
+        reject(rows[:-1] + [wc.replace(old, new)], conflict)
+    for lines in ([], [wc], rows[1:], rows[:-1], rows+[wc], rows+[""], rows[:-2]+[wc, wr],
+                  rows[:-1]+[wr, wc], rows[:-2]+[summary, wc], rows[:-3]+[wr, wc],
+                  rows[:-2]+[wr.replace("rpm-task", "rpm-format"), wc], rows[:-1]+[wc, summary]):
+        reject(lines, conflict)
+    for i in (1, 4, 5):
+        us, tid, site, value = events[i]
+        for replacement in ([], [(us, 124, site, value)], [(us-1, tid, site, value), events[i]]):
+            reject(capture(events[:i] + replacement + events[i+1:], wr) + [wc], conflict)
+    clean = [events[1], events[4], (210, 123, "vo_pending", 1)]
+    reject(capture([(us, 0, site, value) for us, _, site, value in clean], wr) + [wc], conflict)
+    reject(capture([clean[0], (200, 123, "vo_get", 1), clean[2]], wr) + [wc], conflict)
+    reject(capture([events[0]] * 2 + clean, wr) + [wc], conflict)
+    maximum = clean[:1] + [(101+i, 0, "vo_cancel", 0) for i in range(61)] + clean[1:]
+    last = wc.replace("121", "199").replace("prior=4", "prior=36")
+    full = capture(maximum, wr.replace("n=28", "n=36")) + [last]
+    assert conflict(full)["conflict"]["prior"] == 36
+    reject(full + [last], conflict)
+    reject(full[:-1] + [last.replace("36", "37")], conflict)
+    print("Worker conflict-only diagnostics, strict timing, operations and refusal checks passed")
+
+
 def exercise():
     rows = capture(events)
     report = decode(iter(rows))
@@ -142,3 +200,4 @@ def exercise():
 if __name__ == "__main__":
     exercise()
     exercise_diagnostic()
+    exercise_conflict()

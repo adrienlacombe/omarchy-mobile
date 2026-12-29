@@ -57,7 +57,7 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--v104", "--v105", "--v106", "--v107", "--v108", "--v110", "--v111", action="store_true", help="require both collector and probe script changes from the previous fixture")
     mode.add_argument("--v112", "--v113", "--v114", "--v115", "--v116", "--v119", "--v120", action="store_true", help="require the reviewed D1 boot image and both collector and probe changes")
-    mode.add_argument("--v117", "--v118", "--v121", "--v122", "--v123", action="store_true",
+    mode.add_argument("--v117", "--v118", "--v121", "--v122", "--v123", "--v124", action="store_true",
                       help="require the reviewed D1 boot image and only a collector change")
     parser.add_argument("old", type=Path)
     parser.add_argument("new", type=Path)
