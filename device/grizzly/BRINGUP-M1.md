@@ -20,6 +20,8 @@ The [offline replay](TRIALS-M1.md#offline-cancellation-replay-after-v120)
 found three cancellation timings compatible with v119's caller counts.
 The [mainline model](bringup/dc9x00-vblank-model.h) tracks worker and
 retained references by enable ticket across cancellation and re-enable.
+A positive temporary disable get adds a separate obligation that must
+settle before the retained put. See the [model limits](bringup/README.md#shared-scanout-ownership).
 Individual reference drops on stock remain unproven.
 Keep resources pinned and frame-start masked.
 

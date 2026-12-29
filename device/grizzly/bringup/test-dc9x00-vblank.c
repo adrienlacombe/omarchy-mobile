@@ -1,70 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /* Serialized lock boundaries. PM calls and worker dispatch are simulated. */
-#include "test-dc9x00-fence.h"
-#include "dc9x00-vblank-model.h"
-
-#ifdef NDEBUG
-#error "Vblank schedules require assertions"
-#endif
-
-typedef unsigned long long token;
-
-static int trigger(void *data, token id)
-{
-	(void)data;
-	(void)id;
-	assert(0);
-	return -EIO;
-}
-
-static void send(void *data, struct drm_pending_vblank_event *e, enum dc9_result result)
-{
-	(void)data;
-	(void)e;
-	(void)result;
-	assert(0);
-}
-
-static const struct dc9_ops ops = { .trigger = trigger, .send = send };
-static const struct dc9_prereqs proven = { 1, 1, 1, 1, 1, 1, 1 };
-
-static token setup(struct dc9_owner *o, struct dc9_mapping *next)
-{
-	token b = dc9_bind(o, 1, 0), lease = dc9_join(o, b, 7);
-
-	assert(b && lease);
-	o->scan.flip.ops = &ops;
-	next->mapped = 1;
-	assert(!dc9_acquire(&o->scan, lease, DC9_COLD_ENABLE, &proven, 0, next));
-	assert(!dc9_vb_busy(&o->scan));
-	return o->scan.pipe.generation;
-}
-
-static token queue(struct dc9_scanout *s, token g)
-{
-	token id = dc9_vb_queue(s, s->lease, g);
-
-	assert(id && dc9_vb_busy(s));
-	assert(!dc9_vb_queue(s, s->lease, g));
-	assert(dc9_vb_publish(s, g, id, 1));
-	assert(!dc9_vb_publish(s, g, id, 1));
-	return id;
-}
-
-static void release_ref(struct dc9_scanout *s, token g, token id, enum dc9_vb_phase kind)
-{
-	enum dc9_vb_phase other = kind == DC9_VB_WORKER ? DC9_VB_RETAINED : DC9_VB_WORKER;
-
-	assert(!dc9_vb_put_begin(s, g, id, other));
-	assert(!dc9_vb_put_done(s, g, id, kind, 0));
-	assert(dc9_vb_put_begin(s, g, id, kind));
-	assert(!dc9_vb_put_begin(s, g, id, kind));
-	assert(!dc9_vb_put_done(s, g, id, other, 0));
-	assert(!dc9_vb_put_done(s, g + 1, id, kind, 0));
-	assert(dc9_vb_put_done(s, g, id, kind, 0));
-	assert(!dc9_vb_put_done(s, g, id, kind, 0));
-	assert(!dc9_vb_put_begin(s, g, id, kind));
-}
+#include "test-dc9x00-vblank-fixture.h"
 
 /* Insert disable before dispatch, during the get, before the locked
  * decision or after retention. Run the replacement before settling A.
@@ -372,8 +308,57 @@ static void publication_stop(int ran)
 	assert(!dc9_vb_busy(s) && dc9_drain_begin(s, g));
 }
 
+/* Disable can use the temporary reference only before a replacement.
+ * The publisher and enable worker may still be returning independently.
+ */
+static void disable_callback(int cut)
+{
+	struct dc9_owner o = { 0 };
+	struct dc9_mapping next = { 0 };
+	struct dc9_scanout *s = &o.scan;
+	token g = setup(&o, &next), a = dc9_vb_queue(s, s->lease, g), b;
+
+	assert(a && dc9_vb_start(s, g, a) && dc9_vb_got(s, g, a, 0));
+	assert(dc9_vb_retain(s, g, a) && dc9_vb_temp_begin(s, g, a));
+	assert(!dc9_vb_temp_enter(s, g, a));
+	if (cut == 0) {
+		b = queue(s, g);
+		assert(dc9_vb_disable(s, g, b) && dc9_vb_cancelled(s, g, b));
+	}
+	assert(dc9_vb_temp_got(s, g, a, 1));
+	assert(!dc9_vb_temp_leave(s, g, a));
+	if (cut == 1) {
+		b = dc9_vb_queue(s, s->lease, g);
+		assert(b && dc9_vb_publish(s, g, b, 0));
+	}
+	if (cut >= 2) {
+		assert(dc9_vb_temp_enter(s, g, a));
+		assert(!dc9_vb_temp_enter(s, g, a));
+		assert(!dc9_vb_queue(s, s->lease, g));
+		assert(!dc9_vb_temp_leave(s, g + 1, a));
+		assert(!dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
+		assert(!dc9_vb_put_begin(s, g, a, DC9_VB_RETAINED));
+		if (cut == 3)
+			assert(dc9_owner_done(s, g, -ECANCELED) < 0);
+		assert(dc9_vb_temp_leave(s, g, a));
+		assert(!dc9_vb_temp_leave(s, g, a));
+	}
+	assert(!dc9_vb_temp_enter(s, g, a));
+	assert(dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
+	assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, 0));
+	assert(!dc9_vb_temp_enter(s, g, a));
+	release_ref(s, g, a, DC9_VB_RETAINED);
+	assert(dc9_vb_busy(s) && dc9_vb_exit(s, g, a));
+	assert(dc9_vb_busy(s) && dc9_vb_publish(s, g, a, 1));
+	assert(!dc9_vb_busy(s) && next.pinned);
+	if (cut == 3)
+		assert(dc9_drain_begin(s, g));
+}
+
 int main(void)
 {
+	for (int cut = 0; cut < 4; cut++)
+		disable_callback(cut);
 	publication_stop(0);
 	publication_stop(1);
 	for (int cut = 0; cut < 3; cut++)

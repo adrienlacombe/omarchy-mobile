@@ -39,11 +39,17 @@ static inline unsigned long long dc9_vb_queue(struct dc9_scanout *s,
 
 		if (!v->id)
 			free_slot = v;
-		else if (!v->disabled)
+		else if (!v->disabled || v->temp == DC9_TEMP_CALLBACK)
 			return 0;
 	}
 	if (!free_slot)
 		return 0;
+	/* Never revive an old disable callback, even if publication of
+	 * the replacement fails or its entire lifetime ends first.
+	 */
+	for (int i = 0; i < 2; i++)
+		if (s->vb[i].id)
+			s->vb[i].superseded = 1;
 	free_slot->id = ++s->domain->serial;
 	return free_slot->id;
 }
@@ -51,7 +57,7 @@ static inline unsigned long long dc9_vb_queue(struct dc9_scanout *s,
 static inline void dc9_vb_reap(struct dc9_vblank *v)
 {
 	if (v->publication == DC9_VB_PUBLISHED && v->exited &&
-	    v->phase == DC9_VB_RELEASED)
+	    v->phase == DC9_VB_RELEASED && v->temp == DC9_TEMP_NONE)
 		*v = (struct dc9_vblank){0};
 }
 
@@ -165,12 +171,75 @@ static inline int dc9_vb_exit(struct dc9_scanout *s, unsigned long long gen,
 	return 1;
 }
 
+/* Alternative to plain disable. Claim the retained ticket and reserve
+ * get-if-active under one lock before dropping it for the PM call.
+ */
+static inline int dc9_vb_temp_begin(struct dc9_scanout *s, unsigned long long gen,
+				    unsigned long long id)
+{
+	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
+
+	if (!v || v->phase != DC9_VB_RETAINED || v->disabled || v->putting ||
+	    v->temp != DC9_TEMP_NONE || !dc9_vb_live(s))
+		return 0;
+	v->disabled = 1;
+	v->temp = DC9_TEMP_GETTING;
+	return 1;
+}
+
+/* A positive result owes a distinct put, even after stop or replacement.
+ * Neither an inactive device nor a failed get supplies a temporary ref.
+ */
+static inline int dc9_vb_temp_got(struct dc9_scanout *s, unsigned long long gen,
+				  unsigned long long id, int result)
+{
+	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
+
+	if (!v || v->temp != DC9_TEMP_GETTING)
+		return 0;
+	v->temp = result > 0 ? DC9_TEMP_HELD : DC9_TEMP_NONE;
+	return 1;
+}
+
+/* Optional simulated use. Replacement closes entry permanently. A
+ * callback already admitted must return before either put or re-enable.
+ */
+static inline int dc9_vb_temp_enter(struct dc9_scanout *s, unsigned long long gen,
+				    unsigned long long id)
+{
+	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
+
+	if (!v || v->temp != DC9_TEMP_HELD || v->superseded || !dc9_vb_live(s))
+		return 0;
+	v->temp = DC9_TEMP_CALLBACK;
+	return 1;
+}
+
+static inline int dc9_vb_temp_leave(struct dc9_scanout *s, unsigned long long gen,
+				    unsigned long long id)
+{
+	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
+
+	if (!v || v->temp != DC9_TEMP_CALLBACK)
+		return 0;
+	v->temp = DC9_TEMP_RETURNED;
+	return 1;
+}
+
 static inline int dc9_vb_put_begin(struct dc9_scanout *s, unsigned long long gen,
 				   unsigned long long id, enum dc9_vb_phase kind)
 {
 	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
 
-	if (!v || (kind != DC9_VB_WORKER && kind != DC9_VB_RETAINED) ||
+	if (!v)
+		return 0;
+	if (kind == DC9_VB_TEMP) {
+		if (v->temp != DC9_TEMP_HELD && v->temp != DC9_TEMP_RETURNED)
+			return 0;
+		v->temp = DC9_TEMP_PUTTING;
+		return 1;
+	}
+	if (v->temp != DC9_TEMP_NONE || (kind != DC9_VB_WORKER && kind != DC9_VB_RETAINED) ||
 	    v->phase != kind || v->putting || (!v->disabled && !s->pipe.stopping))
 		return 0;
 	v->putting = 1;
@@ -183,7 +252,22 @@ static inline int dc9_vb_put_done(struct dc9_scanout *s, unsigned long long gen,
 {
 	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
 
-	if (!v || !v->putting || v->phase != kind || kind == DC9_VB_UNCERTAIN)
+	if (!v)
+		return 0;
+	if (kind == DC9_VB_TEMP) {
+		if (v->temp != DC9_TEMP_PUTTING)
+			return 0;
+		if (result) {
+			/* Preserve the retained debt. Never retry either drop. */
+			v->temp = DC9_TEMP_UNCERTAIN;
+			s->domain->blocked = 1;
+			dc9_stop(s, gen, DC9_DISABLED);
+		} else {
+			v->temp = DC9_TEMP_NONE;
+		}
+		return 1;
+	}
+	if (!v->putting || v->phase != kind || kind == DC9_VB_UNCERTAIN)
 		return 0;
 	v->putting = 0;
 	if (result)

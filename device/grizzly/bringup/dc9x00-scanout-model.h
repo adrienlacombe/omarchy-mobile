@@ -89,18 +89,26 @@ struct dc9_backend {
  */
 enum dc9_vb_phase {
 	DC9_VB_RESERVED, DC9_VB_GETTING, DC9_VB_WORKER, DC9_VB_RETAINED,
-	DC9_VB_RELEASED, DC9_VB_UNCERTAIN
+	DC9_VB_RELEASED, DC9_VB_UNCERTAIN,
+	DC9_VB_TEMP /* put selector only, never the primary phase */
 };
 
 enum dc9_vb_publication {
 	DC9_VB_PUBLISHING, DC9_VB_PUBLISHED, DC9_VB_UNKNOWN
 };
 
+/* Separately owed while the primary phase stays RETAINED. */
+enum dc9_vb_temp_state {
+	DC9_TEMP_NONE, DC9_TEMP_GETTING, DC9_TEMP_HELD, DC9_TEMP_CALLBACK,
+	DC9_TEMP_RETURNED, DC9_TEMP_PUTTING, DC9_TEMP_UNCERTAIN
+};
+
 struct dc9_vblank {
 	unsigned long long id;
 	enum dc9_vb_phase phase;
 	enum dc9_vb_publication publication;
-	int disabled, exited, putting;
+	enum dc9_vb_temp_state temp;
+	unsigned char disabled, exited, putting, superseded;
 };
 
 struct dc9_scanout {

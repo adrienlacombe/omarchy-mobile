@@ -983,9 +983,31 @@ settle. PM transitions never complete a flip or release a mapping.
 Run `python3 test-dc9x00-paths.py` for the [race tests](test-dc9x00-vblank.c)
 and `python3 test-vblank-cancellation.py` for the separate
 [stock replay](../TRIALS-M1.md#offline-cancellation-replay-after-v120).
-The mainline model assumes a worker-based enable. It does not issue
-a temporary disable get or reproduce the stock fast path. A future
-temporary get would require its own obligation before any such put.
+The model assumes a worker-based enable. Stock fast-path enable
+and hardware disable remain outside the model.
+
+**Temporary disable reference.** Choose plain disable or reserve a
+get-if-active with `dc9_vb_temp_begin` on a live retained ticket.
+The reservation closes that enable under the lock before the external
+get. A canceled worker has no retained ticket to spend. A positive
+result creates one additional obligation even if stop or replacement
+won the race. A zero or negative result permits only the retained put.
+The retained put waits for the temporary get and any required temporary
+put to settle. If the temporary drop is uncertain, pin both obligations
+and block teardown. Never infer a drop from the stock helper result.
+
+The optional simulated disable callback must enter while the request
+is current. Re-enable can overlap the old get and puts. Reserving a
+replacement permanently closes old callback entry, even if the new
+queue operation fails. Once entered, the callback must leave before
+either put or re-enable. Skipping the callback permits balancing
+references but proves nothing about hardware disable or isolation.
+
+The [temporary tests](test-dc9x00-temporary.c) exercise all 252
+interleavings of two outstanding disables with positive gets, plus
+withdrawal, inactive and failed gets, uncertain publication and
+ambiguous release. The [callback tests](test-dc9x00-vblank.c) check
+replacement, stop and late return. Both run in the display suite.
 
 **Persistent DSI0 owner.** [The ownership model](dc9x00-owner-model.h)
 assumes one pinned platform record per physical path before clock
