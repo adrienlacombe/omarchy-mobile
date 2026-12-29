@@ -2201,6 +2201,42 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v126 runtime PM rejection
+
+Run the [worker checks](#v125-parent-suspend-comparison) independently.
+For successful RM captures continue using the existing resume decoder.
+For v126 only, expect a single RD immediately after `RM unavailable`.
+Verify adjacency and uniqueness in both complete console copies before
+stripping log prefixes and passing the two lines in order to
+`python3 decode-stock-rm.py`. A missing pair, a duplicate, a mismatch
+between copies or RD alongside successful RM data is inconclusive.
+RD is direct console detail and has no recovery relay allocation.
+
+The first error wins. The get number counts observed opens, including
+malformed ones. R means reset and E means enable. A nested open reports
+the active outer bracket. An orphan reports the number and kind of the
+last observed open, or zero and a dash if none. Counts are global
+rows and samples already accepted at rejection, with up to 64 rows
+of eight samples. A task change can leave a partly filled row.
+
+- `task` rejects a different numeric task before parsing or ignoring
+  idle and suspend returns. The task field compares exact numeric
+  IDs only. Idle requires the canonical idle prefix. Unknown includes
+  noncanonical IDs and missing comparisons.
+- `format` rejects an unaccepted same-task record. The separate
+  diagnostic parser recognizes suspending and suspended statuses
+  without adding them to the accepted resume sequence. Event codes
+  use the worker conflict vocabulary. Two question marks mean the
+  event could not be classified or the failure was a boundary.
+- `limit` marks exhaustion of the row array. `nested`, `start-task`,
+  `orphan`, `end-task` and `end-kind` mark boundary faults. With no
+  earlier failure, `open` means an unfinished bracket and `empty`
+  means RPM activity but no selected samples. No RPM activity at all
+  yields neither RM nor RD.
+
+No reason repairs a get or proves supplier ownership. Run
+`python3 test-stock-rm.py` and `python3 test-stock-rm-trace.py` offline.
+
 ### v125 parent suspend comparison
 
 Apply the [v124 checks](#v124-first-worker-conflict) first. For a

@@ -142,7 +142,10 @@ struct window {
     } pending_entry[MAX_CPUS];
     unsigned rm_count;
     int rm_tid, rm_end;
-    bool rm_seen, rm_bad;
+    bool rm_seen, rm_bad, rm_exact;
+    unsigned rm_get;
+    char rm_kind;
+    char rd[128];
     struct vote_note votes[64];
     unsigned vote_count, vote_total;
     bool op_pending[MAX_CPUS], op_bad;
@@ -690,6 +693,37 @@ static bool vote_note(struct window *w, const struct record *r, bool reply)
     return true;
 }
 
+static bool rpm_parse(const struct record *, struct rpm_sample *, bool);
+
+/* First rejection only. Never admit a rejected sample or export raw text.
+ * The get number counts observed opens, including malformed ones. */
+static void rm_detail(struct window *w, const char *reason, const struct record *r)
+{
+    if (w->rd[0])
+        return;
+    const char *task = "unknown";
+    struct rpm_sample sample = { .role = '?', .kind = '?' };
+    if (r) {
+        if (r->idle_prefix)
+            task = "idle";
+        else if (w->rm_exact && r->exact_tid && r->tid && w->rm_tid)
+            task = r->tid == w->rm_tid ? "same" : "other";
+        /* The wider status vocabulary is diagnostic only. */
+        if (!strncmp(r->event, "rpm_", 4))
+            rpm_parse(r, &sample, true);
+    }
+    snprintf(w->rd, sizeof(w->rd),
+             "RD reason=%s get=%u kind=%c rows=%u samples=%u task=%s event=%c%c end",
+             reason, w->rm_get, w->rm_kind ? w->rm_kind : '-',
+             w->rm_count, w->rm_samples, task, sample.role, sample.kind);
+}
+
+static void rm_reject(struct window *w, const char *reason, const struct record *r)
+{
+    w->rm_bad = true;
+    rm_detail(w, reason, r);
+}
+
 /* Limit direct diagnostics to reset and atomic enable gets. A nested
  * synchronous get in atomic enable must not open another bracket. */
 static void rpm_boundary(struct window *w, const struct record *r, int probe)
@@ -729,13 +763,22 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
     if (probe == TE_pm_get || probe == TE_rp_sync) {
         if (wr->open)
             wr_fail(wr, "overlap");
-        if (w->rm_tid || !r->tid)
-            w->rm_bad = true;
+        if (w->rm_tid)
+            rm_reject(w, "nested", r);
+        w->rm_get++;
+        w->rm_kind = probe == TE_pm_get ? 'E' : 'R';
+        if (!r->tid)
+            rm_reject(w, "start-task", r);
+        w->rm_exact = r->exact_tid;
         w->rm_tid = r->tid;
         w->rm_end = probe == TE_pm_get ? TE_pm_got : TE_rp_syncret;
     } else {
-        if (!w->rm_tid || w->rm_tid != r->tid || w->rm_end != probe)
-            w->rm_bad = true;
+        if (!w->rm_tid)
+            rm_reject(w, "orphan", r);
+        else if (w->rm_tid != r->tid)
+            rm_reject(w, "end-task", r);
+        else if (w->rm_end != probe)
+            rm_reject(w, "end-kind", r);
         w->rm_tid = 0;
     }
 }
@@ -892,11 +935,16 @@ static bool rpm_note(struct window *w, const struct record *r)
     if (r->tid != (worker ? w->wr.tid : w->rm_tid)) {
         if (worker)
             wr_conflict(&w->wr, r);
+        else
+            rm_reject(w, "task", r);
         return false;
     }
     struct rpm_sample sample;
-    if (!rpm_parse(r, &sample, false))
+    if (!rpm_parse(r, &sample, false)) {
+        if (!worker)
+            rm_reject(w, "format", r);
         return false;
+    }
     if (sample.kind == 'I' || sample.kind == 'S')
         return true;
     if (worker) {
@@ -909,8 +957,10 @@ static bool rpm_note(struct window *w, const struct record *r)
     }
     struct rpm_row *row = w->rm_count ? &w->rm[w->rm_count - 1] : NULL;
     if (!row || row->tid != r->tid || row->count == COUNT(row->samples)) {
-        if (w->rm_count == COUNT(w->rm))
+        if (w->rm_count == COUNT(w->rm)) {
+            rm_reject(w, "limit", r);
             return false;
+        }
         row = &w->rm[w->rm_count++];
         row->tid = r->tid;
     }
@@ -1089,8 +1139,6 @@ static bool consume(struct window *w, struct record *r)
     if (!strncmp(e, "rpm_", 4)) {
         w->rm_seen = true;
         if (!rpm_note(w, r)) {
-            if (w->rm_tid)
-                w->rm_bad = true;
             if (w->wr.open)
                 wr_fail(&w->wr, r->tid == w->wr.tid ? "rpm-format" : "rpm-task");
         }
@@ -1739,6 +1787,10 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
     }
     if (w.rm_seen && (w.rm_bad || w.rm_tid || !w.rm_count)) {
         emit("RM unavailable");
+        /* A terminal diagnostic must not change the GT or RS veto. */
+        if (!w.rm_bad)
+            rm_detail(&w, w.rm_tid ? "open" : "empty", NULL);
+        emit(w.rd);
     } else {
         for (unsigned i = 0; i < w.rm_count; i++) {
             const struct rpm_row *row = &w.rm[i];

@@ -17113,3 +17113,34 @@ Fastboot recorded Volume Down and one B attempt with retries falling
 from three to two. Stock A returned to its enforcing D1 baseline.
 Retain both standalone backups. Review the RM rejection offline
 before another trial.
+
+###### Offline runtime PM investigation after v125
+
+Both copies of the [retry](#attended-v125-retry-parent-suspend-comparison)
+contained `RM unavailable`. The collector saw runtime PM activity.
+It suppressed the sequence before host decoding. A rejected record,
+an unclosed get or an empty selection can produce that line. A bad
+or open bracket also suppresses GT and RS. Their absence does not
+establish three independent failures. The worker's separate six
+samples cannot fill the missing sequence.
+
+On the retry, the first enable get began 317 µs after the first DSI0
+OFF reply and 542 µs after the first suspend sweep ended. The first
+v125 attempt had gaps of 8,375 and 8,683 µs. Across ten original
+captures with four validated paths (v115–121 and v123–125), the
+OFF-to-get gap ranged from 935 to 40,444 µs. Exclude v122 because
+it lacked three complete vote cycles. These are software timestamps.
+A late return from another task could veto a get even when that
+return would be ignored from the owning task. The shorter interval
+does not identify the failing get or establish that a late return
+occurred. Neither saved copy contains the rejected input.
+
+The [v126 diagnostic](bringup/README.md#v126-runtime-pm-rejection)
+reports the first refusal without admitting any rejected sample.
+In 509 differential replays against `412cdcf`, 478 outputs were
+unchanged and 31 added only one RD line. All ten reasons occurred.
+A worker-only conflict left the independent sequence intact.
+The 512th contiguous sample fit and the 513th was rejected.
+The tagged collector rebuilt identically. AVB, layout, archived
+vendor boot readback and the five-image comparison passed.
+No device access was needed.

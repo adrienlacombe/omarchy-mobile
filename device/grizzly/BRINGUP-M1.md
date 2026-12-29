@@ -5,6 +5,11 @@
 
 ## Where it stands
 
+The [v126 collector](#v126-runtime-pm-rejection) is ready offline.
+The [retry investigation](TRIALS-M1.md#offline-runtime-pm-investigation-after-v125)
+found that one runtime rejection can suppress all three reports.
+The triggering event remains unknown.
+
 The [v125 worker](#v125-parent-suspend-comparison) found the parent
 already active on both attempts. The second suspend sweep began
 266 µs after the first get returned and 657 µs after the retry get
@@ -352,6 +357,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v126 runtime PM rejection
+
+**Built offline.** The [first rejection diagnostic](bringup/README.md#v126-runtime-pm-rejection)
+uses existing records. Only the tagged collector changed in the
+46-entry inventory. The probe scripts, kernel and payload are unchanged.
+
+1. Offline, run `python3 check-v101-build.py --v126 V125_DIR V126_DIR`
+   in bringup. Check the manifest, tag, image signatures, layout and
+   payload digest. Stop on any mismatch.
+2. Slot B staging carries boot and recovery risk. Require separate
+   attended approval and [all preconditions](#before-every-trial).
+   Follow steps 2–4 of the [v104 runbook](#v104-runbook) with the
+   corrected rescue and v126. Stop below 20 GB free or if either
+   fresh nine-partition backup fails verification. Preserve the NV
+   guard, 120-second return, independent hold and frame-start mask.
+3. Return to verified stock A even if the transfer fails. Compare the
+   two copies. Expect four validated paths or a matching rejection
+   pair. Report missing evidence explicitly. Assess the worker and
+   sweep separately without relaxing attribution or retrying.
 
 ## v125 parent suspend comparison
 
