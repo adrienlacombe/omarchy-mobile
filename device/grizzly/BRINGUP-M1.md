@@ -5,12 +5,13 @@
 
 ## Where it stands
 
-The [v124 trial](#v124-first-worker-conflict) identified the first
-foreign event as a display parent suspended status, 10 µs after the
-suspend sweep ended. The task identity and any causal connection to
-cancellation remain unknown. The worker get succeeded in 2,373 µs.
-All four independent supplier paths passed. Worker attribution stays
-unavailable under the [cross-task checks](TRIALS-M1.md#offline-cross-task-replay-after-v123).
+The [v124 trial](#v124-first-worker-conflict) recorded a suspended
+status for the display parent 10 µs after the suspend sweep ended.
+The worker get succeeded in 2,373 µs. All four independent supplier
+paths passed. The [offline replay](TRIALS-M1.md#offline-parent-suspend-replay-after-v124)
+reproduced the same records with different tasks.
+[v125](#v125-parent-suspend-comparison) compares numeric task IDs
+while preserving the [worker rejection](TRIALS-M1.md#offline-cross-task-replay-after-v123).
 
 The [PM outcome diagnostic](bringup/README.md#pm-outcomes-after-an-idle-rejection)
 recorded 11 raw and 11 normalized returns in the [v121 trial](#v121-pm-return-counts).
@@ -349,6 +350,26 @@ immediately.** See [return risks](#return-risks) before staging.
    rescue at NOP OUT. None reached the fixture. The [rescue tracing study](TRIALS-M1.md#offline-rescue-tracing-after-v92)
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
+
+## v125 parent suspend comparison
+
+**Built offline.** The [sweep comparison](bringup/README.md#v125-parent-suspend-comparison)
+uses existing suspend and PM records. Only the tagged collector changed
+in the 46-entry inventory. The repeat build, AVB, layout and archived
+vendor boot comparison passed. Probe scripts and register access are unchanged.
+
+1. In bringup, run `python3 check-v101-build.py --v125 V124_DIR V125_DIR`.
+   Confirm the tag, manifest, D1 kernel and 131,027,802-byte payload.
+2. With separate approval for one attended attempt, apply
+   [all preconditions](#before-every-trial) and steps 2–4 of the
+   [v104 runbook](#v104-runbook) with the corrected rescue and v125.
+   Recheck 20 GB free. Verify all nine partitions independently in
+   both fresh backups. Preserve the NV guard, 120-second return
+   and mainline frame-start mask.
+3. Return to verified stock A. Compare the copies and check all four
+   independent paths. For a qualifying parent suspended conflict,
+   report the sweep index, gap and task comparison. Record missing
+   evidence explicitly. Keep the independent hold pinned.
 
 ## v124 first worker conflict
 

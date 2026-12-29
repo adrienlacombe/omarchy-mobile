@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                     "--v111", old, new], check=True, stdout=subprocess.PIPE)
     # Even identical old/new kernels must match the pinned build.
-    for version in ("--v112", "--v113", "--v114", "--v115", "--v116", "--v117", "--v118", "--v119", "--v120", "--v121", "--v122", "--v123", "--v124"):
+    for version in ("--v112", "--v113", "--v114", "--v115", "--v116", "--v117", "--v118", "--v119", "--v120", "--v121", "--v122", "--v123", "--v124", "--v125"):
         wrong = subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                                 version, old, new], capture_output=True)
         assert wrong.returncode == 1 and b"unrecognized D1 kernel build" in wrong.stderr
@@ -99,4 +99,4 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture(old, b"old", 41)
     fixture(new, b"new", 41)
     rejected("entry count")
-print("v101 through v124 manifest, image and archive controls passed")
+print("v101 through v125 manifest, image and archive controls passed")

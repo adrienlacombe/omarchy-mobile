@@ -15,7 +15,7 @@
 
 struct record {
     int cpu, tid, tgid;
-    bool idle_prefix;
+    bool idle_prefix, exact_tid;
     double time;
     char event[40];
     const char *data;
@@ -49,7 +49,16 @@ static bool parse_record(char *line, struct record *r)
     (void)sscanf(tgid + 1, "%d", &r->tgid);
     *tgid = '\0';
     tid = strrchr(line, '-');
-    return tid && sscanf(tid + 1, "%d", &r->tid) == 1 && r->tid >= 0;
+    if (!tid || sscanf(tid + 1, "%d", &r->tid) != 1 || r->tid < 0)
+        return false;
+    /* Extra requirement for comparing numeric IDs across event families.
+     * Keep the existing record acceptance and idle checks independent. */
+    const char *number = tid + 1;
+    size_t n = strspn(number, "0123456789");
+    r->exact_tid = n && (n == 1 || *number != '0') &&
+                   (n < 10 || (n == 10 && strncmp(number, "2147483647", 10) <= 0)) &&
+                   number + n + strspn(number + n, " ") == tgid;
+    return true;
 }
 
 static bool parse_fence(const char *data, struct fence *fence)

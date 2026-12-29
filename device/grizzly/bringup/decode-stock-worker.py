@@ -89,6 +89,63 @@ def conflict(lines):
                 conflict=dict(us=us, cpu=cpu, task=m[3], role=m[4], op=m[5], prior=prior))
 
 
+SD = re.compile(r"SD ([1-6])/([1-6]) tid=([1-9][0-9]{0,9}) us=([1-9][0-9]{0,8})-([1-9][0-9]{0,8}) "
+                r"disables=(0|[1-9][0-9]{0,5}) seen=([1-9a-f][0-9a-f]{0,3}) "
+                r"zero=(0|[1-9a-f][0-9a-f]{0,3}) done=(0|[1-9a-f][0-9a-f]{0,3}) "
+                r"other=(0|[1-9a-f][0-9a-f]{0,3}) result=([01])")
+WS = re.compile(r"WS sweep=([1-6])/([1-6]) gap_us=([1-9][0-9]{0,8}) task=(same|different) end")
+
+
+def check_layers(m):
+    # The sweep visits layers 0..5 and 8..13 in order and stops at
+    # the first "other" decision. The three outcomes partition seen.
+    seen, zero, done, other = (int(x, 16) for x in m.group(7, 8, 9, 10))
+    last = 1 << (seen.bit_length() - 1)
+    if (seen != ((2 * last - 1) & 0x3f3f) or seen != (zero | done | other)
+            or zero & done or (zero | done) & other):
+        raise ValueError("invalid SD layer masks")
+    success = m[11] == "1"
+    if (success and (seen != 0x3f3f or other)) or (not success and other != last):
+        raise ValueError("invalid SD layer result")
+
+
+def sweep(lines):
+    """Compare numeric task IDs only. No causal or ownership inference."""
+    # Up to 64 VO events, VO total, WR, WC, six SD rows and WS.
+    limit = vo["LIMIT"] + 10
+    rows = list(islice(lines, limit + 1))
+    if not rows or len(rows) > limit or not (ws := WS.fullmatch(rows[-1])):
+        raise ValueError("expected one terminal WS comparison")
+    index, total, gap = map(int, ws.group(1, 2, 3))
+    if index > total:
+        raise ValueError("invalid WS index")
+    block = rows[:-total-1]
+    report = conflict(block)
+    wc = report["conflict"]
+    if report["shared"] or (wc["task"], wc["role"], wc["op"]) != ("other", "D", "D"):
+        raise ValueError("expected a non-idle foreign parent suspended status without shared veto")
+    times = {e["us"] for e in vo["decode"](block[:-2])["events"]}
+    times.add(wc["us"])
+    previous = disables = 0
+    for i, row in enumerate(rows[-total-1:-1], 1):
+        m = SD.fullmatch(row)
+        if not m or int(m[1]) != i or int(m[2]) != total:
+            raise ValueError("missing, reordered or invalid SD row")
+        tid, start, end, count = map(int, m.group(3, 4, 5, 6))
+        if (tid > 0x7fffffff or not disables <= count <= 131072 or
+                not previous < start < end < 120000000 or start in times or end in times):
+            raise ValueError("invalid SD task, disables or ambiguous time")
+        check_layers(m)
+        if i == index:
+            if (m[11] != "1" or tid == report["tid"] or
+                    not start < report["begin_us"] < end < wc["us"] or wc["us"] - end != gap):
+                raise ValueError("WS does not match the overlapping successful suspend sweep")
+        elif i > index and start <= wc["us"]:
+            raise ValueError("intervening suspend sweep")
+        previous, disables = end, count
+    return dict(**report, sweep=dict(index=index, total=total, gap_us=gap, task=ws[4]))
+
+
 def decode(lines):
     rows = list(islice(lines, vo["LIMIT"] + 3))
     if not rows or len(rows) > vo["LIMIT"] + 2 or not (m := ROW.fullmatch(rows[-1])):
@@ -113,6 +170,8 @@ if __name__ == "__main__":
                       help="read one WR rejection alone, without inferring a supplier path")
     mode.add_argument("--conflict", dest="parse", action="store_const", const=conflict,
                       help="read VO, rejected WR and WC in order, without attributing the conflict")
+    mode.add_argument("--sweep", dest="parse", action="store_const", const=sweep,
+                      help="read VO, rejected WR, WC, all SD rows and WS for task comparison")
     parse = parser.parse_args().parse or decode
     try:
         print(json.dumps(parse(line.removesuffix("\n") for line in sys.stdin), indent=2))

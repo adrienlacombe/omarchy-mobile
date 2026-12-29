@@ -143,6 +143,83 @@ def exercise_conflict():
     print("Worker conflict-only diagnostics, strict timing, operations and refusal checks passed")
 
 
+def exercise_sweep():
+    sweep = module["sweep"]
+    wr = "WR unavailable reason=rpm-task n=28 stack=3 shared=0 end"
+    wc = "WC us=150 cpu=0 task=other role=D op=D prior=2 end"
+    prefix = capture(events, wr) + [wc]
+    success = "seen=3f3f zero=3f done=3f00 other=0 result=1"
+    failure = "seen=103f zero=3f done=0 other=1000 result=0"
+    sd = [f"SD 1/3 tid=11 us=5-35 disables=0 {success}",
+          f"SD 2/3 tid=11 us=70-140 disables=1 {success}",
+          f"SD 3/3 tid=12 us=190-215 disables=2 {success}"]
+    ws = "WS sweep=2/3 gap_us=10 task=same end"
+    rows = prefix + sd + [ws]
+    report = module["conflict"](prefix)
+    for task in ("same", "different"):
+        lines = rows[:-1] + [ws.replace("same", task)]
+        expected = dict(**report, sweep=dict(index=2, total=3, gap_us=10, task=task))
+        assert sweep(iter(lines)) == expected
+        good = cli(lines, "--sweep")
+        assert good.returncode == 0 and json.loads(good.stdout) == expected
+        for parse in (decode, diagnostic, module["conflict"]):
+            reject(lines, parse)
+    mixed = cli(rows, "--sweep", "--conflict")
+    assert mixed.returncode and not mixed.stdout
+
+    # Valid early exits on unselected sweeps cannot be confused with success.
+    for bit in (*range(6), *range(8, 14)):
+        last = 1 << bit
+        seen = (2 * last - 1) & 0x3f3f
+        failed = f"seen={seen:x} zero={seen-last:x} done=0 other={last:x} result=0"
+        assert sweep(prefix + [sd[0].replace(success, failed)] + sd[1:] + [ws])
+        reject(prefix + [sd[0], sd[1].replace(success, failed), sd[2], ws], sweep)
+
+    for i, row in enumerate(rows):
+        reject(rows[:i]+rows[i+1:], sweep)
+        reject(rows[:i]+[row]+rows[i:], sweep)
+    for i in range(len(ws)):
+        reject(rows[:-1]+[ws[:i]], sweep)
+    for i, pairs in (
+            (-1, (("2/3", "1/3"), ("2/3", "4/3"), ("2/3", "2/2"), ("2/3", "02/3"),
+                  ("same", "other"), ("10", "0"), ("10", "010"), ("10", "11"),
+                  ("10", "１０"), ("10", "+10"), ("end", "end "))),
+            (-2, (("190-", "140-"), ("190-", "139-"), ("190-", "149-"), ("190-", "150-"),
+                  ("190-", "160-"), ("215", "120000000"), ("disables=2", "disables=0"),
+                  ("disables=2", "disables=131073"), ("3/3", "2/3"), ("3/3", "3/4"))),
+            (-3, (("tid=11", "tid=0"), ("tid=11", "tid=123"), ("tid=11", "tid=2147483648"),
+                  ("70-", "100-"), ("70-", "101-"), ("70-", "90-"), ("70-", "070-"),
+                  ("70-", "140-"), ("70-", "35-"), ("70-", "34-"), ("140 ", "100 "),
+                  ("140 ", "150 "), ("140 ", "151 "), ("3f3f", "3F3F"), (success, failure))),
+            (-4, (("3f3f", "ffff"), ("3f3f", "3f7f"), ("zero=3f", "zero=3e"),
+                  ("done=3f00", "done=3f01"), ("zero=3f", "zero=03f"), ("result=1", "result=0"),
+                  ("other=0", "other=1"), ("disables=0", "disables=00"), ("tid=11", "tid=１１"))),
+            (-5, (("other", "idle"), ("role=D", "role=B"), ("op=D", "op=S"))),
+            (-6, (("shared=0", "shared=1"), ("rpm-task", "rpm-format")))):
+        for old, new in pairs:
+            mutated = rows.copy()
+            assert old in mutated[i]
+            mutated[i] = mutated[i].replace(old, new)
+            reject(mutated, sweep)
+    for bad in ("seen=103f zero=3f done=0 other=1000 result=1",
+                "seen=103f zero=3e done=0 other=1001 result=0",
+                "seen=103f zero=103e done=0 other=1 result=0",
+                "seen=101 zero=1 done=0 other=100 result=0"):
+        reject(prefix + [sd[0].replace(success, bad)] + sd[1:] + [ws], sweep)
+    # Exact gap agrees, but the selected end ties a VO row.
+    reject(prefix + [sd[0], sd[1].replace("-140", "-120"), sd[2], ws.replace("10", "30")], sweep)
+    single = prefix + [sd[1].replace("2/3", "1/1"), ws.replace("2/3", "1/1")]
+    assert sweep(single)["sweep"]["index"] == 1
+    full = capture([(100, 123, "pm_worker", 0)] + [(101+i, 0, "vo_cancel", 0) for i in range(61)]
+                   + [(200, 123, "vo_get", 0), (210, 123, "vo_pending", 1)], wr)
+    full += [wc.replace("150", "190"), f"SD 1/6 tid=11 us=70-180 disables=0 {success}"]
+    full += [f"SD {i}/6 tid=11 us={100*i+20}-{100*i+50} disables=0 {success}" for i in range(2, 7)]
+    full += [ws.replace("2/3", "1/6")]
+    assert sweep(full)["sweep"]["total"] == 6
+    reject([""] + full, sweep)
+    print("Worker suspend comparison, ordered sweep masks, timing, clipping and vetoes passed")
+
+
 def exercise():
     rows = capture(events)
     report = decode(iter(rows))
@@ -201,3 +278,4 @@ if __name__ == "__main__":
     exercise()
     exercise_diagnostic()
     exercise_conflict()
+    exercise_sweep()

@@ -108,6 +108,7 @@ struct rpm_row {
 struct worker_conflict {
     bool seen, idle;
     unsigned us, cpu, prior;
+    int tid;
     char role, op;
 };
 
@@ -117,7 +118,7 @@ struct worker_resume {
     struct rpm_sample samples[8 + 7 * 4]; /* backend, parent and seven supplier groups */
     int tid;
     unsigned start, end, count;
-    bool seen, open;
+    bool seen, open, inexact_sweep;
     const char *reason;
 };
 
@@ -873,6 +874,7 @@ static void wr_conflict(struct worker_resume *wr, const struct record *r)
     c->cpu = r->cpu;
     c->idle = r->idle_prefix;
     c->prior = wr->count;
+    c->tid = r->exact_tid ? r->tid : 0;
     struct rpm_sample sample;
     if (rpm_parse(r, &sample, true)) {
         c->role = sample.role;
@@ -988,6 +990,63 @@ static const char *wr_reason(const struct window *w)
     return w->entry_bad ? "shared" : NULL;
 }
 
+/* Compare only numeric task IDs in the v124 overlap. The original
+ * rejection remains final. Never print the foreign ID or infer ownership. */
+static void report_worker_sweep(const struct window *w, void (*emit)(const char *))
+{
+    const struct worker_resume *wr = &w->wr;
+    const struct worker_conflict *c = &wr->conflict;
+    const struct te_state *t = &w->te;
+    const struct suspend_log *log = &t->suspend;
+    if (!wr->reason || strcmp(wr->reason, "rpm-task") || wr->open ||
+        wr->inexact_sweep || w->entry_bad || t->vo_reason || t->vo_profile != 0x7fff ||
+        c->role != 'D' || c->op != 'D' || !c->tid || c->tid == wr->tid ||
+        !wr->tid || !(wr->start < c->us && c->us < wr->end) || log->bad)
+        return;
+
+    unsigned selected = 0;
+    for (unsigned i = 0; i < log->count; i++) {
+        const struct suspend_note *n = &log->notes[i];
+        if (n->phase != 6 || !n->start || n->start >= n->end ||
+            (i && log->notes[i-1].end >= n->start) ||
+            n->start == c->us || n->end == c->us)
+            return;
+        if (n->start < c->us)
+            selected = i + 1;
+    }
+    if (!selected)
+        return;
+    const struct suspend_note *n = &log->notes[selected-1];
+    if (!n->result || n->seen != 0x3f3f || n->other || (n->zero & n->done) ||
+        (n->zero | n->done) != n->seen || n->tid <= 0 || n->tid == wr->tid ||
+        !(n->start < wr->start && wr->start < n->end && n->end < c->us))
+        return;
+
+    /* An earlier rpm-task reason can hide a later duplicate or failed get. */
+    const int sites[] = {TE_pm_worker, TE_vo_get, TE_vo_pending};
+    unsigned k = 0;
+    for (unsigned i = 0; i < t->vo_count; i++) {
+        const struct panel_note *v = &t->vo[i];
+        if (!v->us || v->us >= 120000000 || v->us == c->us ||
+            (i && t->vo[i-1].us >= v->us))
+            return;
+        for (unsigned j = 0; j < log->count; j++)
+            if (v->us == log->notes[j].start || v->us == log->notes[j].end)
+                return;
+        if (v->site != TE_pm_worker && v->site != TE_vo_get && v->site != TE_vo_pending)
+            continue;
+        if (k == COUNT(sites) || v->site != sites[k++] || v->tid != wr->tid ||
+            (v->site == TE_vo_get && v->value))
+            return;
+    }
+    if (k != COUNT(sites))
+        return;
+    char line[96];
+    snprintf(line, sizeof(line), "WS sweep=%u/%u gap_us=%u task=%s end",
+             selected, log->count, c->us - n->end, c->tid == n->tid ? "same" : "different");
+    emit(line);
+}
+
 static void report_worker(const struct window *w, void (*emit)(const char *))
 {
     const struct worker_resume *wr = &w->wr;
@@ -1053,6 +1112,10 @@ static bool consume(struct window *w, struct record *r)
                 return false;
             w->te.invalid = true;
         }
+        if (!r->exact_tid && (probe == TE_reset ||
+            (probe >= TE_sd_begin && probe <= TE_sd_end) ||
+            probe == TE_pm_worker || probe == TE_vo_get || probe == TE_vo_pending))
+            w->wr.inexact_sweep = true;
         rpm_boundary(w, r, probe);
         return true;
     }
@@ -1819,6 +1882,8 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
                      n->seen, n->zero, n->done, n->other, n->result);
             emit(line);
         }
+        if (ENTRY_STACKS)
+            report_worker_sweep(&w, emit);
     }
 #endif
     return NULL;

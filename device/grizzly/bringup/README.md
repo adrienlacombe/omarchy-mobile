@@ -2201,6 +2201,37 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v125 parent suspend comparison
+
+Apply the [v124 checks](#v124-first-worker-conflict) first. For a
+non-idle conflict reporting the display parent as suspended, check
+for one WS line immediately after the complete SD block. Strip log
+prefixes and pipe all VO, WR, WC, SD and WS lines from that capture
+in order to `python3 decode-stock-worker.py --sweep`. Keep PO separate.
+If WS is absent, use the earlier decoders only. Missing detail cannot
+establish a different task.
+
+The comparison requires the first conflicting event, a successful
+worker get with one pending check, no shared veto and a valid suspend
+history. The selected sweep must pass its layer checks, start before
+the worker and end strictly inside the get before the conflict. No
+later sweep can begin before that conflict. A later incomplete sweep
+invalidates the comparison. Reject ties across the compared markers,
+partial records and inconsistent counts or layer masks.
+
+WS gives the one-based sweep index and total, the gap in microseconds
+from its final marker to the conflict and whether the two numeric task
+IDs match. The collector does not print the conflicting ID. A match
+cannot rule out task ID reuse or interrupted context. It does not
+identify a PM request, establish cancellation as the cause or authorize
+a reference drop. The worker path stays unavailable in both cases.
+WS is direct-console detail only.
+
+Run `python3 test-stock-parent-suspend.py` for the ambiguous histories.
+Pass the private work directory as its only argument to recheck both
+v124 copies. Use `python3 test-stock-ws-trace.py` for comparison
+controls and `python3 test-stock-worker.py` for decoder checks.
+
 ### v124 first worker conflict
 
 Start with the [worker capture checks](#v122-worker-resume). Use the

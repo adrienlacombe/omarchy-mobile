@@ -17024,3 +17024,27 @@ frame-start masked and resources pinned.
 Next replay parent suspend completion during worker resume. Check which
 task comparisons could distinguish competing operations without relaxing
 the mismatch veto.
+
+###### Offline parent suspend replay after v124
+
+Both saved copies place the worker start inside the second display
+suspend sweep. The first foreign parent suspended status followed the
+last sweep marker by 10 µs. D1 `vs_drm.ko` provides the sweep boundaries.
+The runtime PM status is a separate kernel event. The v124 record
+retains a task class for that event, which cannot identify the task.
+
+We replayed the same offsets with the status on either the sweep task
+or a third task. Each case covered a resuming or already-active supplier,
+with and without cancellation. Within each cancellation case, all four
+histories produced identical v124 worker, conflict, vblank and suspend
+records. All eight worker paths stayed rejected. Removing the foreign
+status allowed all four controls to pass. The synthetic placements of
+the other PM events are possibilities, not recovered timestamps.
+
+The [v125 comparison](bringup/README.md#v125-parent-suspend-comparison)
+distinguished the two task cases while preserving the rejection.
+In 409 replay cases the output matched the original v124 collector
+byte for byte after excluding only the new WS line. The 34 accepted
+summaries, 374 refusals and one absent worker kept their classifications.
+The ten-microsecond gap alone cannot establish a common task, a
+specific runtime PM transaction or a physical shutdown.
