@@ -16722,11 +16722,9 @@ aggregate counter, PM vote or fence to identify the obligation.
    the retained one pinned. Drain callbacks, suppliers and hardware
    independently before allowing power release.
 
-Do not pass a raw PM return to either model completion helper.
-`dc9_vb_put_done` reports acceptance of evidence. Its zero result
-argument means a confirmed drop. `dc9_put_done` also expects a
-disposition but returns status. Neither records a separate PM outcome
-yet. The bridge and PHY sync puts and controller domain sync-suspend
+At the time of this investigation, the two model completion
+helpers lacked a separate PM status. The [subsequent model](#offline-put-disposition-after-v120)
+separates it from drop evidence. The bridge and PHY sync puts and controller domain sync-suspend
 puts need that distinction at their call sites before error handling
 can be used as evidence. Do not change atomic paths to sleeping calls
 just to obtain a return value.
@@ -16738,3 +16736,39 @@ A usage sample may follow a competing get. The idle return trace
 can also precede a further suspend decision (`runtime.c:557–559`).
 Neither saved boot proves an individual drop. Keep frame-start
 masked, the driver unbound and the independent scanout hold pinned.
+
+
+###### Offline put disposition after v120
+
+**A matching report can settle a reference and still stop the domain.**
+The [model](bringup/README.md#shared-scanout-ownership) accepts explicit
+drop evidence independently of PM status. A confirmed decrement
+followed by an idle error no longer masquerades as an outstanding
+put. An ambiguous temporary drop still pins the retained reference.
+The first accounting or policy fault survives callback retirement.
+A later negative PM return on another ticket retains its own identity.
+
+The [matrix](bringup/test-dc9x00-disposition.c) exercises four types of
+release, four evidence values, five statuses and two teardown paths.
+Two sibling cases and one late report bring the total to 163. Seven
+deliberate changes to the guards or state transitions failed the tests.
+The [pinned-source replay](bringup/test-dc9x00-pm-drop.py) feeds both
+synchronous paths to the model. Its single-threaded host shim checks
+the specific atomic target, decrement result and restoration within
+one call. Missing, foreign and duplicate observations leave the drop
+unknown. Both put variants also exercised the temporary then retained
+sequence with a policy error on the second drop. The shim supplies
+evidence that a stock helper return cannot provide.
+
+**Saved coverage.** For v116 through v120 the direct boot tag matched
+and both copies agreed within each boot on the available PU, PZ, PC
+and VO records. All five withheld PU. None preserved an individual
+raw put return. The four v120 final helper zeroes in D1 `vs_drm.ko`
+remain observations only. Do not join task-zero events to references
+or authorize another put from a normalized result.
+
+A live comparison needs a capture that preserves the raw PM outcomes
+when mixed timing is refused. Even that can diagnose hidden errors
+only. Actual attribution requires a pinned device, an owned get and
+an invocation-specific disposition or an independently proved balance
+invariant. Keep the driver unbound and frame-start masked.

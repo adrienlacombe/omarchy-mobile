@@ -77,6 +77,14 @@ enum dc9_pm_phase {
 	DC9_PM_UNCERTAIN,
 };
 
+/* Neither zero initialization nor the PM return proves consumption. */
+enum dc9_drop { DC9_DROP_UNKNOWN, DC9_DROP_CONSUMED, DC9_DROP_RESTORED };
+
+struct dc9_put_result {
+	enum dc9_drop drop;
+	int status;
+};
+
 struct dc9_backend {
 	unsigned long long ticket;
 	enum dc9_operation op;
@@ -111,7 +119,18 @@ struct dc9_vblank {
 	unsigned char disabled, exited, putting, superseded;
 };
 
+/* First fault persists even if a consumed ticket is reaped. Exactly
+ * one of backend and vblank identifies the operation (zero is unused).
+ */
+struct dc9_put_fault {
+	unsigned long long ticket;
+	enum dc9_operation backend;
+	enum dc9_vb_phase vblank;
+	struct dc9_put_result result;
+};
+
 struct dc9_scanout {
+	struct dc9_put_fault put_fault, pm_error;
 	struct dc9_vblank vb[2];
 	struct dc9_owner *domain;
 	unsigned long long lease;
@@ -542,24 +561,37 @@ static inline int dc9_put_begin(struct dc9_scanout *s, unsigned long long gen,
 	return 1;
 }
 
-/* Model a confirmed reference drop as zero. A failed or ambiguous put
- * can follow the usage decrement. Never retry it or infer isolation.
- * The independent scanout hold remains until verified shutdown.
+/* Only after validating the exact outstanding put. A confirmed decrement
+ * settles its own debt even if idle/suspend failed. In either fault case
+ * preserve the independent scanout hold and close admission permanently.
  */
+static inline void dc9_record_put(struct dc9_scanout *s, unsigned long long ticket,
+				  enum dc9_operation backend, enum dc9_vb_phase vblank,
+				  struct dc9_put_result result)
+{
+	if (result.drop == DC9_DROP_CONSUMED && result.status >= 0)
+		return;
+	if (result.drop != DC9_DROP_CONSUMED && result.drop != DC9_DROP_RESTORED)
+		result.drop = DC9_DROP_UNKNOWN;
+	if (!s->put_fault.ticket)
+		s->put_fault = (struct dc9_put_fault){ticket, backend, vblank, result};
+	if (result.status < 0 && !s->pm_error.ticket)
+		s->pm_error = (struct dc9_put_fault){ticket, backend, vblank, result};
+	s->domain->blocked = 1;
+	dc9_stop(s, s->pipe.generation, DC9_DISABLED);
+}
+
+/* Both put completions return acceptance, never a PM status. */
 static inline int dc9_put_done(struct dc9_scanout *s, unsigned long long gen,
-			       unsigned long long ticket, int result)
+			       unsigned long long ticket, struct dc9_put_result result)
 {
 	if (!dc9_pm_matches(s, gen, ticket, DC9_PM_PUTTING))
-		return -ESTALE;
-	if (result) {
-		s->be.phase = DC9_PM_UNCERTAIN;
-		s->domain->blocked = 1;
-		s->be.error = result < 0 ? result : -EIO;
-		dc9_stop(s, gen, DC9_DISABLED);
-		return s->be.error;
-	}
-	s->be.phase = DC9_PM_IDLE;
-	return 0;
+		return 0;
+	s->be.phase = result.drop == DC9_DROP_CONSUMED ? DC9_PM_IDLE : DC9_PM_UNCERTAIN;
+	if (s->be.phase == DC9_PM_UNCERTAIN || result.status < 0)
+		s->be.error = result.status < 0 ? result.status : -EIO;
+	dc9_record_put(s, ticket, s->be.op, DC9_VB_RESERVED, result);
+	return 1;
 }
 
 /* Zero leaves the event with the caller. A failed trigger may have started
@@ -614,6 +646,8 @@ static inline int dc9_owner_done(struct dc9_scanout *s, unsigned long long gen,
 	ret = dc9_end(&s->pipe, result);
 	if (ret)
 		dc9_stop(s, gen, DC9_DISABLED);
+	if (s->put_fault.ticket)
+		return s->put_fault.result.status < 0 ? s->put_fault.result.status : -EIO;
 	return s->be.error ? s->be.error : ret;
 }
 

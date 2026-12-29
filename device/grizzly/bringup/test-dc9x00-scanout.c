@@ -137,7 +137,7 @@ static unsigned long long start(struct fixture *t, enum dc9_update path)
 	assert(!dc9_start(s, gen, ticket, 1, &event, &quiet) && event == &t->e);
 	assert(t->triggers == 1);
 	assert(dc9_put_begin(s, gen, ticket));
-	assert(!dc9_put_done(s, gen, ticket, 0));
+	assert(dc9_put_done(s, gen, ticket, DC9_TEST_DROP));
 	assert(!dc9_get_begin(s, gen, DC9_BE_RESET));
 	assert(!dc9_get_begin(s, gen, DC9_BE_ENABLE));
 	assert(!dc9_get_begin(s, gen, DC9_BE_RECOVERY));
@@ -515,9 +515,9 @@ static void supplier_paths(const char *paths)
 		assert(dc9_put_begin(s, 1, ticket));
 		puts++;
 		assert(!dc9_put_begin(s, 1, ticket));
-		assert(dc9_put_done(s, 1, prior, 0) == -ESTALE);
-		assert(!dc9_put_done(s, 1, ticket, 0));
-		assert(dc9_put_done(s, 1, ticket, -EIO) == -ESTALE);
+		assert(!dc9_put_done(s, 1, prior, DC9_TEST_DROP));
+		assert(dc9_put_done(s, 1, ticket, DC9_TEST_DROP));
+		assert(!dc9_put_done(s, 1, ticket, DC9_TEST_UNKNOWN(-EIO)));
 		held(&t);
 		prior = ticket;
 	}
@@ -532,7 +532,7 @@ static void supplier_paths(const char *paths)
 	assert(ticket > prior && dc9_get_done(s, 1, prior, 0) == -ESTALE);
 	assert(!dc9_get_done(s, 2, ticket, 0));
 	assert(dc9_put_begin(s, 2, ticket));
-	assert(!dc9_put_done(s, 2, ticket, 0));
+	assert(dc9_put_done(s, 2, ticket, DC9_TEST_DROP));
 	s->be.ticket = ~0ULL;
 	assert(!dc9_get_begin(s, 2, DC9_BE_ENABLE));
 }
@@ -568,7 +568,7 @@ static void supplier_stop(enum dc9_operation op, int cut)
 		assert(dc9_put_begin(s, 1, ticket));
 	assert(!dc9_drain_begin(s, 1));
 	held(&t);
-	assert(!dc9_put_done(s, 1, ticket, 0));
+	assert(dc9_put_done(s, 1, ticket, DC9_TEST_DROP));
 	assert(!dc9_get_begin(s, 1, op));
 	assert(drain(s, 1, &quiet, 1));
 	released(&t);
@@ -599,9 +599,9 @@ static void supplier_errors(void)
 	assert(!dc9_start(s, 2, ticket - 1, 1, &e, &quiet));
 	assert(dc9_start(s, 2, ticket, 1, &e, &quiet));
 	assert(dc9_put_begin(s, 2, ticket));
-	assert(dc9_put_done(s, 2, ticket, -EBUSY) == -EBUSY);
+	assert(dc9_put_done(s, 2, ticket, DC9_TEST_UNKNOWN(-EBUSY)));
 	assert(!dc9_put_begin(s, 2, ticket));
-	assert(dc9_put_done(s, 2, ticket, 0) == -ESTALE);
+	assert(!dc9_put_done(s, 2, ticket, DC9_TEST_DROP));
 	assert(dc9_owner_done(s, 2, 0) == -EBUSY);
 	assert(!dc9_get_begin(s, 2, DC9_BE_RECOVERY));
 	assert(!drain(s, 2, &quiet, 1));
@@ -621,7 +621,7 @@ static void ambiguous_result(int at_put)
 	if (at_put) {
 		assert(!dc9_get_done(s, 1, ticket, 0));
 		assert(dc9_put_begin(s, 1, ticket));
-		assert(dc9_put_done(s, 1, ticket, 2) == -EIO);
+		assert(dc9_put_done(s, 1, ticket, DC9_TEST_UNKNOWN(2)));
 	} else {
 		assert(dc9_get_done(s, 1, ticket, 1) == -EIO);
 	}
@@ -686,7 +686,7 @@ static void turnover(int forced)
 	assert(!dc9_work_begin(s, 1, k, DC9_BE_ENABLE));
 	assert(dc9_put_begin(s, 1, k));
 	assert(!dc9_fence_begin(o, b, DC9_LINK));
-	assert(!dc9_put_done(s, 1, k, 0));
+	assert(dc9_put_done(s, 1, k, DC9_TEST_DROP));
 	assert(!dc9_put_begin(s, 1, k));
 	assert(!dc9_leave(o, b, old) && !dc9_drain_begin(s, 1));
 	w = dc9_queue_cleanup(o, b);
@@ -724,7 +724,7 @@ static void turnover(int forced)
 	assert(dc9_get_done(s, 1, k, 0) == -ESTALE);
 	assert(dc9_get_done(s, gen, k, 0) == -ESTALE);
 	assert(!dc9_get_done(s, gen, ticket, 0));
-	assert(dc9_put_begin(s, gen, ticket) && !dc9_put_done(s, gen, ticket, 0));
+	assert(dc9_put_begin(s, gen, ticket) && dc9_put_done(s, gen, ticket, DC9_TEST_DROP));
 	assert(dc9_owner_done(s, gen, 0) == -ECANCELED);
 	assert(drain(s, gen, &quiet, 1));
 }

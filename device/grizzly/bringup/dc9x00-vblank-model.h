@@ -164,7 +164,8 @@ static inline int dc9_vb_exit(struct dc9_scanout *s, unsigned long long gen,
 {
 	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
 
-	if (!v || v->exited || (v->phase != DC9_VB_RELEASED && v->phase != DC9_VB_RETAINED))
+	if (!v || v->exited || (v->phase != DC9_VB_RELEASED && v->phase != DC9_VB_RETAINED &&
+				v->phase != DC9_VB_UNCERTAIN))
 		return 0;
 	v->exited = 1;
 	dc9_vb_reap(v);
@@ -246,9 +247,12 @@ static inline int dc9_vb_put_begin(struct dc9_scanout *s, unsigned long long gen
 	return 1;
 }
 
-/* Zero certifies the drop independently. Ambiguity forbids retry. */
+/* Only the named reference can settle. A temporary PM error after
+ * consumption still allows balancing the already owed retained put.
+ */
 static inline int dc9_vb_put_done(struct dc9_scanout *s, unsigned long long gen,
-				  unsigned long long id, enum dc9_vb_phase kind, int result)
+				  unsigned long long id, enum dc9_vb_phase kind,
+				  struct dc9_put_result result)
 {
 	struct dc9_vblank *v = dc9_vb_find(s, gen, id);
 
@@ -257,25 +261,15 @@ static inline int dc9_vb_put_done(struct dc9_scanout *s, unsigned long long gen,
 	if (kind == DC9_VB_TEMP) {
 		if (v->temp != DC9_TEMP_PUTTING)
 			return 0;
-		if (result) {
-			/* Preserve the retained debt. Never retry either drop. */
-			v->temp = DC9_TEMP_UNCERTAIN;
-			s->domain->blocked = 1;
-			dc9_stop(s, gen, DC9_DISABLED);
-		} else {
-			v->temp = DC9_TEMP_NONE;
-		}
-		return 1;
+		v->temp = result.drop == DC9_DROP_CONSUMED ? DC9_TEMP_NONE : DC9_TEMP_UNCERTAIN;
+	} else {
+		if (!v->putting || v->phase != kind || kind == DC9_VB_UNCERTAIN)
+			return 0;
+		v->putting = 0;
+		v->phase = result.drop == DC9_DROP_CONSUMED ? DC9_VB_RELEASED : DC9_VB_UNCERTAIN;
 	}
-	if (!v->putting || v->phase != kind || kind == DC9_VB_UNCERTAIN)
-		return 0;
-	v->putting = 0;
-	if (result)
-		dc9_vb_fault(s, v);
-	else {
-		v->phase = DC9_VB_RELEASED;
-		dc9_vb_reap(v);
-	}
+	dc9_record_put(s, id, 0, kind, result);
+	dc9_vb_reap(v);
 	return 1;
 }
 #endif

@@ -968,8 +968,8 @@ that request is still current and admission remains open. Disable
 before transfer leaves the worker responsible for any late success.
 Disable after transfer leaves the retained owner responsible. Stop
 also permits draining either obligation. Re-enable cannot switch the
-owner of a prior get. A balanced negative get owes nothing. A zero
-put completion here requires independent proof of a reference drop.
+owner of a prior get. A balanced negative get owes nothing. Only
+explicit consumption evidence settles a put, regardless of PM status.
 An ambiguous put blocks reuse and cannot be retried.
 
 Keep the queue caller, callback and reference alive independently.
@@ -1017,6 +1017,33 @@ host substitutes. It is an optional source replay outside the default
 gates. It does not exercise kernel locking or physical power state.
 See the [drop evidence and adapter requirements](../TRIALS-M1.md#offline-runtime-pm-drop-evidence-after-v120)
 before mapping a kernel return to a model completion.
+
+**Put completion contract.** Keep the originating owner, exact PM device
+and binding pinned. These are local calls under the owner lock. Numeric
+tickets are scoped to that owner and must never be routed between
+instances. Reserve the exact operation before calling out and retain its
+context until return. The [outcome tests](test-dc9x00-disposition.c)
+exercise backend, canceled worker, temporary and retained releases.
+
+Both `dc9_put_done` and `dc9_vb_put_done` return 1 for an accepted
+report and 0 for an unmatched or duplicate report. This includes a real
+PM status of `-ESTALE` on a matching ticket. Pass a `dc9_put_result`
+with two independent fields. Never cast a raw return to a disposition.
+
+| Drop evidence | PM status | Ownership and admission |
+| --- | --- | --- |
+| Consumed | Nonnegative | Settle this reference once. Normal gates still apply. |
+| Consumed | Negative | Settle once, stop and pin the domain. Already owed puts can finish. |
+| Restored underflow | Any | Quarantine the unresolved obligation, stop and pin. |
+| Unknown, invalid or zero-initialized | Any | Same quarantine. No retry. |
+
+A consumed temporary drop with a PM error still allows balancing the
+retained get. An unresolved temporary drop blocks it. Callback exit
+alone cannot discharge either. The first fault and first negative
+PM status each retain their own ticket, operation and result even
+after a slot is reaped. Panel owner exit reports the first fault's
+negative status or `-EIO` if none accompanied it. Late failures still
+block drain and supplier fencing. No completion proves physical idle.
 
 **Persistent DSI0 owner.** [The ownership model](dc9x00-owner-model.h)
 assumes one pinned platform record per physical path before clock
@@ -1517,8 +1544,9 @@ established on hardware. Unknown ownership fails preflight.
 3. The caller must put every successful get exactly once, including
    a late success after cancellation or a get with no ON vote.
    Reserve the put after last use, perform it outside the lock and
-   report zero only for a confirmed drop. An uncertain result pins
-   the generation indefinitely. Never retry a possibly consumed put.
+   report drop evidence separately from the PM status. An uncertain
+   result pins the generation indefinitely. Never retry a possibly
+   consumed put.
 4. Neither the temporary put nor an OFF reply releases the persistent
    scanout hold. Block drain during get, work and put. Require exclusion
    of competing supplier users and drained deferred PM work at release.

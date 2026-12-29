@@ -136,7 +136,7 @@ static void teardown(int withdraw)
 	assert(fresh != g && o.binding != b);
 	t = queue(s, fresh);
 	assert(!dc9_vb_disable(s, g, t) && !dc9_vb_disable(s, g, a));
-	assert(!dc9_vb_put_done(s, g, a, DC9_VB_WORKER, 0));
+	assert(!dc9_vb_put_done(s, g, a, DC9_VB_WORKER, DC9_TEST_DROP));
 	assert(dc9_vb_disable(s, fresh, t) && dc9_vb_cancelled(s, fresh, t));
 	assert(!dc9_vb_busy(s));
 }
@@ -166,9 +166,9 @@ static void uncertain(int cut)
 				assert(dc9_vb_retain(s, g, a));
 			assert(dc9_vb_disable(s, g, a));
 			assert(dc9_vb_put_begin(s, g, a, kind));
-			dc9_vb_put_done(s, g, a, kind, -EIO);
+			dc9_vb_put_done(s, g, a, kind, DC9_TEST_UNKNOWN(-EIO));
 			assert(!dc9_vb_put_begin(s, g, a, kind));
-			assert(!dc9_vb_put_done(s, g, a, kind, 0));
+			assert(!dc9_vb_put_done(s, g, a, kind, DC9_TEST_DROP));
 		}
 	}
 	assert(o.blocked && next.pinned && dc9_vb_busy(s));
@@ -189,7 +189,7 @@ static void bounded(void)
 	assert(!dc9_vb_queue(s, s->lease, g));
 	assert(dc9_put_begin(s, g, be));
 	assert(!dc9_vb_queue(s, s->lease, g));
-	assert(!dc9_put_done(s, g, be, 0));
+	assert(dc9_put_done(s, g, be, DC9_TEST_DROP));
 	a = queue(s, g);
 	assert(!dc9_get_begin(s, g, DC9_BE_RESET));
 	assert(dc9_vb_disable(s, g, a));
@@ -251,8 +251,8 @@ static void issuer_fault(int cut)
 		assert(!dc9_vb_retain(s, g, a));
 		assert(dc9_vb_put_begin(s, g, a, kind));
 	}
-	assert(dc9_vb_put_done(s, g, a, kind, 0));
-	assert(!dc9_vb_put_done(s, g, a, kind, 0));
+	assert(dc9_vb_put_done(s, g, a, kind, DC9_TEST_DROP));
+	assert(!dc9_vb_put_done(s, g, a, kind, DC9_TEST_DROP));
 	assert(dc9_vb_exit(s, g, a));
 	assert(o.blocked && dc9_vb_busy(s) && next.pinned);
 }
@@ -345,7 +345,7 @@ static void disable_callback(int cut)
 	}
 	assert(!dc9_vb_temp_enter(s, g, a));
 	assert(dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
-	assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, 0));
+	assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, DC9_TEST_DROP));
 	assert(!dc9_vb_temp_enter(s, g, a));
 	release_ref(s, g, a, DC9_VB_RETAINED);
 	assert(dc9_vb_busy(s) && dc9_vb_exit(s, g, a));

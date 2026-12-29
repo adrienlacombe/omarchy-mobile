@@ -150,7 +150,10 @@ static void turnover(int fault, int force)
 	assert(!dc9_cleanup_begin(&o, b));
 	assert(dc9_dispatch_work(&o, b, work));
 	assert(!dc9_cleanup_begin(&o, b));
+	/* Neither a delayed work ID nor its failure is a backend PM receipt. */
+	assert(!dc9_put_done(&o.scan, o.scan.pipe.generation, work, DC9_TEST_UNKNOWN(-EIO)));
 	assert(dc9_complete(&o, b, work, fault ? -EIO : 0));
+	assert(!o.scan.put_fault.ticket && !o.scan.pm_error.ticket);
 	assert(!dc9_complete(&o, b, work, 0));
 	if (!fault)
 		fence_all(&o, b);

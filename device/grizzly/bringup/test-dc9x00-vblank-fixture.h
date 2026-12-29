@@ -53,18 +53,18 @@ static token queue(struct dc9_scanout *s, token g)
 	return id;
 }
 
-static void release_ref(struct dc9_scanout *s, token g, token id, enum dc9_vb_phase kind)
+static inline void release_ref(struct dc9_scanout *s, token g, token id, enum dc9_vb_phase kind)
 {
 	enum dc9_vb_phase other = kind == DC9_VB_WORKER ? DC9_VB_RETAINED : DC9_VB_WORKER;
 
 	assert(!dc9_vb_put_begin(s, g, id, other));
-	assert(!dc9_vb_put_done(s, g, id, kind, 0));
+	assert(!dc9_vb_put_done(s, g, id, kind, DC9_TEST_DROP));
 	assert(dc9_vb_put_begin(s, g, id, kind));
 	assert(!dc9_vb_put_begin(s, g, id, kind));
-	assert(!dc9_vb_put_done(s, g, id, other, 0));
-	assert(!dc9_vb_put_done(s, g + 1, id, kind, 0));
-	assert(dc9_vb_put_done(s, g, id, kind, 0));
-	assert(!dc9_vb_put_done(s, g, id, kind, 0));
+	assert(!dc9_vb_put_done(s, g, id, other, DC9_TEST_DROP));
+	assert(!dc9_vb_put_done(s, g + 1, id, kind, DC9_TEST_DROP));
+	assert(dc9_vb_put_done(s, g, id, kind, DC9_TEST_DROP));
+	assert(!dc9_vb_put_done(s, g, id, kind, DC9_TEST_DROP));
 	assert(!dc9_vb_put_begin(s, g, id, kind));
 }
 

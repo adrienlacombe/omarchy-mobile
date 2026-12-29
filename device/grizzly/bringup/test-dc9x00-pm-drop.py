@@ -38,6 +38,8 @@ src = r"""
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include "test-dc9x00-vblank-fixture.h"
 #ifdef NDEBUG
 #error Assertions required
 #endif
@@ -49,7 +51,13 @@ struct device {
 };
 enum { RPM_ACTIVE, RPM_SUSPENDING, RPM_SUSPENDED, RPM_REQ_RESUME };
 static int decrements, last, restored, downstream, inject_get, resume_rc;
-static int sub(int n, int *p) { decrements++; return last = (*p -= n); }
+static int *counter;
+static int sub(int n, int *p)
+{
+    counter = p;
+    decrements++;
+    return last = (*p -= n);
+}
 #define atomic_sub_return sub
 #define atomic_inc(p) (++*(p))
 #define atomic_read(p) (*(p))
@@ -86,6 +94,86 @@ for start, end in [(131, 134), (516, 527), (537, 540), (549, 552),
     src += lines(header, start, end)
 
 src += r"""
+/* Only this single-call shim can see the exact atomic result. Never
+ * reconstruct it from status, final count or stock traces. */
+static struct dc9_put_result observed(struct device *d, int rc)
+{
+    enum dc9_drop drop = DC9_DROP_UNKNOWN;
+    if (decrements == 1 && counter == &d->power.usage_count) {
+        if (last >= 0 && !restored)
+            drop = DC9_DROP_CONSUMED;
+        else if (last == -1 && restored == 1)
+            drop = DC9_DROP_RESTORED;
+    }
+    return (struct dc9_put_result){drop, rc};
+}
+
+enum scenario { OK, POLICY, UNDERFLOW, PEER, MISSING, FOREIGN, MULTIPLE };
+
+static void model(int (*put)(struct device *), enum scenario mode)
+{
+    struct device d = {0}, other = {0};
+    struct dc9_owner o = {0};
+    struct dc9_scanout *s = &o.scan;
+    struct dc9_mapping next = {0};
+    token g = setup(&o, &next), id = dc9_get_begin(s, g, DC9_BE_ENABLE);
+    resume_rc = 0;
+    assert(id && !dc9_get_done(s, g, id, pm_runtime_resume_and_get(&d)));
+    assert(dc9_put_begin(s, g, id));
+    d.power.runtime_error = mode == POLICY;
+    if (mode == UNDERFLOW)
+        d.power.usage_count = 0; /* injected external imbalance */
+    inject_get = mode == PEER;
+    decrements = restored = 0;
+    counter = NULL;
+    int rc = put(&d);
+    if (mode == MISSING)
+        decrements = 0;
+    if (mode == MULTIPLE)
+        decrements++;
+    struct dc9_put_result r = observed(mode == FOREIGN ? &other : &d, rc);
+    assert(r.status == ((mode == POLICY || mode == UNDERFLOW) ? -EINVAL :
+                        mode == PEER ? -EAGAIN : 0));
+    assert(r.drop == (mode == UNDERFLOW ? DC9_DROP_RESTORED :
+                      mode >= MISSING ? DC9_DROP_UNKNOWN : DC9_DROP_CONSUMED));
+    assert(dc9_put_done(s, g, id, r) && !dc9_put_done(s, g, id, r));
+    assert(s->be.phase == (r.drop == DC9_DROP_CONSUMED ? DC9_PM_IDLE : DC9_PM_UNCERTAIN));
+    assert(o.blocked == (mode != OK) && next.pinned);
+    assert(!dc9_put_begin(s, g, id));
+    if (mode == PEER)
+        assert(d.power.usage_count == 1);
+    inject_get = 0;
+}
+
+static void pair(int (*put)(struct device *))
+{
+    struct device d = {0};
+    struct dc9_owner o = {0};
+    struct dc9_scanout *s = &o.scan;
+    struct dc9_mapping next = {0};
+    token g = setup(&o, &next), id = queue(s, g);
+    assert(dc9_vb_start(s, g, id));
+    assert(dc9_vb_got(s, g, id, pm_runtime_resume_and_get(&d)));
+    assert(dc9_vb_retain(s, g, id) && dc9_vb_exit(s, g, id));
+    assert(dc9_vb_temp_begin(s, g, id));
+    assert(dc9_vb_temp_got(s, g, id, pm_runtime_get_if_active(&d)));
+    assert(d.power.usage_count == 2);
+    d.power.runtime_error = 1;
+    const enum dc9_vb_phase kinds[] = { DC9_VB_TEMP, DC9_VB_RETAINED };
+    for (int i = 0; i < 2; i++) {
+        assert(dc9_vb_put_begin(s, g, id, kinds[i]));
+        decrements = restored = 0;
+        int rc = put(&d);
+        struct dc9_put_result r = observed(&d, rc);
+        assert(r.drop == DC9_DROP_CONSUMED && rc == (i ? -EINVAL : 0));
+        assert(dc9_vb_put_done(s, g, id, kinds[i], r));
+        assert(!dc9_vb_put_begin(s, g, id, kinds[i]));
+        assert(o.blocked == i);
+    }
+    assert(!dc9_vb_busy(s) && !d.power.usage_count && next.pinned);
+    assert(s->put_fault.vblank == DC9_VB_RETAINED && s->pm_error.ticket == id);
+}
+
 static void replay(int (*put)(struct device *))
 {
     struct device d = {0};
@@ -133,6 +221,12 @@ int main(void)
     struct device d = {0};
     replay(pm_runtime_put_sync);
     replay(pm_runtime_put_sync_suspend);
+    for (int i = OK; i <= MULTIPLE; i++) {
+        model(pm_runtime_put_sync, i);
+        model(pm_runtime_put_sync_suspend, i);
+    }
+    pair(pm_runtime_put_sync);
+    pair(pm_runtime_put_sync_suspend);
     d.power.disable_depth = 1;
     assert(pm_runtime_get_if_active(&d) == -EINVAL && !d.power.usage_count);
     d.power.disable_depth = 0;
@@ -179,7 +273,7 @@ with tempfile.TemporaryDirectory() as tmp:
                                ("pm-stubs", stub, ["-Wno-unused-parameter"])]:
         exe = Path(tmp) / label
         subprocess.run([*shlex.split(os.environ.get("CC", "cc")), "-std=c11",
-                        "-Wall", "-Wextra", "-Werror", *flags, "-x", "c", "-", "-o", exe],
+                        "-I", str(Path(__file__).resolve().parent), "-Wall", "-Wextra", "-Werror", *flags, "-x", "c", "-", "-o", exe],
                        input=code, text=True, check=True)
         subprocess.run([exe], check=True, timeout=10)
         print(f"{label} passed at {REV[:12]}")

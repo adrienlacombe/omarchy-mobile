@@ -43,8 +43,8 @@ static void result_path(int result)
 	assert(dc9_vb_busy(s) && !dc9_vb_temp_begin(s, g, a));
 	assert(!dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
 	assert(dc9_vb_put_begin(s, g, a, DC9_VB_RETAINED));
-	assert(!dc9_vb_put_done(s, g, a, DC9_VB_TEMP, 0));
-	assert(dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, 0));
+	assert(!dc9_vb_put_done(s, g, a, DC9_VB_TEMP, DC9_TEST_DROP));
+	assert(dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, DC9_TEST_DROP));
 	assert(!dc9_vb_busy(s) && next.pinned && !o.blocked);
 	assert(!s->cookie && s->flip.phase == DC9_IDLE && !s->flip.event);
 
@@ -95,14 +95,14 @@ static void overlap(int cut, int withdraw)
 			break;
 		case 2:
 			assert(!dc9_vb_put_begin(s, g, a, DC9_VB_RETAINED));
-			assert(!dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, 0));
-			assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, 0));
+			assert(!dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, DC9_TEST_DROP));
+			assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, DC9_TEST_DROP));
 			break;
 		case 3:
 			assert(dc9_vb_put_begin(s, g, a, DC9_VB_RETAINED));
 			break;
 		case 4:
-			assert(dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, 0));
+			assert(dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, DC9_TEST_DROP));
 			break;
 		}
 	}
@@ -123,10 +123,10 @@ static void ambiguous(void)
 	assert(dc9_vb_temp_begin(s, g, a));
 	assert(dc9_vb_temp_got(s, g, a, 1));
 	assert(dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
-	assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, -EIO));
+	assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, DC9_TEST_UNKNOWN(-EIO)));
 	assert(o.blocked && s->pipe.stopping && next.pinned);
 	assert(!dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
-	assert(!dc9_vb_put_done(s, g, a, DC9_VB_TEMP, 0));
+	assert(!dc9_vb_put_done(s, g, a, DC9_VB_TEMP, DC9_TEST_DROP));
 	assert(!dc9_vb_put_begin(s, g, a, DC9_VB_RETAINED));
 	assert(!dc9_vb_queue(s, s->lease, g) && dc9_vb_busy(s));
 	assert(dc9_owner_done(s, g, -ECANCELED) < 0);
@@ -170,13 +170,13 @@ static void two_disables(void)
 				assert(dc9_vb_put_begin(s, g, a, DC9_VB_TEMP));
 				break;
 			case 2:
-				assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, 0));
+				assert(dc9_vb_put_done(s, g, a, DC9_VB_TEMP, DC9_TEST_DROP));
 				break;
 			case 3:
 				assert(dc9_vb_put_begin(s, g, a, DC9_VB_RETAINED));
 				break;
 			case 4:
-				assert(dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, 0));
+				assert(dc9_vb_put_done(s, g, a, DC9_VB_RETAINED, DC9_TEST_DROP));
 				break;
 			}
 			assert(dc9_vb_busy(s) == (i < 9));

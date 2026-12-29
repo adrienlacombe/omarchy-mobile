@@ -5,6 +5,9 @@
 #include "dc9x00-owner-model.h"
 #include <assert.h>
 
+#define DC9_TEST_DROP ((struct dc9_put_result){ DC9_DROP_CONSUMED, 0 })
+#define DC9_TEST_UNKNOWN(rc) ((struct dc9_put_result){ DC9_DROP_UNKNOWN, (rc) })
+
 /* Simulate successful external acknowledgments in dependency order. */
 static inline void fence_all(struct dc9_owner *o, unsigned long long b)
 {
