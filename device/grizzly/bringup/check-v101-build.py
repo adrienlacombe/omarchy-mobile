@@ -39,11 +39,13 @@ def verified_images(bundle):
 D1_BOOT = "7b5537d318aed78fe52538ce9e08c2dd9800bb25a0df501d94a816af5171603a"
 
 
-def check(old, new, *, v104=False, v112=False):
+def check(old, new, *, v104=False, v112=False, v117=False):
+    if sum((v104, v112, v117)) > 1:
+        raise ValueError("conflicting build modes")
     before, after = verified_images(old), verified_images(new)
     if {name for name in before if before[name] != after[name]} != {"init_boot.img"}:
         raise ValueError("expected only init_boot.img to change")
-    if v112 and after["boot.img"] != D1_BOOT:
+    if (v112 or v117) and after["boot.img"] != D1_BOOT:
         raise ValueError("unrecognized D1 kernel build")
     delta["compare"]((old / "inventory.cpio").read_bytes(),
                      (new / "inventory.cpio").read_bytes(),
@@ -55,11 +57,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--v104", "--v105", "--v106", "--v107", "--v108", "--v110", "--v111", action="store_true", help="require both collector and probe script changes from the previous fixture")
     mode.add_argument("--v112", "--v113", "--v114", "--v115", "--v116", action="store_true", help="require the reviewed D1 boot image and both collector and probe changes")
+    mode.add_argument("--v117", action="store_true",
+                      help="require the reviewed D1 boot image and only a collector change")
     parser.add_argument("old", type=Path)
     parser.add_argument("new", type=Path)
     args = parser.parse_args()
     try:
-        check(args.old, args.new, v104=args.v104, v112=args.v112)
+        check(args.old, args.new, v104=args.v104, v112=args.v112, v117=args.v117)
     except (ValueError, OSError) as exc:
         parser.exit(1, f"build rejected: {exc}\n")
     changes = "collector and probe script" if args.v104 or args.v112 else "collector"

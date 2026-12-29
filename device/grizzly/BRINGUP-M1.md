@@ -313,6 +313,28 @@ immediately.** See [return risks](#return-risks) before staging.
    describes a possible opt-in path. Keep the verified rescue unchanged
    pending separate implementation and validation.
 
+## v117 backend release diagnostics
+
+[Offline build](TRIALS-M1.md#offline-v117-backend-release-diagnostics).
+One attended trial requires separate approval. The goal is to explain
+an unavailable release stream or record complete release calls.
+
+1. Run `python3 check-v101-build.py --v117 V116_DIR V117_DIR` in
+   bringup. Check the fresh tag, signed ramdisk, AVB, layout and payload.
+   Only the collector may change inside the archive.
+2. Follow [all preconditions](#before-every-trial) and steps 2–4 of
+   the [v104 runbook](#v104-runbook) with the corrected rescue and
+   v117 bundle. Require 20 GB free and fresh verified shared-store
+   and standalone copies of all nine partitions before staging.
+   Preserve the NV guard, 120-second return and mainline frame-start mask.
+3. Return to stock A and verify Android. Check direct console identity,
+   profile, frame join and the Android copy. Apply the
+   [release checks](bringup/README.md#v116-backend-power-releases).
+   If a [diagnostic](bringup/README.md#backend-release-diagnostics-after-v116)
+   appears, record it separately. A zero task ID cannot identify a
+   caller. Never recover a partial release sequence or infer physical
+   shutdown. Stop after one attempt even if evidence is incomplete.
+
 ## v116 backend power releases
 
 **Closed after one attempt.** The [result](TRIALS-M1.md#attended-v116-backend-power-releases)

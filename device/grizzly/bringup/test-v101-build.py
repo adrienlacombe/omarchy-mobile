@@ -7,6 +7,7 @@ import runpy
 import tempfile
 import subprocess
 import sys
+from unittest.mock import patch
 
 check = runpy.run_path(str(Path(__file__).with_name("check-v101-build.py")))["check"]
 
@@ -39,9 +40,9 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture(new, b"new")
     check(old, new)
 
-    def rejected(reason, *, v104=False):
+    def rejected(reason, **mode):
         try:
-            check(old, new, v104=v104)
+            check(old, new, **mode)
         except ValueError as exc:
             assert reason in str(exc), exc
             return
@@ -51,12 +52,19 @@ with tempfile.TemporaryDirectory() as tmp:
     raw = archive.read_bytes()
     rejected("unexpected archive delta", v104=True)
     both = raw.replace(b"script", b"probes")
+    rejected("unrecognized D1 kernel build", v117=True)
+    with patch.dict(check.__globals__, D1_BOOT=hashlib.sha256(b"boot").hexdigest()):
+        check(old, new, v117=True)
+        rejected("conflicting build modes", v112=True, v117=True)
+        for edited in (both, raw.replace(b"guard", b"other"), (old / "inventory.cpio").read_bytes()):
+            archive.write_bytes(edited)
+            rejected("unexpected archive delta", v117=True)
     archive.write_bytes(both)
     check(old, new, v104=True)
     subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                     "--v111", old, new], check=True, stdout=subprocess.PIPE)
     # Even identical old/new kernels must match the pinned build.
-    for version in ("--v112", "--v113", "--v114", "--v115", "--v116"):
+    for version in ("--v112", "--v113", "--v114", "--v115", "--v116", "--v117"):
         wrong = subprocess.run([sys.executable, Path(__file__).with_name("check-v101-build.py"),
                                 version, old, new], capture_output=True)
         assert wrong.returncode == 1 and b"unrecognized D1 kernel build" in wrong.stderr
@@ -87,4 +95,4 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture(old, b"old", 41)
     fixture(new, b"new", 41)
     rejected("entry count")
-print("v101 and v104 manifest, image and archive controls passed")
+print("v101 through v117 manifest, image and archive controls passed")

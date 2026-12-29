@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Replay v116 direct release evidence with the unchanged frame join."""
+"""Replay v116 direct release evidence and v117 failures with the unchanged frame join."""
 import os
 import re
 from pathlib import Path
@@ -38,6 +38,7 @@ def exercise(exe):
 
     assert decode(run(events))["puts"][0]["caller"] == "reset"
     assert decode(run(helper * 32))["unattributed_count"] == 32
+
     def rejected(rows, reason, row, site, counts, flags=0, transform=None, mask="1ff"):
         lines = run(rows, transform=transform)
         line, = lines
@@ -61,9 +62,21 @@ def exercise(exe):
 
     zeros = "0,0,0,0,0,0,0,0,0"
     rejected([], "empty", 0, "-", zeros)
-    rejected([], "empty", 0, "-", zeros, mask="000",
-             transform=lambda s: re.sub(r"(gte_rp_(?:put|raw|norm|[rdo][se])) 40 0",
-                                        r"\g<1> 0 0", s))
+    def profile_only(name):
+        return lambda text: re.sub(
+            r"(gte_rp_(?:put|raw|norm|[rdo][se])) 40 0",
+            lambda m: f"{m[1]} {int(m[1] == 'gte_' + name)} 0", text)
+
+    rejected([], "empty", 0, "-", zeros, mask="000", transform=profile_only(""))
+    # Pin each position independently of the C enum and host decoder.
+    for index, suffix in enumerate(("put", "raw", "norm", "rs", "re", "ds", "de", "os", "oe")):
+        name = "rp_" + suffix
+        flags = 5 if suffix == "put" else 0
+        args = () if suffix in ("rs", "ds", "os") else (flags,)
+        counts = ",".join(str(int(i == index)) for i in range(9))
+        rejected([te(name, *args, tid=0)], "tid", 1, name, counts, flags,
+                 transform=profile_only(name), mask=f"{1 << index:03x}")
+
     rejected(helper * 32 + events, "limit", 97, "rp_rs", "33,33,33,1,1,0,0,0,0")
     rejected([te("rp_put", 3)] + events, "flags", 1, "rp_put", "2,1,1,1,1,0,0,0,0", 3)
     idle = [te("rp_put", 5, tid=0), te("rp_raw", 0, tid=0), te("rp_norm", 0, tid=0)]

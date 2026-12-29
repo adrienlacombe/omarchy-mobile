@@ -16192,3 +16192,26 @@ the sixth PU row with task zero and kept the frame join. The focused
 host tests passed Apple Clang ASan and UBSan. No new probes, MMIO reads, device
 access or frame-start unmasking. A new signed fixture and an attended
 capture are needed to identify the live cause.
+
+###### Offline v117 backend release diagnostics
+
+The [v117 fixture](BRINGUP-M1.md#v117-backend-release-diagnostics)
+uses the collector from `dba65ee` with a fresh trial tag. Relative
+to v116 only init_boot changed. Only the collector changed among 46
+archive entries. Both static ARM64 builds matched. The signed ramdisk
+readbacks had the same prefix and matched their respective inventory
+fragments. Both five-image manifests, D1 boot pin, AVB signature,
+saved vendor boot readback, layout and initrd allowance passed.
+
+The packed probe script rendered the same 163 names in mock tracefs.
+The sanitized host and Linux ARM64 replays exercised all nine
+release sites individually with task zero and checked each profile
+bit, rejection and frame join. The 36 default offline gates passed,
+including the 7,680-byte relay boundary and 7,681-byte refusal.
+The signed fixture retains the 131,027,802-byte payload digest,
+NV guard and 120-second return. No additional MMIO reads or probe
+sites. Mainline frame-start stays masked.
+
+Only an attended capture can show whether the ring is empty, the
+collector rejects an event, or complete calls survive. The old v116
+marker alone cannot distinguish these outcomes. No phone access.
