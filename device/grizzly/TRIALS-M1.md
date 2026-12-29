@@ -16014,3 +16014,68 @@ list completion and private release. Next check how to pin the owner
 across delayed kobject cleanup and observe final release without
 dereferencing freed storage. Frame-start remained masked. No new MMIO
 reads, rebooting or flashing.
+
+###### Offline delayed kobject cleanup after v115
+
+**Decision.** Keep the name and owner reserved until both outer return
+and confirmed cleanup of the same incarnation. Private free alone
+does not establish that the saved name and parent reference are done.
+This is a stronger retirement condition than the [current offline
+model](bringup/dc9x00-unregister-model.h) enforces.
+
+**Source order.** Linux 354d0a8ac399, lib/kobject.c:586-610 and
+663-739. Another holder can perform the final put. With debug release
+enabled the last put queues delayed work. The configured delay gives
+no completion deadline. Automatic remove notification precedes sysfs
+removal and kset leave. The driver type callback frees driver_private
+(drivers/base/bus.c:134-145). Cleanup then frees the saved name and
+puts the saved parent. Acknowledging this tail covers the child's
+cleanup only. Parent destruction and worker return are separate.
+
+**Proposed adapter.**
+
+1. Allocate a core-owned, independently reference-counted record before
+   kobject_init_and_add in bus.c. Bind it to the persistent registry,
+   epoch and reservation. Reserve caller and cleanup references before
+   exposure. Do not retain an extra kobject reference while waiting for
+   zero. No initialized object means no release obligation.
+2. Close admission and drain searches, users and callbacks before put.
+   Preserve list and producer checks. Record never joined, transient
+   join with internal leave, and successful publication separately.
+   In the last case automatic leave may depend on the very put being
+   authorized. Do not fabricate an earlier withdrawal.
+3. Capture the record while the object is valid. Confirm actual leave
+   where required and acknowledge private free using the saved record.
+   A core hook after the saved parent put could then publish cleanup
+   completion and drop the producer reference. Use the record alone
+   after free. Never chase drv->p, poll the freed object or flush its
+   embedded work. A driver release callback alone lacks this tail hook.
+4. Serialize identity checks and one-shot consumption with namespace
+   exclusion. Never hold it across the put or wait. Handle inline
+   completion before caller return and delayed completion afterwards.
+   Missing or mismatched evidence keeps ownership pinned. Avoid waiting
+   from a callback or queue needed for progress. Keep delayed code and
+   data in core or join module-dependent activity before returning from
+   failed init or exit. A permanent self-reference can prevent exit.
+   Module link cleanup is separate from module lifetime. See
+   kernel/module/main.c:758-785, 935-949 and 3206-3218.
+
+**Private controls against fba5218.** Two byte-identical Clang ASan
+and UBSan runs extracted driver_release and the kobject delete, cleanup,
+release and put bodies. With zero, one or two extra references and
+debug delay off or on, acknowledging RELEASE at private free allowed
+retirement before saved-name cleanup in five of six schedules. Only
+the synchronous last put inside unregister was protected by outer
+return. An external gate after cleanup returned prevented all six
+early retirements. The replay used heap frees with simulated reference
+counts, sysfs, list and workqueue operations. This tests ordering,
+not actual concurrency or a kernel hook.
+
+A bounded rollback control at both optimization levels O0 and O1
+reached the kobject step for attach, module-link and driver-group
+failures. All three refused pre-put permission despite drained users
+because dc9_name_quiet requires withdrawal. Synthetic withdrawal
+unblocked each positive control. The earlier rollback replays therefore
+cannot establish progress with automatic deletion. Next model both
+paths with independent caller and cleanup references. Frame-start
+remained masked. No new MMIO reads or device access.
