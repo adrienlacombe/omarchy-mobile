@@ -17461,3 +17461,39 @@ balance or late-reply attribution. No MMIO reads were added. The
 review used a local Omamobile snapshot with squashed Linux history.
 Verify current base, original Linux Fixes references and hardware
 behavior before submission. No sign-offs or submissions were made.
+
+###### Offline SCSI queue port after v126
+
+The local Linux branch `review/grizzly-ufs-scsi` at
+`688d3986d27e5f6ac263160858fbefae682530fd` is based on
+`mkp/scsi.git` queue `f9fa2918348b315b033921e1eb0662b7918986ff`.
+The original five-patch Omamobile branch remains separate.
+
+The port splits the middle three patches by failure and origin.
+MediaTek rolls back partial IRQ requests, keeps resume retryable
+and limits clock toggles and affinity to owned handlers. A separate
+variant cleanup hook preserves Qualcomm MSI message restore across
+re-enable. The WLUN access guard and duplicate hwmon registration
+fix are separate. Host cleanup distinguishes partial registration,
+the scan PM hold and synchronous teardown. Ten fixes cite their
+original Linux changes. The new variant hook is preparatory.
+
+Run from `bringup/` against the local queue port.
+
+```sh
+python3 replay-ufs-gear.py "$KERNEL" --queue "$(git -C "$KERNEL" rev-parse review/grizzly-ufs-scsi)"
+```
+
+All eleven arm64 UFS builds passed with LLVM, W=1 and warnings
+treated as errors. The final tree also built without UFS hwmon
+and debugfs. Reapplying the exported patches reproduced each
+built tree. Strict checkpatch passed with human sign-off pending.
+The sanitizer replay covered IRQ request and controller enable
+errors, one clock release per path, repeated ESI configuration,
+affinity and retries after partial setup. Six negative controls
+caught clock, MSI and MediaTek regressions. All previous replay
+modes retained their results.
+
+The replay uses simulated resource operations. Hardware interrupt
+delivery, PM balance and DMA quiescence remain unverified. No new
+MMIO reads or display changes. No device access or submission.

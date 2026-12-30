@@ -30,9 +30,12 @@ struct ufs_host_params {
 struct ufs_pa_layer_attr { u32 lane_rx, lane_tx, pwr_rx, pwr_tx, gear_rx, gear_tx, hs_rate; };
 struct ufs_hba;
 struct variant_ops { void (*abort_esi)(struct ufs_hba *); };
-struct blk_mq_tag_set { int nr_hw_queues, queue_depth; void *ops; };
+struct blk_mq_queue_map { unsigned nr_queues, mq_map[4]; };
+struct blk_mq_tag_set { struct blk_mq_queue_map map[1]; int nr_hw_queues, queue_depth; void *ops; };
 struct ufs_hba {
     bool lsdb_sup, mcq_esi_enabled, shutting_down;
+    struct { struct blk_mq_tag_set tag_set; } *host;
+    int ahit;
     int nutmrs, eh_work, eeh_work;
     struct blk_mq_tag_set tmf_tag_set;
     void *tmf_queue, *tmf_rqs, *ufs_device_wlun;
@@ -56,6 +59,7 @@ static struct {
     int step, fail_at, eq, partial, masks, cq, toggles, fw_put, fw_get;
     bool fw_enabled;
     int hwmon_registrations;
+    int holds, releases, esi_restores, enables, affinity_count;
     bool negotiate, completed, race;
     struct ufs_pa_layer_attr last;
 } sim;
@@ -184,7 +188,7 @@ static void unwind(int step)
 struct ufs_qcom_irq { int irq, idx; struct ufs_hba *hba; };
 struct ufs_qcom_host {
     bool esi_enabled, fw_initial_reset_done;
-    int nr_esi_irqs;
+    int nr_esi_irqs, esi_msg;
     struct ufs_qcom_irq *esi_irqs;
     struct { int major; } hw_ver;
 };
@@ -286,4 +290,58 @@ static struct ufs_hwmon_data { struct ufs_hba *hba; u8 mask; } hwmon_data;
 #undef pm_runtime_put_sync
 #define pm_runtime_put_sync(d) do { if (sim.pm) sim.pm--; else sim.fw_put++; } while (0)
 #define pm_runtime_resume_and_get(d) (++sim.fw_get, 0)
+#endif
+
+#ifdef QUEUE_PORT
+/* Replay from the probe clock hold, with no controller or IRQ access. */
+#define ufshcd_hold(h) do { assert(!sim.holds); sim.holds++; } while (0)
+static void ufshcd_release(struct ufs_hba *hba)
+{
+    assert(sim.holds == 1 && !sim.releases && !sim.exits);
+    sim.releases++;
+}
+#define ufshcd_init_clk_scaling(...) ((void)0)
+#define ufshcd_init_crypto(...) ((void)0)
+#define INIT_DELAYED_WORK(...) ((void)0)
+#define ufshcd_is_auto_hibern8_supported(...) false
+#define FIELD_PREP(...) 0
+#define ufs_debugfs_hba_init(...) ((void)0)
+#define ufs_fault_inject_hba_init(...) ((void)0)
+#define ufshcd_readl(...) ((u32)0)
+#define REG_INTERRUPT_STATUS 1
+#define REG_INTERRUPT_ENABLE 2
+#undef ufshcd_writel
+static void ufshcd_writel(struct ufs_hba *hba, u32 value, u32 reg)
+{
+    if (sim.step) {
+        assert(!value && reg == REG_INTERRUPT_ENABLE && sim.step == 2);
+        sim.masks++;
+    }
+}
+#undef devm_request_irq
+#define devm_request_irq(d,n,handler,flags,name,data) \
+    ((void *)(data) == hba ? (sim.fail_at == 10 ? -EBUSY : 0) : request_handler(n, data))
+/* The cold slice includes the initial reset. Count recovery resets separately. */
+#undef ufshcd_device_reset
+#define ufshcd_device_reset(h) do { if (sim.releases || sim.pm) sim.resets++; } while (0)
+#undef ufshcd_hba_enable
+#define ufshcd_hba_enable(...) (sim.fail_at == 11 ? -EIO : 0)
+#undef ufshcd_mcq_enable_esi
+#define ufshcd_mcq_enable_esi(...) (++sim.enables)
+static void ufshcd_mcq_config_esi(struct ufs_hba *hba, int *msg)
+{
+    struct ufs_qcom_host *host = hba->variant;
+    assert(msg == &host->esi_msg && msi_live == 1);
+    sim.esi_restores++;
+}
+#define HCTX_TYPE_DEFAULT 0
+#define nr_cpu_ids 4
+#define cpumask_of(cpu) (cpu)
+#define dev_info(...) ((void)0)
+static int irq_set_affinity(unsigned irq, unsigned cpu)
+{
+    assert(irq < 4 && handlers[irq] && cpu < 4);
+    sim.affinity_count++;
+    return 0;
+}
 #endif

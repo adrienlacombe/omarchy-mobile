@@ -7,6 +7,14 @@ static void failed_probe(struct ufs_hba *h, int error)
     assert(!sim.queued && !sim.added && !sim.pm && !h->scsi_host_added);
 #ifdef REVIEW
     assert(!h->mcq_esi_enabled && !sim.fw_put);
+#ifdef QUEUE_PORT
+    assert(sim.holds == 1 && sim.releases == 1);
+    if (sim.fail_at >= 10) {
+        assert(!sim.partial && !sim.cq && !sim.sends);
+        assert(sim.step == (sim.fail_at == 10 ? 0 : 4));
+        return;
+    }
+#endif
     if (sim.fail_at == 1 || sim.fail_at >= 7) {
         assert(sim.step == 4 && !sim.cq);
         assert(sim.partial == (sim.fail_at == 1 ? 0 : sim.fail_at == 7 ? 8 :
@@ -133,6 +141,17 @@ int main(void)
     assert(!sim.read[0][PWM].count && mode(sim.last) == 0x11);
 #ifdef REVIEW
     puts("PASS clean HS and PWM peer retries, timeout retry and completion at expiry");
+#ifdef QUEUE_PORT
+    h = fresh();
+    h.is_irq_enabled = false;
+    sim.fail_at = 10;
+    failed_probe(&h, -EBUSY);
+    h = fresh();
+    h.is_irq_enabled = false;
+    sim.fail_at = 11;
+    failed_probe(&h, -EIO);
+    puts("PASS queue IRQ and HCE failures, single clock release on errors and async scan");
+#endif
     for (int stage = 7; stage <= 9; stage++) {
         h = fresh();
         sim.fail_at = stage;
@@ -212,6 +231,34 @@ int main(void)
             assert(rc == (fail_irq < 0 ? 0 : -EBUSY));
 #ifdef REVIEW
             h.mcq_esi_enabled = !rc;
+#ifdef QUEUE_PORT
+            if (qcom && !rc) {
+                assert(sim.enables == 1 && !sim.esi_restores);
+                assert(!ufs_qcom_config_esi(&h));
+                assert(sim.enables == 2 && sim.esi_restores == 1 && msi_live == 1);
+                assert(q.esi_irqs == qi_storage && q.nr_esi_irqs == 4);
+                for (int i = 0; i < 4; i++)
+                    assert(handlers[i] == &qi_storage[i]);
+            }
+            if (!qcom) {
+                typeof(*h.host) scsi = {};
+                h.host = &scsi;
+                struct blk_mq_queue_map *map = &scsi.tag_set.map[0];
+                map->nr_queues = 4;
+                for (int i = 0; i < 4; i++)
+                    map->mq_map[i] = i;
+                h.mcq_esi_enabled = false;
+                affinity(&h);
+                assert(!sim.affinity_count);
+                h.mcq_esi_enabled = !rc;
+                affinity(&h);
+                assert(sim.affinity_count == (rc ? 0 : 4));
+                map->mq_map[0] = m.mcq_irqs_requested;
+                map->nr_queues = 5;
+                assert(ufs_mtk_mcq_get_irq(&h, 0) == MTK_MCQ_INVALID_IRQ);
+                h.host = NULL;
+            }
+#endif
             if (!qcom) {
                 ufs_mtk_mcq_disable_irq(&h);
                 ufs_mtk_mcq_disable_irq(&h);
@@ -235,6 +282,36 @@ int main(void)
                 assert(!handlers[i]);
         }
     }
+#ifdef QUEUE_PORT
+    for (int bad = 0; bad < 4; bad++) {
+        struct ufs_mtk_host m = { .mcq_nr_intr = 4 };
+        h = fresh();
+        h.mcq_enabled = true;
+        h.nr_hw_queues = 4;
+        h.variant = &m;
+        h.vops = &mops;
+        for (int i = 0; i < 4; i++)
+            m.mcq_intr_info[i].irq = i;
+        fail_irq = bad;
+        assert(ufs_mtk_config_esi(&h) == -EBUSY);
+        assert(!m.mcq_irqs_requested && !m.mcq_set_intr);
+        assert(!ufs_mtk_config_mcq(&h, false));
+        assert(!m.mcq_irqs_requested && !m.mcq_set_intr);
+        fail_irq = -1;
+        assert(!ufs_mtk_config_esi(&h));
+        h.mcq_esi_enabled = true;
+        assert(m.mcq_irqs_requested == 4 && m.mcq_set_intr);
+        assert(!ufs_mtk_config_mcq(&h, false));
+        assert(m.mcq_irqs_requested == 4 && m.mcq_set_intr);
+        inject(0, HS, -ETIMEDOUT, 1);
+        failed_probe(&h, -ETIMEDOUT);
+        assert(!m.mcq_irqs_requested && !m.mcq_set_intr);
+        for (int i = 0; i < 4; i++)
+            assert(!handlers[i]);
+    }
+    puts("PASS MediaTek non-request configuration and retries after each failed IRQ");
+    puts("PASS Qcom and SA8255p hooks, repeated ESI enable, MediaTek affinity ownership");
+#endif
     puts("PASS 10 full or partial Qualcomm and MediaTek IRQ setups unwound");
 
     for (int persistent = 0; persistent <= 1; persistent++) {

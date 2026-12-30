@@ -68,8 +68,14 @@ static int mode(struct ufs_pa_layer_attr p)
 static void scan(struct ufs_hba *h)
 {
     assert(sim.queued == 1 && sim.pm == 1);
+#ifdef QUEUE_PORT
+    assert(sim.holds == 1 && !sim.releases);
+#endif
     sim.queued--;
     ufshcd_async_scan(h, 0);
+#ifdef QUEUE_PORT
+    assert(sim.releases == 1);
+#endif
     assert(!sim.pm);
 }
 
