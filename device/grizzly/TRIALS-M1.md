@@ -17204,3 +17204,92 @@ requested at 120.006132 s. Fastboot recorded Volume Down and one B
 attempt with retries falling from three to two. Stock A returned to
 its enforcing D1 baseline. Keep the previous standalone backup,
 independent hold and frame-start mask. No further attempt.
+
+###### Offline v126 UFS startup comparison
+
+**The two boots stopped at different waits.** The
+[first attempt](#attended-v126-ufs-timeouts-before-runtime-pm-capture)
+completed both captured lane writes. The
+[retry](#attended-v126-retry-ufs-lane-timeout) stopped on the first.
+Neither reached Composer. A missing USB endpoint alone cannot identify
+either failure.
+
+Count one direct console per saved v94–126 fixture boot, including
+retries. Exclude the initial [v108 rescue](#attended-v108-rescue-stopped-at-snapshot-validation).
+All 39 reports had seven probes, zero misses and no reported lost,
+malformed or omitted rows. The six failed reports matched their
+Android copies. Successful Android tails can omit early UFS rows.
+The command filter omits `0x1580`. These counts describe the saved
+fixtures and are unsuitable for estimating general failure rates.
+
+**Controls.** 33 boots reached the NV guard and Binder profile marker.
+32 had the full five-command sequence. v121 only had the first two
+selected commands. Times below are µs from the sent marker to the
+wait result on the trace clock, excluding dispatch. A dash means
+the boot stopped before the operation.
+
+| Operation | Controls, median (range) | v125 retry | v126 | v126 retry |
+| --- | ---: | ---: | ---: | ---: |
+| First `0x1560=2` | 59 (22–9,348) | 50 | 28 | 505,932 timeout |
+| Mode `0x44` | 399 (127–1,846) | 546 | 138 | — |
+| Read `0x1587` | 27 (21–225,116) | 23 | 510,449 timeout | — |
+| Second `0x1560=2` | 33.5 (20–12,072) | 131 | 138 | — |
+| Final mode | 2,014.5 (1,994–2,785) | 2,271 | 513,022 timeout | — |
+
+Five controls logged other UIC completion timeouts before ten seconds
+of kernel uptime. These involved `0x1569` on v97 and v111, `0xd042`
+on v119, `0x1561` on v121 and `0x156a` on the first v125 boot.
+Counting timeout messages alone would misclassify these boots.
+
+**First attempt.** All 32 full controls read HS gear 5 and ended
+with mode `0x11` and the `0x10` power event. Even v112, with the
+slowest successful gear read, reached its IRQ status probe 224,000 µs
+after send. On v126 the PWM fallback read `0x1586` was sent 25 µs
+after the HS timeout. At 3.574772 s the IRQ probe saw the fallback
+as the active command, 346,715 µs after its send. The returned value
+was 1. This is a software association. The probe reads the active
+command pointer and cannot exclude a late completion of the HS read.
+The timeout does not establish that the device lacks HS support.
+
+The driver reported capability negotiation failure (`-524`) before
+the mixed slow RX / fast TX request `0x21`. This repeats the
+[earlier stock Image and ufs.ko analysis](TRIALS-M1-HARDWARE.md#offline-comparison-of-the-stock-ufs-timeout).
+The first timeout dump for that request showed IS/IE
+`0x400/0x171af5`. Generic completion was masked and the enabled
+power bit `0x10` was absent. The command snapshot for `0x1571`
+had ARG2 result 2 (invalid attribute value). The subsequent
+`0x400` IRQ 252 µs after the wait result cannot confirm a power
+transition. The saved evidence is consistent with a rejected mode.
+
+**Retry.** The other four first-write failures were both initial
+[v96 attempts](#offline-v94-through-v96-lane-comparison), v100 and
+v101. All five timed out after 503,656–529,795 µs without a reply
+probe. The IRQ status probe later saw `0x400` without an active
+command 256,101–375,267 µs after expiry. In contrast the 33 controls
+reached the IRQ probe in 7–9,327 µs with the first command active.
+
+On the separate printk clock, all five first dumps showed IS/IE
+`0x400/0x470` 358–378 µs after the timeout message. The command
+words identified `0x1560` with ARG2 zero. CPU 0 logged an unhandled
+completion 255,766–374,913 µs after those status samples. The next
+dumps showed IS clear. On the retry those intervals were 367 µs and
+353,584 µs respectively. This establishes pending enabled completion
+by the dump and a long delay before the unhandled report. It cannot
+date assertion relative to expiry. The snapshots are non-atomic.
+
+**Implications.** The five late lane IRQ probes cluster at
+3.548127–3.677952 s on the trace clock. The fallback IRQ lies inside
+that interval. Timing alone cannot distinguish a common delivery
+delay from unrelated slow commands. Keep timeouts, IRQ routing,
+power policy, frame-start mask and NV protections unchanged.
+
+For mainline review, Linux tree `82e3cf0b7f74`,
+`include/ufs/ufshci.h` distinguishes the two completion bits and
+the invalid-value result. In `drivers/ufs/core/ufshcd.c` a failed
+gear read can leave zero and take the same fallback as a successful
+zero. Returning early from `ufshcd_get_max_pwr_mode` alone leaves
+its caller logging and continuing. Propagating the error further can
+abort device initialization. Before changing either path, replay
+failed versus valid zero reads and confirm cleanup, recovery and
+handling of late completions. Never infer ownership from a pending
+bit or synthesize success. No additional device sampling was used.

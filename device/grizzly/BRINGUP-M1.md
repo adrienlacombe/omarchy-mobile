@@ -10,7 +10,13 @@ startup. The first timed out on a `0x1587` read and a `0x1571` power
 change. The unchanged retry timed out earlier on the first `0x1560`
 lane write. Composer never ran, so the new diagnostic remains
 untested on D1.
-The [retry investigation](TRIALS-M1.md#offline-runtime-pm-investigation-after-v125)
+The [startup comparison](TRIALS-M1.md#offline-v126-ufs-startup-comparison)
+found different completion requirements. The retry had command
+completion pending and enabled after timeout. The first boot needed
+a separate power event and showed an invalid attribute value.
+Neither capture establishes when the controller signaled completion.
+
+The [v125 runtime PM investigation](TRIALS-M1.md#offline-runtime-pm-investigation-after-v125)
 found that one runtime rejection can suppress all three reports.
 The triggering event remains unknown.
 
@@ -948,12 +954,17 @@ mask, guard and 120-second return unchanged.
 
 ## Failure counts
 
-- **UFS startup through v98.** Twelve lane writes
-  timed out across twelve boots. Ten failed setting `0x1560=2`. Nine were diagnostic fixtures (frame-start
+- **UFS startup through v126.** Fifteen recorded lane writes timed
+  out across fifteen boots. Thirteen failed setting `0x1560=2`.
+  Twelve were diagnostic fixtures (frame-start
   IRQ guard, first v17, both v21 attempts, first v51, v62 retry,
   [v79](TRIALS-M1.md#attended-d1-composer-v79-stopped-at-ufs-lane-setup),
   [v96](TRIALS-M1.md#attended-v96-ufs-lane-timeout) and its
-  [retry](TRIALS-M1.md#attended-v96-retry)). The tenth
+  [retry](TRIALS-M1.md#attended-v96-retry), the first
+  [v100](TRIALS-M1.md#attended-v100-ufs-startup-timeout-before-be-capture)
+  and [v101](TRIALS-M1.md#attended-v101-ufs-startup-timeout-before-panel-capture)
+  attempts and the [v126 retry](TRIALS-M1.md#attended-v126-retry-ufs-lane-timeout)).
+  The thirteenth
   was the [v79 retry rescue](TRIALS-M1.md#attended-v79-retry-stopped-in-backup-rescue).
   The [return-check rescue](TRIALS-M1.md#attended-fastboot-return-check-after-v80)
   and [v93 rescue](TRIALS-M1.md#attended-v93-rescue-stopped-at-lane-setup)
@@ -963,7 +974,9 @@ mask, guard and 120-second return unchanged.
   and [both v79 dumps](TRIALS-M1.md#offline-comparison-of-both-v79-ufs-stops) showed
   completion pending and enabled after timeout. The assertion time is
   unknown. Separately, the [PHY-reset boot](TRIALS-M1-HARDWARE.md#attended-stock-d1-phy-reset-trace)
-  timed out reading `0x1587` and the v62 rescue failed at power mode
+  and [first v126 boot](TRIALS-M1.md#attended-v126-ufs-timeouts-before-runtime-pm-capture)
+  timed out reading `0x1587` and then requesting mode `0x21`.
+  The v62 rescue failed at power mode
   `0x44`. [v80](TRIALS-M1.md#attended-v80-ufs-delivery-result) completed both lane
   writes in 40 and 43 µs. [v81](TRIALS-M1.md#attended-v81-dual-lane-delivery-result)
   captured both selectors twice with all four results successful.
