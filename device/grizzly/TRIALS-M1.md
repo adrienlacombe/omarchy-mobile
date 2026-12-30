@@ -17875,3 +17875,37 @@ and reported inconclusive coverage. Stock A returned to its enforcing
 D1 baseline and Android reported marking the slot successful. Keep
 the previous standalone backup, independent hold and frame-start mask.
 No retry.
+
+###### Attended v129 retry with multiple foreign runtime PM records
+
+One approved unchanged slot B retry at fork revision `88f9576`
+began on 2026-12-30 at 18:43:58 UTC. Fresh shared-store and standalone
+backups passed phone-side and independent Mac verification for all nine
+partitions. Both vendor boot readbacks and the 131,027,802-byte payload
+verified. The NV guard covered five parents and nine read-only targets.
+
+The new DropBox entry matched the final 64 KiB of the tagged console
+and all 528 collector rows in that suffix. The frame join, Binder
+profile, 34 vblank events and caller checks passed in both copies.
+The [bounded diagnostic](bringup/README.md#v129-supplier-observations-during-suspend-overlap)
+reported `WX unavailable reason=foreign foreign=12`. These are records
+with a different task ID from the worker. The count does not establish
+how many distinct tasks or suppliers were involved.
+
+The worker window lasted 455 µs. The second of five suspend sweeps
+ended 269 µs into it. The first conflicting parent SUSPENDED record
+followed 11 µs later on CPU 1 after two worker samples. Its numeric
+task ID matched the sweep. WR rejected the window with `rpm-task`,
+18 samples, three stack matches and no shared veto. The diagnostic
+requires exactly one foreign record to expose tokens. Neither the
+resume nor the already-active path can be assigned to this worker.
+The four independent entry paths passed with ON votes at gets 1, 2
+and 4. They cannot establish worker ownership or safe release.
+Keep the independent scanout hold and frame-start mask.
+
+Two direct console reads agreed on all 60 UIC events with 14 probes,
+no misses and no loss. DropBox omitted early UFS. All seven commands
+succeeded, including the gear read at `0x1587` returning 5. The timed
+warm return was requested at 120.005323 s. The USB monitor and Fastboot
+agreed on one B attempt, with retries falling from three to two.
+Android marked stock A successful and matched its enforcing D1 baseline.
