@@ -146,6 +146,43 @@ def sweep(lines):
     return dict(**report, sweep=dict(index=index, total=total, gap_us=gap, task=ws[4]))
 
 
+WX = re.compile(r"WX entry=([1-9][0-9]?) roles=([0-7][0-9a-f]) tokens=(E4R0A0X0|E4X1) end")
+WX_UNAVAILABLE = re.compile(r"WX unavailable reason=(foreign|task|damage|order|shape) "
+                            r"foreign=([1-9][0-9]{0,2}) end")
+
+
+def overlap(lines):
+    """Retain role-0 tokens only as observations alongside a rejected worker get."""
+    limit = vo["LIMIT"] + 11  # Full sweep input followed by exactly one WX.
+    rows = list(islice(lines, limit + 1))
+    if not rows or len(rows) > limit:
+        raise ValueError("missing or oversized overlap block")
+    report = sweep(rows[:-1])
+    if m := WX_UNAVAILABLE.fullmatch(rows[-1]):
+        reason, foreign = m[1], int(m[2])
+        if foreign > 255 or (reason == "foreign") != (foreign > 1):
+            raise ValueError("inconsistent WX foreign count")
+        if reason == "shape" and report["conflict"]["prior"] != 2:
+            raise ValueError("WX shape rejection requires a correctly positioned conflict")
+        return dict(**report, wx=dict(reason=reason, foreign=foreign))
+    if not (m := WX.fullmatch(rows[-1])):
+        raise ValueError("expected one terminal WX diagnostic")
+    entry, roles, tokens = int(m[1]), int(m[2], 16), m[3]
+    if report["stack"] != 3 or report["conflict"]["prior"] != 2 or not roles & 1:
+        raise ValueError("WX requires three matched hops, a conflict after DE0 and role 0")
+
+    # Three outer samples precede the supplier groups, five follow. Each
+    # sibling contributes two or four samples and cannot straddle role 0.
+    before = entry - 4
+    after = report["n"] - 8 - before - len(tokens) // 2
+    siblings = roles.bit_count() - 1
+    if (before % 2 or after % 2 or
+            not any(2 * k <= before <= 4 * k and 2 * (siblings - k) <= after <= 4 * (siblings - k)
+                    for k in range(siblings + 1))):
+        raise ValueError("impossible WX entry, role mask or sample count")
+    return dict(**report, wx=dict(entry=entry, roles=m[2], tokens=tokens))
+
+
 def decode(lines):
     rows = list(islice(lines, vo["LIMIT"] + 3))
     if not rows or len(rows) > vo["LIMIT"] + 2 or not (m := ROW.fullmatch(rows[-1])):
@@ -172,6 +209,8 @@ if __name__ == "__main__":
                       help="read VO, rejected WR and WC in order, without attributing the conflict")
     mode.add_argument("--sweep", dest="parse", action="store_const", const=sweep,
                       help="read VO, rejected WR, WC, all SD rows and WS for task comparison")
+    mode.add_argument("--overlap", dest="parse", action="store_const", const=overlap,
+                      help="read the complete sweep block and WX, retaining the WR rejection")
     parse = parser.parse_args().parse or decode
     try:
         print(json.dumps(parse(line.removesuffix("\n") for line in sys.stdin), indent=2))

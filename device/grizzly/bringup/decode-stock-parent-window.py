@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Compare VO, rejected WR, SD and WM in order from one verified capture."""
+"""Compare rejected worker evidence with a parent window or overlap diagnostic."""
 import argparse
 from itertools import islice
 import json
@@ -83,7 +83,7 @@ def decode(lines):
                 parent_statuses=statuses)
 
 
-def paired(direct, copy, tag):
+def paired(direct, copy, tag, *, overlap=False):
     """Allow a clipped Android copy only with the exact retained 64 KiB tail."""
     marker = b"grizzly-retain: boot "
     if (not re.fullmatch(rb"[0-9a-f]{32}", tag) or direct.count(marker) != 1
@@ -95,25 +95,44 @@ def paired(direct, copy, tag):
         for blob in (direct, copy)]
     if not copy_rows or direct_rows[-len(copy_rows):] != copy_rows:
         raise ValueError("collector suffix mismatch")
-    prefixes = ("PC ", "VO ", "WR ", "WC ", "WS ", "SD ", "WM ")
+    prefixes = ("PC ", "VO ", "WR ", "WC ", "WS ", "SD ", "WM ", "WX ")
     a, b = [[r for r in rows if r.startswith(prefixes)] for rows in (direct_rows, copy_rows)]
     if (not a or a != b or not a[0].startswith("PC ")
             or any(rows.count("Binder profile intact") != 1 for rows in (direct_rows, copy_rows))):
         raise ValueError("missing or inconsistent evidence")
     worker["vo"]["with_callers"]([r for r in a if r.startswith(("PC ", "VO "))])
-    return dict(decode(a[1:]), caller_counts_checked=True, matching_tail=True)
+    if overlap:
+        for rows in (direct_rows, copy_rows):
+            ends = [r for r in rows if r.startswith("frame end ")]
+            if (len(ends) != 1 or [v for v in ends[0].split() if v.startswith("joined=")] != ["joined=1"]
+                    or any(r.startswith("frame unavailable") for r in rows)):
+                raise ValueError("missing or ambiguous frame join")
+            if not any(x.startswith("WS ") and y.startswith("WX ")
+                       for x, y in zip(rows, rows[1:])):
+                raise ValueError("missing adjacent supplier diagnostic")
+        report = worker["overlap"](a[1:])
+    else:
+        report = decode(a[1:])
+    return dict(report, caller_counts_checked=True, matching_tail=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--copies", type=Path, nargs=3, metavar=("DIRECT", "COPY", "TAG_FILE"))
+    parser.add_argument("--overlap", action="store_true", help="check a WX observation in both copies")
     args = parser.parse_args()
+    if args.overlap and not args.copies:
+        parser.error("--overlap requires --copies")
     try:
         if args.copies:
             direct, copy, tag = args.copies
-            report = paired(direct.read_bytes(), copy.read_bytes(), tag.read_bytes().strip())
+            data, expected = direct.read_bytes(), tag.read_bytes().strip()
+            if args.overlap:
+                decision = runpy.run_path(str(Path(__file__).with_name("check-te-decision.py")))
+                decision["verified"](data, expected.decode("ascii"))
+            report = paired(data, copy.read_bytes(), expected, overlap=args.overlap)
         else:
             report = decode(line.removesuffix("\n") for line in sys.stdin)
         print(json.dumps(report, indent=2))
     except (OSError, ValueError) as exc:
-        sys.exit(f"WM unavailable: {exc}")
+        sys.exit(f"{'WX' if args.overlap else 'WM'} unavailable: {exc}")

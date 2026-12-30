@@ -119,6 +119,9 @@ struct worker_resume {
     int tid;
     unsigned start, end, count;
     bool seen, open, inexact_sweep;
+    /* Independent WX exclusions. Never erase or replace the WR veto. */
+    unsigned foreign_count, begin_ord, end_ord, conflict_ord, stack_ord;
+    bool inexact, damaged;
     const char *reason;
 };
 
@@ -128,6 +131,8 @@ static void wr_fail(struct worker_resume *wr, const char *reason)
 {
     if (!wr->reason)
         wr->reason = reason;
+    else
+        wr->damaged = true;
 }
 
 struct window {
@@ -746,6 +751,7 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
             wr_fail(wr, "overlap");
         wr->seen = wr->open = true;
         wr->tid = r->tid;
+        wr->begin_ord = w->events + 1;
         wr->start = (unsigned)(r->time * 1000000 + 0.5);
     } else if (probe == TE_vo_get) {
         if (!wr->open)
@@ -758,12 +764,15 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
             wr_fail(wr, "get-error");
         wr->seen = true;
         wr->open = false;
+        wr->end_ord = w->events + 1;
         wr->end = (unsigned)(r->time * 1000000 + 0.5);
     }
     get_boundary(w, r, probe);
     if (probe != TE_pm_get && probe != TE_pm_got &&
         probe != TE_rp_sync && probe != TE_rp_syncret)
         return;
+    if (wr->open)
+        wr->damaged = true;
     if (probe == TE_pm_get || probe == TE_rp_sync) {
         if (wr->open)
             wr_fail(wr, "overlap");
@@ -958,6 +967,17 @@ static bool rpm_note(struct window *w, const struct record *r)
     if (ENTRY_STACKS)
         parent_note(w, r);
     bool worker = !w->rm_tid && w->wr.open;
+    if (w->wr.open) {
+        struct worker_resume *wr = &w->wr;
+        if (!r->exact_tid || !r->tid || r->cpu > 7)
+            wr->inexact = true;
+        if (r->tid != wr->tid) {
+            if (!wr->foreign_count)
+                wr->conflict_ord = w->events + 1;
+            if (wr->foreign_count < 255)
+                wr->foreign_count++;
+        }
+    }
     if (!w->rm_tid && !worker)
         return true;
     if (r->tid != (worker ? w->wr.tid : w->rm_tid)) {
@@ -973,13 +993,17 @@ static bool rpm_note(struct window *w, const struct record *r)
             rm_reject(w, "format", r);
         return false;
     }
-    if (sample.kind == 'I' || sample.kind == 'S')
+    if (sample.kind == 'I' || sample.kind == 'S') {
+        if (worker)
+            w->wr.damaged = true;
         return true;
+    }
     if (worker) {
         if (w->wr.count == COUNT(w->wr.samples)) {
             wr_fail(&w->wr, "limit");
             return false;
         }
+        sample.ordinal = w->events + 1;
         w->wr.samples[w->wr.count++] = sample;
         return true;
     }
@@ -1018,11 +1042,9 @@ static bool wr_match(const struct worker_resume *wr, unsigned i, char role, cons
  * Check worker-local failures before the shared stack veto, except
  * that shortcuts require intact shared evidence too.
  */
-static const char *wr_reason(const struct window *w)
+static const char *wr_shape(const struct window *w)
 {
     const struct worker_resume *wr = &w->wr;
-    if (wr->reason)
-        return wr->reason;
     if (wr->open)
         return "open";
     if (w->te.vo_reason || w->te.vo_profile != 0x7fff)
@@ -1068,6 +1090,11 @@ static const char *wr_reason(const struct window *w)
     return w->entry_bad ? "shared" : NULL;
 }
 
+static const char *wr_reason(const struct window *w)
+{
+    return w->wr.reason ? w->wr.reason : wr_shape(w);
+}
+
 /* Only supplement the exact rejected shortcut. No task IDs or inferred
  * supplier edges. A damaged stream cannot yield a partial sequence. */
 static void report_parent(const struct window *w, void (*emit)(const char *))
@@ -1087,6 +1114,70 @@ static void report_parent(const struct window *w, void (*emit)(const char *))
         snprintf(seq + 9 * i, 10, "%08x%c", s->us, s->kind);
     }
     snprintf(line, sizeof(line), "WM n=%u seq=%s end", w->parent_count, seq);
+    emit(line);
+}
+
+/* The shared raw join checks ordinal, task, CPU, event ID and rounded
+ * time. Require strict nanosecond ordering even in synthetic replays.
+ * The foreign status is checked between the two parent samples only,
+ * never inserted into the worker ledger. */
+static bool wx_order(const struct worker_resume *wr)
+{
+    unsigned long long last = clock114_ns(wr->begin_ord);
+    if (!last || wr->conflict.prior != 2)
+        return false;
+    for (unsigned i = 0; i < wr->count; i++) {
+        if (i == 2) {
+            unsigned long long status = clock114_ns(wr->conflict_ord);
+            if (status <= last)
+                return false;
+            last = status;
+        }
+        unsigned long long ns = clock114_ns(wr->samples[i].ordinal);
+        if (ns <= last)
+            return false;
+        last = ns;
+        if (i + 1 == wr->entry.rm) {
+            unsigned long long stack = clock114_ns(wr->stack_ord);
+            if (stack <= last)
+                return false;
+            last = stack;
+        }
+    }
+    return clock114_ns(wr->end_ord) > last;
+}
+
+/* Only called after a complete WS. Report worker-local tokens, never
+ * a successful WR, a power transition or a consumed reference. */
+static void report_worker_tokens(const struct window *w, void (*emit)(const char *))
+{
+    const struct worker_resume *wr = &w->wr;
+    const char *reason = NULL;
+    if (wr->foreign_count != 1)
+        reason = "foreign";
+    else if (wr->inexact)
+        reason = "task";
+    else if (wr->damaged)
+        reason = "damage";
+    else if (!wx_order(wr))
+        reason = "order";
+    else if (wr_shape(w))
+        reason = "shape";
+
+    char line[80];
+    if (reason) {
+        snprintf(line, sizeof(line), "WX unavailable reason=%s foreign=%u end",
+                 reason, wr->foreign_count);
+    } else {
+        static const char roles[] = "0123HYM";
+        unsigned mask = 0;
+        for (unsigned i = 3; i < wr->count - 5; i++)
+            mask |= 1U << (strchr(roles, wr->samples[i].role) - roles);
+        const char *tokens = wr_match(wr, wr->entry.rm - 1, '0', "E4X1") ?
+                             "E4X1" : "E4R0A0X0";
+        snprintf(line, sizeof(line), "WX entry=%u roles=%02x tokens=%s end",
+                 wr->entry.rm, mask, tokens);
+    }
     emit(line);
 }
 
@@ -1145,6 +1236,7 @@ static void report_worker_sweep(const struct window *w, void (*emit)(const char 
     snprintf(line, sizeof(line), "WS sweep=%u/%u gap_us=%u task=%s end",
              selected, log->count, c->us - n->end, c->tid == n->tid ? "same" : "different");
     emit(line);
+    report_worker_tokens(w, emit);
 }
 
 static void report_worker(const struct window *w, void (*emit)(const char *))
@@ -1559,6 +1651,11 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
                 }
                 outside = (struct entry_stack){0};
                 entry = pending->target ?: &outside;
+                if (entry == &w->wr.entry) {
+                    if (!r.exact_tid || !r.tid || r.cpu > 7)
+                        w->wr.inexact = true;
+                    w->wr.stack_ord = w->events + 1;
+                }
                 pending->tid = 0;
             } else {
                 vote = stack_vote(w, &r);

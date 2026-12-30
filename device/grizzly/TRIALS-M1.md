@@ -17809,3 +17809,35 @@ rows when decoding. Leave the recovery relay unchanged. This
 diagnostic describes observed software events only. It cannot
 establish a causal join, a physical power transition, a consumed
 reference or permission to release ownership.
+
+###### Offline v129 bounded supplier evidence
+
+The [v129 collector](bringup/README.md#v129-supplier-observations-during-suspend-overlap)
+records one WX observation immediately after an eligible WS comparison.
+The worker still rejects the foreign event. Even on a complete local
+sequence, WR stays unavailable and the sweep comparison is unchanged.
+The new row records the entry index, observed role mask and DSI0
+tokens, or a reason and a saturating foreign count. A secondary veto
+cannot be hidden by the first WR error. No raw task IDs are added.
+
+Synthetic replays distinguish the two role-0 sequences under both
+task comparisons. They also cover missing and repeated groups, later
+damage, clipped records, counter saturation, incorrect task IDs and
+a misplaced suspend completion. The production clock reader on a
+mock ring admits a one-nanosecond gap between entry and stack header
+even when their displayed microseconds match. A raw tie or reversal
+blocks disclosure. The tests passed on the host with sanitizers.
+The arm64 collector replay used synthetic timestamps.
+
+Across 159 comparisons every pre-existing output row matched the
+v128 collector. Both saved v128 copies lack WX. Testing synthetic
+rows on private copies checks parsing only. No worker path has
+been recovered from v128. No observation authorizes a power release.
+
+Only the collector changed among 46 inventory entries. The separately
+rebuilt collector matched, all 18 build mutations were rejected, and
+AVB, signed ramdisk and layout checks passed against saved inputs.
+The NV guard, 120-second return, payload, UIC helper and probes are
+unchanged. No new MMIO reads or changes to the frame-start mask.
+A device result requires a separately approved attended trial with
+fresh verified backups.

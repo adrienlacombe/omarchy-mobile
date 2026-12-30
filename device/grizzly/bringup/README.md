@@ -2201,6 +2201,50 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v129 supplier observations during suspend overlap
+
+The worker's runtime PM walk can overlap a parent suspend on another
+task. A foreign record still vetoes WR. Keep that status out of the
+worker's samples even when its task ID matches the sweep. After a
+valid WS comparison only, emit one WX row to the direct console.
+There are no new trace sites and no changes to the recovery relay.
+
+- `entry` is the one-based index of the role-0 entry in the worker's
+  filtered samples. `roles` is a two-digit hex mask, low bit first in
+  the order `0123HYM`. Count roles actually observed. Never borrow
+  membership from an independent get.
+- `tokens` contains only the observed DSI0 group. `E4R0A0X0` is the
+  resume sequence and `E4X1` is the already-active shortcut. Neither
+  supplies an attributed get, a physical transition or a put receipt.
+  The decoder keeps the supplier path and pairing unavailable.
+- A rejection contains no tokens. `foreign` means multiple foreign
+  records, `task` means uncertain task identity and `damage` covers
+  secondary errors and skipped idle or suspend returns. `order` rejects
+  misplaced conflicts or ambiguous timing. `shape` rejects incomplete
+  or inconsistent groups. The foreign count saturates at 255.
+  A failed WS gate suppresses WX altogether.
+
+A token row requires one foreign parent SUSPENDED between the parent's
+entry and RESUMING, a complete worker envelope, unique supplier groups,
+and three matching stack frames at the role-0 entry. Strict ordering
+uses the existing nanosecond rendering. Shared integrity failures can
+suppress the whole comparison. A missing row does not imply inactivity.
+
+Run `python3 check-v129-build.py OLD NEW REBUILT --negative` on v128,
+v129 and the separately rebuilt collector. Check AVB, layout and the
+slot separately. Keep the 20 GB floor, fresh verified shared-store and
+standalone backups, NV guard, unchanged UIC tracing and 120-second return.
+
+After an approved trial, check the trial identity and both log copies with
+`python3 decode-stock-parent-window.py --overlap --copies DIRECT DROPBOX TAG_FILE`.
+This requires a retained frame join, matching console tail, intact Binder
+profile, consistent PC and VO counts and adjacent WS and WX records.
+For structural replay only, `python3 decode-stock-worker.py --overlap`
+takes ordered VO, WR, WC, SD, WS and WX rows on stdin. This skips
+retention and paired-copy checks. Do not mix boots or fill missing rows.
+Use the [v128 parent window](#v128-display-parent-status-window)
+instead for a parent-active rejection.
+
 ### v128 display parent status window
 
 The worker can get the backend when its display parent is already

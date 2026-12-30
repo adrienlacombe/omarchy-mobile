@@ -64,6 +64,10 @@ gate 'worker conflict detail' python3 test-stock-wc-trace.py
 gate 'parent suspend overlap' python3 test-stock-parent-suspend.py
 gate 'suspend overlap ownership' python3 test-stock-suspend-overlap.py
 gate 'overlap supplier evidence' python3 test-stock-overlap-evidence.py
+gate 'overlap supplier decoder' python3 test-stock-wx.py
+gate 'overlap supplier collector' python3 test-stock-wx-trace.py
+gate 'overlap raw clock' python3 test-stock-wx-clock.py
+gate 'overlap paired copies' python3 test-stock-wx-copies.py
 gate 'parent status timeline' python3 test-stock-parent-window.py
 gate 'parent status collector' python3 test-stock-wm-trace.py
 gate 'worker sweep comparison' python3 test-stock-ws-trace.py
