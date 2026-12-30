@@ -17909,3 +17909,64 @@ succeeded, including the gear read at `0x1587` returning 5. The timed
 warm return was requested at 120.005323 s. The USB monitor and Fastboot
 agreed on one B attempt, with retries falling from three to two.
 Android marked stock A successful and matched its enforcing D1 baseline.
+
+###### Offline v129 foreign event replay
+
+The [retry](#attended-v129-retry-with-multiple-foreign-runtime-pm-records)
+retained one classified conflict and a count. In stock-composer-frame.c,
+rpm_note increments the count during the open worker window before
+checking record syntax. The counter saturates at 255. Twelve therefore
+means exactly twelve selected records whose parsed task ID differed
+from the worker's. It gives no distinct-task count. Only the first
+record was classified. Its parent SUSPENDED status had the sweep's
+numeric task ID, 11 µs after sweep end and 280 µs into the 455 µs
+window. The other eleven have no retained task, device, operation
+or time breakdown.
+
+Both copies place pm_worker on CPU 4 and pm_begin on CPU 0 with the
+worker's ID at offsets 0 and 315 µs. The latter is 35 µs after the
+conflict. Phase history dropped 15 rows, so no complete callback
+interval follows from this. Neither the four independent gets nor
+the six retained DSI0 vote pairs overlap the worker window.
+
+WR counted 18 selected local samples. With the foreign records that
+gives a lower bound of 30. Local idle and suspend returns can be
+skipped and mark the window damaged. A second worker rejection also
+sets damage. WX tests the foreign count first, so this result says
+nothing about later identity, damage, ordering or shape checks.
+Even assuming a complete shape, eight outer samples leave ten for
+suppliers. Five shortcuts, one resume and three shortcuts, or two
+resumes and one shortcut all fit. The three matched stack frames do
+not determine which group belongs to DSI0 or how it returned.
+
+One possible source of extra returns is the supplier idle walk in
+Linux drivers/base/power/runtime.c. After marking the parent suspended
+and waking waiters, rpm_suspend can request idle on suppliers. For an
+eligible active supplier without a runtime_idle callback, rpm_idle can
+report zero and immediately enter rpm_suspend, which can queue work
+and return zero. Five such pairs, the first status and the parent's
+suspend return would total twelve. A successful resume can also call
+rpm_idle before its own return. These are control-flow examples only.
+The trace cannot establish the supplier count, callback configuration,
+queued work or the cause of the eleven additional records.
+
+Run python3 test-stock-wx-foreign.py from bringup, optionally passing
+the private work directory. Five single-conflict controls expose both
+DSI0 sequences. Sixteen synthetic histories produce identical VO, WR,
+WC, SD, WS and WX rows despite changes in supplier shape, task, return
+format or an extra local idle return. The controls at 11 and 13 change
+the reported count. Only selected relative fields are compared with
+the actual retry. The synthetic rows do not reconstruct the lost data.
+
+For a next passive test, keep WR, WC, WS and WX unchanged. After a
+valid WS and multiple-record rejection, separately classify up to 16
+foreign records from the existing three runtime PM tracepoints. Record
+role, operation, result class, whether the task equals the first
+conflict's, and the number of preceding local samples. Track skipped
+local idle and suspend returns separately. Use independent integrity
+flags so a repeated veto cannot mask a parse failure. Reject detail on
+overflow, unknown identity, malformed data, nested gets, lost events
+or ambiguous raw ordering, including ties at the worker boundaries.
+Emit no partial sequence, raw identifiers or supplier tokens. Test the
+direct-console size and paired-copy checks before a build. Keep all
+ownership and release decisions unchanged and frame-start masked.

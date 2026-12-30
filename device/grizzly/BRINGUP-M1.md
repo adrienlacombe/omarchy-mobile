@@ -5,6 +5,12 @@
 
 ## Where it stands
 
+The [v129 retry](TRIALS-M1.md#attended-v129-retry-with-multiple-foreign-runtime-pm-records)
+captured twelve runtime PM records with task IDs different from the
+vblank worker's. The [offline replay](TRIALS-M1.md#offline-v129-foreign-event-replay)
+shows why the count leaves the worker's DSI0 path unresolved. Keep
+frame-start masked and retain the independent scanout hold.
+
 Both [v126 attempts](#v126-runtime-pm-rejection) stopped during UFS
 startup. The first timed out on a `0x1587` read and a `0x1571` power
 change. The unchanged retry timed out earlier on the first `0x1560`
