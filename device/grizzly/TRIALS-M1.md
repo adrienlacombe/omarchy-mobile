@@ -17841,3 +17841,37 @@ The NV guard, 120-second return, payload, UIC helper and probes are
 unchanged. No new MMIO reads or changes to the frame-start mask.
 A device result requires a separately approved attended trial with
 fresh verified backups.
+
+###### Attended v129 UFS timeouts before supplier capture
+
+One approved slot B trial at `15fb0a1` began on 2026-12-30 at
+18:27:55 UTC. All nine partitions passed fresh phone-side and
+independent host verification in both shared-store and standalone
+backups. Both vendor boot readbacks matched.
+
+The direct console and one new Android DropBox entry matched the tag,
+boot ID, last 64 KiB and all 66 UIC records. The 14 probes reported
+no misses or loss. Both writes to each lane attribute succeeded.
+As on the first v126 attempt, the initial power change to `0x44`
+succeeded, then the gear read and second power change timed out.
+
+| Operation | Sent to result | Return |
+| --- | ---: | ---: |
+| Read `0x1587` | 515.878 ms | -110 |
+| Read `0x1586` | 288.292 ms | 0 (value 1) |
+| Write `0x1571` mode `0x21` | 506.110 ms | -110 |
+
+The trace recorded pending status `0x400` with no active command
+231 µs after the power timeout. This cannot identify the originating
+command or date interrupt assertion. UFS scan failed. All nine labels
+were missing and inventory stopped before fixture guard completion.
+No verified USB endpoint appeared. No payload transferred, Composer
+did not run and no worker or supplier evidence was captured.
+
+Timed warm return was requested at 120.006088 s. The separate Fastboot
+capture before selecting A recorded Volume Down on B with retries down
+from three to two. The concurrent observer sampled A after selection
+and reported inconclusive coverage. Stock A returned to its enforcing
+D1 baseline and Android reported marking the slot successful. Keep
+the previous standalone backup, independent hold and frame-start mask.
+No retry.
