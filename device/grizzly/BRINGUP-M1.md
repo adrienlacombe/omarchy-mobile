@@ -5,7 +5,9 @@
 
 ## Where it stands
 
-The [v126 collector](#v126-runtime-pm-rejection) is ready offline.
+The [v126 attempt](#v126-runtime-pm-rejection) stopped during UFS
+startup. The `0x1587` read and subsequent `0x1571` power change timed
+out. Composer never ran, so the new diagnostic remains untested on D1.
 The [retry investigation](TRIALS-M1.md#offline-runtime-pm-investigation-after-v125)
 found that one runtime rejection can suppress all three reports.
 The triggering event remains unknown.
@@ -360,7 +362,9 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v126 runtime PM rejection
 
-**Built offline.** The [first rejection diagnostic](bringup/README.md#v126-runtime-pm-rejection)
+**Stopped before payload transfer.** See the [attended result](TRIALS-M1.md#attended-v126-ufs-timeouts-before-runtime-pm-capture).
+
+The [first rejection diagnostic](bringup/README.md#v126-runtime-pm-rejection)
 uses existing records. Only the tagged collector changed in the
 46-entry inventory. The probe scripts, kernel and payload are unchanged.
 

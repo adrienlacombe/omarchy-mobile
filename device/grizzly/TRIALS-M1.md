@@ -17144,3 +17144,36 @@ The 512th contiguous sample fit and the 513th was rejected.
 The tagged collector rebuilt identically. AVB, layout, archived
 vendor boot readback and the five-image comparison passed.
 No device access was needed.
+
+###### Attended v126 UFS timeouts before runtime PM capture
+
+One approved slot B attempt at fork revision `a91f916` started at
+2026-12-30 12:31:24 UTC. The fresh rescue verified all nine read-only,
+unmounted partitions. Both shared-store and standalone copies passed
+independent host verification. Both vendor boot readbacks matched.
+
+The direct console and one new Android DropBox entry matched the trial
+tag, last 64 KiB and UFS UIC records. All 27 trace entries were present
+with no reported loss or missed probes. Both `0x1560` writes succeeded.
+The first `0x1571` power change (mode `0x44`) succeeded. From the
+retained send markers to the recorded results:
+
+| Operation | Elapsed | Result |
+| --- | ---: | ---: |
+| Read `0x1587` | 510.449 ms | -110 |
+| Read `0x1586` | 346.731 ms | 0 |
+| Change `0x1571` to mode `0x21` | 513.022 ms | -110 |
+
+The IRQ probe recorded status `0x400` with no active command 252 µs
+after the last timeout. That observation cannot identify the command
+or establish when hardware asserted the interrupt. The driver reported
+a power mode failure and the UFS scan failed. All nine labels were
+missing. Inventory stopped before fixture guard completion. No verified
+USB endpoint appeared, no payload transferred and Composer never ran.
+Neither a runtime rejection nor any supplier path was measured.
+
+Timed warm return was requested at 120.006918 s. USB coverage was
+inconclusive because the fixture never enumerated. Fastboot recorded
+Volume Down and one B attempt with retries falling from three to two.
+Stock A returned to its enforcing D1 baseline. Keep the previous
+standalone backup, independent hold and frame-start mask. No retry.
