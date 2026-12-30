@@ -17497,3 +17497,21 @@ modes retained their results.
 The replay uses simulated resource operations. Hardware interrupt
 delivery, PM balance and DMA quiescence remain unverified. No new
 MMIO reads or display changes. No device access or submission.
+
+###### Offline v127 early UIC wait diagnostics
+
+The first v126 attempt timed out during gear discovery and the subsequent
+power change. Its retry stopped at the first 0x1560 lane write. Both
+failed before Composer. The [v127 window](bringup/README.md#v127-uic-wait-window)
+retains the independent runtime PM rejection diagnostic and extends
+the early UIC capture from seven to fourteen probes. Both lane attributes
+and both capability reads are included. No kernel changes, new MMIO
+reads, timeout changes or relaxed NV checks.
+
+The private build passed AVB verification, five-image checks, layout
+checks and signed ramdisk readback. The collector differs only by its
+trial tag. Nine negative archive tests were rejected. The packaged
+BusyBox replay accepted the original rows from 39 saved traces under
+a synthetic profile and exercised partial registration cleanup. New
+probe behavior and log survival require an attended trial. No device
+access or hardware result is recorded here.

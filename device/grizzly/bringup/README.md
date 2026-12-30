@@ -2201,11 +2201,54 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v127 UIC wait window
+
+This D1 stock fixture keeps the v126 Composer diagnostics. The early
+inventory helper runs before the factory UFS module loads. It can log
+a UIC failure before any USB payload transfer. The host can recover that
+evidence only if the console survives the restart.
+
+Generate the helper with `python3 build-stock-uic-window.py OLD_HELPER`.
+Use the pinned seven-probe script from the previous private CPIO as
+input. Replace only that script and the two copies of the fresh trial
+tag in the collector. Keep all private artifacts outside Git. Validate
+the two bundle directories with `python3 check-v127-build.py OLD NEW`
+and `python3 test-v127-build.py OLD NEW`. These checks supplement AVB,
+layout, CPIO readback and the normal slot and backup checks.
+
+For replay, set `BUSYBOX` to an executable BusyBox and run
+`python3 test-stock-uic-window.py HELPER [SAVED_LOG ...]`. The saved
+rows exercise parsing under a simulated profile. They cannot establish
+that new probes fired. The helper is specific to the pinned D1 image.
+It reuses the register and command-RAM sites from
+`stock-ufs-uic-trace.sh`. Both lane writes (0x1580 and 0x1560) and
+the two capability reads (0x1587 and 0x1586) use the ordinary waiter.
+The 0x1571 power-mode wrapper has its own result path.
+
+After a separately approved attended trial, run
+`python3 decode-stock-uic-window.py DIRECT COPY TAG_FILE` locally.
+Require both copies from the same boot, the expected tag, 14 probes
+with zero misses and a complete stream of at most 128 events. A partial
+or inconsistent stream is inconclusive. Keep the original NV guard
+and 120-second return even when capture fails.
+
+* `signal` and `signalled` bracket the interrupt-side completion call.
+  `resumed` samples the wait return. `expired` marks its timeout branch.
+  `clear` and `cleared` bracket active-command cleanup.
+* `absent` records a completion bit with no active command at the
+  branch check. Keep it independent of nearby sends. For a zero-command
+  IRQ discard the argument, which may be nonzero. An active command
+  identifies the software state sampled by the handler. A prior
+  command may still have triggered that interrupt.
+* Equal timestamps have unknown order. Neither a handler observation
+  nor a timeout timestamps hardware assertion. Do not infer the cause
+  of the delay, command ownership, or first scanout from these rows.
+
 ### v126 runtime PM rejection
 
 Run the [worker checks](#v125-parent-suspend-comparison) independently.
 For successful RM captures continue using the existing resume decoder.
-For v126 only, expect a single RD immediately after `RM unavailable`.
+For v126 and v127, expect a single RD immediately after `RM unavailable`.
 Verify adjacency and uniqueness in both complete console copies before
 stripping log prefixes and passing the two lines in order to
 `python3 decode-stock-rm.py`. A missing pair, a duplicate, a mismatch
