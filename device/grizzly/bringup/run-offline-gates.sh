@@ -63,6 +63,7 @@ gate 'worker interference replay' python3 test-stock-worker-conflict.py
 gate 'worker conflict detail' python3 test-stock-wc-trace.py
 gate 'parent suspend overlap' python3 test-stock-parent-suspend.py
 gate 'suspend overlap ownership' python3 test-stock-suspend-overlap.py
+gate 'overlap supplier evidence' python3 test-stock-overlap-evidence.py
 gate 'parent status timeline' python3 test-stock-parent-window.py
 gate 'parent status collector' python3 test-stock-wm-trace.py
 gate 'worker sweep comparison' python3 test-stock-ws-trace.py

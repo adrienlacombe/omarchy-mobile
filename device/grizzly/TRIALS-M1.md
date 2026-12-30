@@ -17748,3 +17748,64 @@ two callback exit orders passed 16 synthetic schedules. The saved
 projection passed four schedules on optimized and sanitized host builds.
 The arm64 replay passed the synthetic matrix. No production changes,
 new MMIO reads, frame-start unmasking or device operations.
+
+###### Offline v128 supplier evidence during suspend overlap
+
+Neither saved copy identifies the worker's DSI0 path. The adjacent
+independent gets are outside its interval. The next one includes a
+resume without an ON vote, so silence on the vote channel cannot
+select the already-active case. The parent status belongs to another
+task even when its numeric ID matches the suspend sweep.
+
+**What survives until reporting.** Run
+`python3 test-stock-overlap-evidence.py` in the bringup directory.
+It instruments a temporary host copy of `stock-composer-frame.c`
+and inspects the rejected window without clearing the veto.
+In both synthetic task comparisons the 28 selected samples still
+contain role 0 at the stack entry. The simulated resume has
+`E4R0A0X0` at sample 20 and the simulated active shortcut has
+`E4X1` at sample 22 (one-based). Sibling activity compensates for
+the difference. These ordinals are fixture values only. Nothing
+can reconstruct the missing samples from the saved summaries.
+
+Both saved copies have the same four independent 28-sample gets.
+Each uses five supplier roles (M, 0, 1, 2, 3). The eight outer
+samples plus five full four-sample groups account for all 28.
+With exactly that membership a two-sample shortcut would not fit.
+But the worker's membership is missing. Seven is the maximum,
+not a required count. Record a role mask alongside the observed
+tokens to avoid assuming membership from a different get.
+
+**Why copying those tokens alone fails.** In each of the four cases
+inject a second foreign status, malformed worker status or worker
+suspend return separately after the first rejection. Branch counters
+confirm all twelve injections reached their intended paths. WR, WC,
+WS and the inspected role-0 tokens stay identical to their controls.
+The first reason hides later errors and the normal projection skips
+idle and suspend returns. Even a complete-looking sequence can hide
+damage.
+
+**Next passive test.** Keep WR unavailable, WC and WS unchanged,
+and the independent RM checks intact. Use the existing probes.
+At capture time count foreign records with saturation and preserve
+a separate sticky secondary failure, including skipped returns,
+inexact task parsing and stack errors. Count before first-error
+suppression. At report time require the full WS checks and one
+foreign parent SUSPENDED after exactly two worker samples, between
+parent entry and RESUMING. Require exact positive task IDs, ordered
+boundaries and unambiguous event order. Never insert the foreign
+status into the worker sequence.
+
+Validate the complete backend and parent envelope, unique complete
+supplier groups from the allowlist, a unique role-0 entry at the recorded
+sample index and its three matched stack frames. Reject loss,
+ties at required boundaries, extra or incomplete groups, malformed
+returns, repeated gets and any other conflict. Do not hard-code
+sample counts, supplier order or the sweep task comparison.
+Emit at most one short direct-console row after WS with the
+validated sample index and role-0 tokens, or a bounded rejection
+reason and foreign count without tokens. Require unique companion
+rows when decoding. Leave the recovery relay unchanged. This
+diagnostic describes observed software events only. It cannot
+establish a causal join, a physical power transition, a consumed
+reference or permission to release ownership.
