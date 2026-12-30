@@ -17,30 +17,38 @@ sweep = runpy.run_path(str(root / "test-stock-suspend.py"))
 start = 55987691
 
 
-def trace(active=False, cancel=True, foreign=127):
+def trace(active=False, cancel=True, foreign=127, *, v128=False):
+    begin, cancelled, finished, suspended, returns = (
+        (-125, 187, 1430, 1443, (3024, 3029, 3036, 3061)) if v128 else
+        (-235, 353, 634, 644, (2373, 2377, 2380, 2390)))
     # Synthetic layout of otherwise unobserved PM events. Only marker
     # times, WC fields and the number of selected samples are constrained.
     items = suite["fixture"](active)
     layers = [te("sd_layer", i, 0, 0) for i in sweep["ids"]]
     finish = layers + [te("sd_result", 1), *sweep["tail"]]
-    timed = [(-235, te("sd_begin", tid=127)), (0, items[0]), (1, items[1]), (2, items[2])]
+    timed = [(begin, te("sd_begin", tid=127)), (0, items[0]), (1, items[1]), (2, items[2])]
     if cancel:
-        timed.append((353, te("vo_cancel", 1, tid=0)))
-    timed.extend((635 - len(finish) + i, (127, data)) for i, (_, data) in enumerate(finish))
+        timed.append((cancelled, te("vo_cancel", 1, tid=0)))
+    timed.extend((finished + 1 - len(finish) + i, (127, data)) for i, (_, data) in enumerate(finish))
     if foreign is not None:
-        timed.append((644, (foreign, suite["status"](suite["dc"], "SUSPENDED")[1])))
+        timed.append((suspended, (foreign, suite["status"](suite["dc"], "SUSPENDED")[1])))
     end = items.index(base["end"])
-    timed.extend(enumerate(items[3:end], 645))
-    timed.extend(zip((2373, 2377, 2380, 2390), items[end:], strict=True))
+    timed.extend(enumerate(items[3:end], suspended + 1))
+    timed.extend(zip(returns, items[end:], strict=True))
     prefix = base["prefix"] + base["queued"]
     text = sweep["frame"]["idle_trace"](prefix + [row for _, row in timed])
 
     def adjust(m):
         i = int(m[1]) - len(prefix)
-        if i < 0:
+        if v128 and -4 <= i < 0:
+            offset = (-320, -317, -313, -301)[i]
+        elif i < 0:
             return m[0]
-        offset = timed[i][0]
+        else:
+            offset = timed[i][0]
         cpu = 1 if 0 <= offset <= 2 else 0
+        if v128:
+            cpu = int(i < 0 or offset in (cancelled, suspended))
         return f"[{cpu:03d}] d.... 55.{start - 55000000 + offset:06d}:"
 
     return re.sub(r"\[002\] d\.\.\.\. 51\.(\d{6}):", adjust, text)

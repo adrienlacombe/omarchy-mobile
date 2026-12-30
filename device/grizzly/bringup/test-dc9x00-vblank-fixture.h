@@ -42,7 +42,7 @@ static token setup(struct dc9_owner *o, struct dc9_mapping *next)
 	return o->scan.pipe.generation;
 }
 
-static token queue(struct dc9_scanout *s, token g)
+static inline token queue(struct dc9_scanout *s, token g)
 {
 	token id = dc9_vb_queue(s, s->lease, g);
 

@@ -17704,3 +17704,47 @@ from sent to IRQ status and 496 µs from signalled to resumed, with
 The timed warm return was requested at 120.005402 s. Fastboot recorded
 Volume Down and one B attempt, with retries falling from three to two.
 Stock A returned to its enforcing D1 baseline. No retry.
+
+###### Offline v128 suspend overlap ownership replay
+
+The [overlap replay](bringup/test-stock-suspend-overlap.py) checked
+the tagged direct console, the matching 64 KiB DropBox tail and
+caller counts before projecting the observed branch order into the
+[host model](bringup/test-dc9x00-suspend-overlap.c). Both copies
+agree. The sweep ended 13 µs before the parent suspended marker.
+Their numeric task IDs matched. That marker was foreign to the
+worker. Disable observed pending on the same CPU as that marker,
+but in idle context. WR remains rejected.
+
+**What the task comparison resolves.** The v124 observation left
+the task comparison open. On v128 the same-ID result narrows the
+ordering evidence, but two synthetic histories still give identical
+VO, WR, WC, SD and WS projections. One resumes the supplier and
+the other finds it active. Varying sibling activity preserves the
+28 selected samples. Without the injected conflict, the collector
+distinguishes the two controls. Repeating with a different sweep
+and status ID changes the comparison but leaves the ambiguity.
+The missing PM events are simulated, not recovered.
+
+**What the model permits.** Assume a particular published worker
+ticket and map the disable observation to its cancellation request.
+The worker is already getting power. Neither sweep completion nor
+the foreign status permits callback cancellation, a put or transfer.
+When the get succeeds with pending clear, only the worker can begin
+the compensating put. Its normalized zero alone leaves consumption
+unknown. Admission and drain stay blocked even after callback exit.
+No retry is authorized by the aggregate zero returns.
+
+Only an injected independent consumption receipt permits replay of
+the subsequent positive inline get. Its temporary and retained puts
+have separate injected receipts. Late worker exit still blocks drain.
+The independent scanout hold remains pinned in every case. The stock
+sequence cannot supply these receipts or prove the ticket mapping.
+
+Run `python3 test-stock-suspend-overlap.py` from the bringup directory.
+Pass the private work directory to additionally replay both v128 copies.
+The two task comparisons, two supplier paths, two dispositions and
+two callback exit orders passed 16 synthetic schedules. The saved
+projection passed four schedules on optimized and sanitized host builds.
+The arm64 replay passed the synthetic matrix. No production changes,
+new MMIO reads, frame-start unmasking or device operations.
