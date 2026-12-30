@@ -17552,3 +17552,67 @@ The worker diagnostic rejected attribution with `parent-active`.
 Keep the independent hold and frame-start mask. Timed warm return
 was requested at 120.005829 s. Fastboot recorded Volume Down and
 one B attempt. Stock A returned to its enforcing D1 baseline.
+
+###### Offline v127 completion and power-mode comparison
+
+The two long intervals fall on different sides of the IRQ status
+probe. In the preceding table, "IRQ handler" means the probe inside
+`ufshcd_intr` after the status and enable reads. It cannot date IRQ
+assertion or entry. Both v127 reads used the same retained console.
+
+**Second 0x1580 write.** From send, the IRQ status sample was at +9 µs,
+reply at +15, signal at +16, signalled at +20, resumed at +150 and
+result at +156. The waiter had 125 ticks left. The other four ordinary
+waits took 4–5 µs from signalled to resumed. This one took 130 µs.
+The extra time precedes active-command cleanup.
+
+The earlier saved summaries allow the same second write to be
+compared from reply to result, in µs. The older trials used additional
+probes. These are descriptive comparisons across different boots.
+
+| Boot | Reply to result | CPU 6 idle request |
+| --- | ---: | --- |
+| v90 | 154 | 1 |
+| v91 | 22 | 0 |
+| v91 retry | 152 | 1 |
+| v127 | 141 | unknown |
+
+For v90 the second 0x1580 waking marker was 3 µs after reply and
+resumed was 7 µs before result. Waking fell within the 2 µs signal
+bracket, bounding signalled to resumed at 142–144 µs on the recorded
+clock. The second 0x1560 gives 123–125 µs by the same calculation
+(134 minus 1 and 8, allowing 0–2 for the rest of the bracket).
+
+On the [v91 retry](#offline-comparison-of-the-two-v91-retry-delays)
+120 µs elapsed between signalled and CPU 6 idle exit. Its 122 µs
+IPI-send-to-exit measurement uses different endpoints. The 308 µs
+send-to-parent interval was on the first write. The v127 gap fits
+the scale of a slow wake. The trace lacks CPU identity, idle, IPI
+and scheduler edges, so it cannot separate idle exit from scheduling
+or other delays before the wait-return probe.
+
+**Second 0x1571 change.** Rechecked one direct console per boot from
+v94 through v126, including retries and excluding the v108 rescue.
+All 39 reports had seven probes with clean summaries. The 32 successful
+final mode 0x11 controls had these intervals in µs. Medians are
+calculated separately for each interval.
+
+| Interval | v127 | Earlier median | Earlier range |
+| --- | ---: | ---: | ---: |
+| Sent to IRQ status | 1987 | 1986 | 1970–2366 |
+| IRQ status to power IRQ | 13 | 11 | 6–18 |
+| Power IRQ to result | 13 | 17 | 11–531 |
+| Sent to result | 2013 | 2014.5 | 1994–2785 |
+
+23 of 32 controls reached IRQ status in 1985–1990 µs. The v127
+sample had status 0x410 and enable 0x171af5, leaving 0x10 enabled
+and pending. The power result was zero. The first mode 0x44 is a
+different transition. The failed v126 mode 0x21 followed failed gear
+discovery and lacked that enabled power event. Its retry stopped
+before mode change. Neither failure is explained by this ordinary
+0x11 timing.
+
+Keep timeouts, power settings, IRQ routing and frame-start masking
+unchanged. For future passive captures, correlate the existing wait
+markers with waiter CPU, idle exit, targeted IPI and switch-in only
+when task identity and loss checks hold. No new MMIO or device access.
