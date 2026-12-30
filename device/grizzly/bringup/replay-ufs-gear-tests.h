@@ -14,6 +14,8 @@ static int ufshcd_send_uic_cmd(struct ufs_hba *h, struct uic_command *cmd)
     struct response *r = &sim.read[peer][a];
     int rc = ++r->count <= r->failures ? r->status : 0;
     sim.sends++;
+    if (rc < 0 && rc != -ETIMEDOUT)
+        return rc;
     /* Model dispatch warning and IRQ result accumulation on reused commands. */
     if (cmd->argument2 & MASK_UIC_COMMAND_RESULT)
         sim.warnings++;
@@ -75,6 +77,9 @@ static void boot(struct ufs_hba *h)
     assert(sim.added == 1 && h->ufshcd_state == UFSHCD_STATE_OPERATIONAL);
 }
 
+#ifdef FIXED
+#include "replay-ufs-gear-fixed.h"
+#else
 int main(void)
 {
     struct ufs_hba h = fresh();
@@ -215,3 +220,4 @@ int main(void)
     }
     puts("PASS cold failure exits, later recovery succeeds on 2 or restores errors after 5");
 }
+#endif

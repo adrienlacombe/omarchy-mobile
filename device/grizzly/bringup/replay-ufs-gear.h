@@ -28,13 +28,18 @@ struct ufs_host_params {
     u32 rx_pwr_hs, rx_pwr_pwm, tx_lanes, rx_lanes, hs_rate;
 };
 struct ufs_pa_layer_attr { u32 lane_rx, lane_tx, pwr_rx, pwr_tx, gear_rx, gear_tx, hs_rate; };
+struct ufs_hba;
+struct variant_ops { void (*abort_esi)(struct ufs_hba *); };
 struct ufs_hba {
+    void *variant;
+    const struct variant_ops *vops;
+    int nr_hw_queues, nr_queues[1];
     struct { struct ufs_pa_layer_attr info; bool is_valid; } max_pwr_info;
     struct ufs_pa_layer_attr pwr_info;
     struct { bool f_power_on_wp_en; } dev_info;
     int quirks, ufshcd_state, dev_ref_clk_freq, ee_usr_mask;
     u32 saved_err, saved_uic_err;
-    bool is_powered, eh_wq, force_reset, mcq_enabled, pm_op_in_progress, silence_err_logs, is_irq_enabled;
+    bool scsi_host_added, is_powered, eh_wq, force_reset, mcq_enabled, pm_op_in_progress, silence_err_logs, is_irq_enabled;
     void *dme_qos_sysfs_handle, *active_uic_cmd;
 };
 enum attr { RX, TX, HS, PWM };
@@ -42,6 +47,7 @@ struct response { int status, failures, count; u32 value; };
 static struct {
     struct response read[2][4];
     int sends, changes, change_error, failures, resets, exits, queued, added, pm, warnings;
+    int step, fail_at, eq;
     bool negotiate, completed, race;
     struct ufs_pa_layer_attr last;
 } sim;
@@ -135,3 +141,93 @@ static int ufshcd_vops_negotiate_pwr_mode(struct ufs_hba *,
 #define ufshcd_setup_clocks(...) ((void)0)
 #define ufshcd_setup_hba_vreg(...) ((void)0)
 #define sysfs_put(...) ((void)0)
+
+#ifdef FIXED
+/* A successful host add owns one full set of resources before the PM get. */
+static int add_host(struct ufs_hba *h)
+{
+    if (sim.fail_at == 1)
+        return -ENOMEM;
+    assert(!h->scsi_host_added);
+    h->scsi_host_added = true;
+    return 0;
+}
+static void unwind(int step)
+{
+    assert(sim.step + 1 == step && sim.pm == 1 && !sim.exits);
+    sim.step = step;
+}
+#define ufshcd_add_scsi_host(h) add_host(h)
+#define disable_work_sync(...) unwind(1)
+#define ufs_hwmon_remove(...) unwind(2)
+#define ENOPARAM 519
+#define HCTX_TYPE_POLL 0
+#define MTK_MCQ_INVALID_IRQ UINT32_MAX
+struct ufs_qcom_irq { int irq, idx; struct ufs_hba *hba; };
+struct ufs_qcom_host {
+    bool esi_enabled;
+    struct ufs_qcom_irq *esi_irqs;
+    struct { int major; } hw_ver;
+};
+struct ufs_mtk_host {
+    u32 mcq_irqs_requested, mcq_nr_intr;
+    bool is_mcq_intr_enabled;
+    struct { u32 qid, irq; } mcq_intr_info[4];
+};
+static struct ufs_qcom_irq qi_storage[4];
+static void *handlers[4];
+static int fail_irq, msi_live;
+static int request_handler(int irq, void *data)
+{
+    assert(irq >= 0 && irq < 4 && !handlers[irq]);
+    if (irq == fail_irq)
+        return -EBUSY;
+    handlers[irq] = data;
+    return 0;
+}
+static void release_handler(int n, void *data, struct ufs_hba *h)
+{
+    if (data == h) {
+        unwind(3);
+        return;
+    }
+    assert(sim.step == 3 || (!sim.step && !sim.pm));
+    assert(n >= 0 && n < 4 && handlers[n] == data);
+    handlers[n] = NULL;
+}
+static void free_vectors(void)
+{
+    assert(msi_live == 1);
+    for (int i = 0; i < 4; i++)
+        assert(!handlers[i]);
+    msi_live = 0;
+}
+#define ufshcd_get_variant(h) ((h)->variant)
+#define platform_device_msi_init_and_alloc_irqs(...) (msi_live++, 0)
+#define platform_device_msi_free_irqs_all(...) free_vectors()
+#define devm_kcalloc(...) qi_storage
+#define devm_kfree(...) ((void)0)
+#define msi_get_virq(d,i) (i)
+#define devm_request_irq(d,n,handler,flags,name,data) request_handler(n, data)
+#define devm_free_irq(d,n,data) release_handler(n, data, hba)
+#define ufshcd_rmwl(...) ((void)0)
+#define ufshcd_mcq_enable_esi(...) ((void)0)
+#define cancel_work_sync(...) unwind(4)
+#define blk_mq_destroy_queue(...) unwind(5)
+#define blk_put_queue(...) unwind(6)
+#define blk_mq_free_tag_set(...) unwind(7)
+#define scsi_remove_host(...) unwind(8)
+#define pm_runtime_put_noidle(...) do { unwind(9); sim.pm--; } while (0)
+#undef ufshcd_link_startup
+#undef ufshcd_verify_dev_init
+#undef ufshcd_complete_dev_init
+#undef ufshcd_device_geo_params_init
+#undef ufs_get_device_desc
+#undef ufshcd_retrieve_tx_eq_settings
+#define ufshcd_link_startup(h) (ufshcd_init_pwr_info(h), sim.fail_at == 2 ? -EIO : 0)
+#define ufshcd_verify_dev_init(...) (sim.fail_at == 3 ? -EIO : 0)
+#define ufshcd_complete_dev_init(...) (sim.fail_at == 4 ? -EIO : 0)
+#define ufshcd_device_geo_params_init(...) (sim.fail_at == 5 ? -EIO : 0)
+#define ufs_get_device_desc(...) (sim.fail_at == 6 ? -EIO : 0)
+#define ufshcd_retrieve_tx_eq_settings(...) (++sim.eq)
+#endif

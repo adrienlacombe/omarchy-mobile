@@ -17362,3 +17362,55 @@ log-and-continue behavior. Before propagating errors out of probe,
 test PM and SCSI host unwind and establish how outstanding commands
 are retired before rediscovery. A reset loop alone cannot correct
 cached capability data. No kernel behavior or timeouts changed.
+
+###### Offline UFS discovery fix after v126
+
+On the separate Linux branch `grizzly-ufs-gear` based on
+`82e3cf0b7f74`, the first patch unwinds synchronous probe failures
+after host registration. The second checks both lane reads and
+each local and peer gear read. Only a successful zero HS result
+selects PWM. Invalid PWM zero returns `-EINVAL`, positive UIC
+errors become `-EIO` and negative errors propagate. Neither a
+partial capability record nor a fabricated PWM fallback is cached.
+
+From `bringup/`, replay both the original and the patched kernel
+using a trusted local Linux repository containing both revisions.
+The harness compiles and executes code from the selected commit.
+
+```sh
+python3 replay-ufs-gear.py "$KERNEL"
+python3 replay-ufs-gear.py "$KERNEL" --fixed "$(git -C "$KERNEL" rev-parse grizzly-ufs-gear)"
+```
+
+The original replay reproduced the previous output. The patched
+ASan/UBSan replay rejected 18 terminal failures across the two
+connected lane reads and four local/peer gear reads. Eight controls
+covered HS, either direction falling back to PWM and dual PWM, each
+with and without generic HS negotiation. Reset still reused valid
+capabilities. A real zero followed by PWM gear 1 supported both
+recovery on attempt two and saved-error restoration after five
+failed attempts. Five isolated mutations of read status checking,
+fallback, cache publication, error propagation and PM balance
+each failed an assertion.
+
+Cold failures after the host add reached the error state and
+withdrew work, hwmon, the primary IRQ and host resources before
+returning the PM hold without scheduling a scan. A failed host add
+did not repeat cleanup. Synthetic invalidation before async reinit
+exercised failed rediscovery. That path skipped LU addition, kept
+the registered host and released the scan hold once.
+
+The third patch drains variant completion IRQs before host release.
+With four simulated IRQs per variant, the replay ran the Qualcomm
+and MediaTek registration helpers through successful setup and
+failure at each request. All ten cold failures released the handlers
+they owned. The Qualcomm path released MSI vectors after handlers.
+The arm64 UFS core, Qualcomm and MediaTek objects built with LLVM,
+W=1 and -Werror.
+
+These tests model resource calls. They do not prove physical
+controller quiescence, physical interrupt delivery or late
+completion attribution. Existing peer retry behavior is unchanged.
+The series prevents a terminal read failure from masquerading as
+a capability. It does not repair the underlying D1 interrupt delay
+or the separate lane write timeout. No phone was used.
