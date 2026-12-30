@@ -17656,3 +17656,51 @@ The private build passed AVB, layout, signed ramdisk readback and
 The 14-probe UIC helper and every trace site are unchanged.
 No new MMIO reads, timeout or frame-start mask changes. Actual
 parent timing needs a separately approved trial.
+
+###### Attended v128 parent suspend overlap
+
+One approved stock D1 slot B trial at `8f21f33` began on 2026-12-30
+at 17:28:17 UTC. Both fresh backups passed phone-side and independent
+host verification across all nine partitions. Both vendor boot
+readbacks and the 131,027,802-byte payload verified. The NV guard
+covered five parents and nine read-only targets.
+
+The new DropBox entry matched the final 64 KiB of the tagged console
+and all 527 collector rows it retained. Both copies passed the Binder
+profile, all 34 untied vblank events and caller checks, and the
+[worker sweep comparison](bringup/README.md#v125-parent-suspend-comparison).
+The second of five sweeps overlapped the worker get. Times in µs
+relative to worker entry, with separate CPU and task contexts.
+
+| Offset | Observed event |
+| ---: | --- |
+| −125 | Second display suspend sweep began |
+| 0 | Backend worker entered on CPU 0 |
+| +187 | Disable observed pending on CPU 1 |
+| +1430 | Sweep ended successfully with all twelve layer decisions zero |
+| +1443 | Display parent reported suspended on CPU 1 |
+| +2864 | Worker task reached the backend resume marker |
+| +3024 | Worker get returned zero |
+| +3029 | Worker observed pending clear |
+| +3036 | Worker reached its put site |
+| +3061 | Normalized worker put returned zero |
+
+WS reported the same numeric task ID at sweep and conflict, distinct
+from the worker, with a 13 µs gap. This supports concurrent suspend
+completion. It cannot prove causality, task lifetime or a reference
+drop. WR rejected the foreign event after two samples with final
+reason rpm-task, 28 samples, three stack matches and no shared veto.
+The parent-active condition for WM did not occur. No WM was expected
+and the already-active case remains unmeasured. The four independent
+supplier paths passed with ON votes on the first, second and fourth.
+Keep the independent scanout hold and frame-start mask.
+
+Two reads of the same retained console agreed on 60 UIC events,
+14 probes and zero reported misses or loss. DropBox omitted early UFS.
+All seven commands succeeded. The second 0x1560 took 156,542 µs
+from sent to IRQ status and 496 µs from signalled to resumed, with
+86 ticks left. This does not date hardware assertion. No timeout change.
+
+The timed warm return was requested at 120.005402 s. Fastboot recorded
+Volume Down and one B attempt, with retries falling from three to two.
+Stock A returned to its enforcing D1 baseline. No retry.
