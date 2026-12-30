@@ -17414,3 +17414,50 @@ completion attribution. Existing peer retry behavior is unchanged.
 The series prevents a terminal read failure from masquerading as
 a capability. It does not repair the underlying D1 interrupt delay
 or the separate lane write timeout. No phone was used.
+
+###### Offline review of the UFS discovery series
+
+The original three patches remain on `grizzly-ufs-gear`. The
+review branch `review/grizzly-ufs-gear` uses locally available
+Omamobile kernel base `7ac3b99b3`. That base already includes
+`d01d88a2a`, which clears stale peer UIC results. A transient
+positive result followed by a good reply now succeeds. Exhausted
+errors still stop discovery. No duplicate retry fix is needed.
+
+The revised series separates five changes so that the new fatal
+gear error path comes after its cleanup dependencies.
+
+1. Scope the firmware-managed initial reset to the Qualcomm host
+   and skip the variant exit put during failed platform probe.
+2. Keep the Qualcomm IRQ registration count. Unwind partial
+   MediaTek registration immediately and limit clock transitions
+   to acquired IRQs. Preserve the described IRQ inventory.
+3. Clear partial SCSI registration state. Before releasing shared
+   handlers, issue interrupt mask writes for configured non-poll
+   queues and the host. Drain error work and balance only the PM
+   hold acquired after successful host registration.
+4. Guard user PM access while the device WLUN is missing or an
+   error pointer. Avoid duplicate hwmon publication on reinit.
+5. Check lane and gear read status before consuming values, cache
+   only complete capabilities and preserve valid PWM fallback.
+
+Run from `bringup/` against the trusted local Linux repository.
+
+```sh
+python3 replay-ufs-gear.py "$KERNEL" --review "$(git -C "$KERNEL" rev-parse review/grizzly-ufs-gear)"
+```
+
+The reviewed replay includes the actual host-add error labels and
+variant cleanup functions with simulated resource operations. It
+covers partial task-management allocation, missing and error WLUNs,
+duplicate hwmon registration, two cold firmware instances, clock
+toggles after failed IRQ setup, polling queues and failure before
+MCQ configuration. Ten separate mutations failed their assertions.
+The original baseline and three-patch replays remain reproducible.
+
+The simulated register writes establish call order only. They
+cannot prove posted-write delivery, DMA quiescence, hardware PM
+balance or late-reply attribution. No MMIO reads were added. The
+review used a local Omamobile snapshot with squashed Linux history.
+Verify current base, original Linux Fixes references and hardware
+behavior before submission. No sign-offs or submissions were made.

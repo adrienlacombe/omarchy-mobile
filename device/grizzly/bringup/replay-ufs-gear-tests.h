@@ -17,6 +17,9 @@ static int ufshcd_send_uic_cmd(struct ufs_hba *h, struct uic_command *cmd)
     if (rc < 0 && rc != -ETIMEDOUT)
         return rc;
     /* Model dispatch warning and IRQ result accumulation on reused commands. */
+#ifdef REVIEW
+    assert(!(cmd->argument2 & MASK_UIC_COMMAND_RESULT));
+#endif
     if (cmd->argument2 & MASK_UIC_COMMAND_RESULT)
         sim.warnings++;
     sim.completed = rc != -ETIMEDOUT;
@@ -45,7 +48,7 @@ static struct ufs_hba fresh(void)
     sim.read[0][RX].value = sim.read[0][TX].value = 2;
     sim.read[0][HS].value = sim.read[1][HS].value = 5;
     sim.read[0][PWM].value = sim.read[1][PWM].value = 1;
-    return (struct ufs_hba){ .is_irq_enabled = true, .is_powered = true };
+    return (struct ufs_hba){ .lsdb_sup = true, .is_irq_enabled = true, .is_powered = true };
 }
 
 static void inject(int peer, enum attr a, int rc, int failures)

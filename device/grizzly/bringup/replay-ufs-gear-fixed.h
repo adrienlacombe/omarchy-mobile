@@ -5,6 +5,15 @@ static void failed_probe(struct ufs_hba *h, int error)
     assert(cold(h) == error);
     assert(sim.exits == 1 && !h->is_powered && !h->is_irq_enabled);
     assert(!sim.queued && !sim.added && !sim.pm && !h->scsi_host_added);
+#ifdef REVIEW
+    assert(!h->mcq_esi_enabled && !sim.fw_put);
+    if (sim.fail_at == 1 || sim.fail_at >= 7) {
+        assert(sim.step == 4 && !sim.cq);
+        assert(sim.partial == (sim.fail_at == 1 ? 0 : sim.fail_at == 7 ? 8 :
+                               sim.fail_at == 8 ? 78 : 5678));
+        return;
+    }
+#endif
     if (sim.fail_at == 1) {
         assert(!sim.step);
     } else {
@@ -105,14 +114,63 @@ int main(void)
     assert(sim.read[1][HS].count == 2 && mode(sim.last) == 0x11);
     h = fresh();
     inject(1, HS, 2, 1);
+#ifdef REVIEW
+    boot(&h);
+    assert(!sim.warnings && sim.read[1][HS].count == 2 && !sim.read[1][PWM].count);
+    h = fresh();
+    inject(1, HS, 0, 0);
+    inject(1, PWM, 2, 2);
+    boot(&h);
+    assert(!sim.warnings && sim.read[1][PWM].count == 3 && mode(sim.last) == 0x12);
+#else
     failed_probe(&h, -EIO);
     assert(sim.warnings == 2 && !sim.read[1][PWM].count);
+#endif
     h = fresh();
     sim.race = true;
     inject(0, HS, -ETIMEDOUT, 1);
     boot(&h);
     assert(!sim.read[0][PWM].count && mode(sim.last) == 0x11);
+#ifdef REVIEW
+    puts("PASS clean HS and PWM peer retries, timeout retry and completion at expiry");
+    for (int stage = 7; stage <= 9; stage++) {
+        h = fresh();
+        sim.fail_at = stage;
+        failed_probe(&h, -ENOMEM);
+    }
+    h = fresh();
+    h.mcq_enabled = true;
+    h.nr_hw_queues = 4;
+    sim.fail_at = 2;
+    failed_probe(&h, -EIO);
+    assert(!sim.cq);
+    assert(!ufshcd_is_user_access_allowed(&h));
+    ufs_hwmon_probe(&h, 1);
+    ufs_hwmon_probe(&h, 1);
+    assert(sim.hwmon_registrations == 1 && h.hwmon_device == &monitor);
+    h.ufs_device_wlun = (void *)-1;
+    assert(!ufshcd_is_user_access_allowed(&h));
+    h.ufs_device_wlun = &h;
+    assert(ufshcd_is_user_access_allowed(&h));
+    h.shutting_down = true;
+    assert(!ufshcd_is_user_access_allowed(&h));
+    for (int instance = 0; instance < 2; instance++) {
+        h = fresh();
+        struct ufs_qcom_host host = {};
+        h.variant = &host;
+        assert(!ufs_qcom_fw_managed_device_reset(&h));
+        ufs_qcom_fw_managed_exit(&h);
+        assert(!sim.fw_get && !sim.fw_put);
+        sim.fw_enabled = true;
+        assert(!ufs_qcom_fw_managed_device_reset(&h));
+        assert(sim.fw_get == 1 && sim.fw_put == 1);
+        ufs_qcom_fw_managed_exit(&h);
+        assert(sim.fw_put == 2);
+    }
+    puts("PASS partial SCSI registration, pre-MCQ failure, WLUN gate and per-host firmware PM");
+#else
     puts("PASS existing peer retry, accumulated UIC error and completed-at-expiry behavior");
+#endif
 
     for (int stage = 1; stage <= 6; stage++) {
         h = fresh();
@@ -152,8 +210,26 @@ int main(void)
             h.vops = qcom ? &qops : &mops;
             int rc = qcom ? ufs_qcom_config_esi(&h) : ufs_mtk_config_mcq_irq(&h);
             assert(rc == (fail_irq < 0 ? 0 : -EBUSY));
+#ifdef REVIEW
+            h.mcq_esi_enabled = !rc;
+            if (!qcom) {
+                ufs_mtk_mcq_disable_irq(&h);
+                ufs_mtk_mcq_disable_irq(&h);
+                ufs_mtk_mcq_enable_irq(&h);
+                assert(sim.toggles == (rc ? 0 : 8));
+            }
+            h.nr_queues[HCTX_TYPE_POLL] = 1;
+#endif
             inject(0, HS, -ETIMEDOUT, 1);
             failed_probe(&h, -ETIMEDOUT);
+#ifdef REVIEW
+            assert(sim.cq == 3 && !q.esi_irqs && !q.nr_esi_irqs && m.mcq_nr_intr == 4);
+            if (!qcom) {
+                ufs_mtk_mcq_disable_irq(&h);
+                ufs_mtk_mcq_enable_irq(&h);
+                assert(sim.toggles == (rc ? 0 : 8));
+            }
+#endif
             assert(!msi_live && !q.esi_enabled && !m.mcq_irqs_requested);
             for (int i = 0; i < 4; i++)
                 assert(!handlers[i]);

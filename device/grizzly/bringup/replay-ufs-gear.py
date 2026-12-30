@@ -20,19 +20,20 @@ def source(name):
 
 
 def function(text, name):
-    pattern = (r"^(?:static (?:inline )?)?(?:int|void)\s+" + name +
+    pattern = (r"^(?:static (?:inline )?)?(?:int|void|bool)\s+" + name +
                r"\([^;{}]*\)\n\{.*?^\}")
     body, = re.findall(pattern, text, re.M | re.S)
     return body
 
 
-fixed = len(sys.argv) == 4 and sys.argv[2] == "--fixed"
+review = len(sys.argv) == 4 and sys.argv[2] == "--review"
+fixed = review or (len(sys.argv) == 4 and sys.argv[2] == "--fixed")
 if fixed:
     if not re.fullmatch(r"[a-f0-9]{40}", sys.argv[3]):
         sys.exit("pass a full kernel commit ID")
     PIN = sys.argv[3]
 elif len(sys.argv) != 2:
-    sys.exit("usage: python3 replay-ufs-gear.py LINUX_GIT_DIR [--fixed SHA1]")
+    sys.exit("usage: python3 replay-ufs-gear.py LINUX_GIT_DIR [--fixed SHA1 | --review SHA1]")
 core = source("drivers/ufs/core/ufshcd.c")
 header = source("include/ufs/ufshcd.h")
 platform = source("drivers/ufs/host/ufshcd-pltfrm.c")
@@ -47,6 +48,8 @@ for key in ("MAX_HOST_RESET_RETRIES UFS_UIC_COMMAND_RETRIES UFS_MAX_LANES "
 for key in "FAST_MODE SLOW_MODE FASTAUTO_MODE SLOWAUTO_MODE PA_HS_MODE_B".split():
     value, = re.findall(r"^\s*" + key + r"\s*=\s*(\d+),", unipro, re.M)
     parts.append(f"#define {key} {value}")
+if review:
+    parts.append("#define REVIEW 1")
 parts.append('#include "replay-ufs-gear.h"')
 parts.append(function(core, "ufshcd_wait_for_uic_cmd"))
 parts.append(function(platform, "ufshcd_negotiate_pwr_params"))
@@ -62,10 +65,24 @@ if fixed:
         if not re.search(r"\.abort_esi\s*=\s*" + prefix + "abort_esi,", host):
             sys.exit("missing abort_esi registration")
         if variant == "mediatek":
+            if review:
+                for name in ("mcq_enable_irq", "mcq_disable_irq", "abort_esi"):
+                    parts.append(function(host, prefix + name))
             parts.append(function(host, "ufs_mtk_config_mcq_irq"))
         else:
             parts.append(function(host, "ufs_qcom_config_esi"))
-        parts.append(function(host, prefix + "abort_esi"))
+            if review:
+                for name in ("fw_managed_exit", "fw_managed_device_reset"):
+                    parts.append(function(host, prefix + name))
+        if not review or variant == "qcom":
+            parts.append(function(host, prefix + "abort_esi"))
+    if review:
+        parts.append(function(source("drivers/ufs/core/ufs-mcq.c"),
+                              "ufshcd_mcq_disable_cq_irqs"))
+        parts.append(function(source("drivers/ufs/core/ufshcd-priv.h"),
+                              "ufshcd_is_user_access_allowed"))
+        parts.append(function(source("drivers/ufs/core/ufs-hwmon.c"), "ufs_hwmon_probe"))
+        parts.append(function(core, "ufshcd_add_scsi_host"))
     for name in ("get_max_gear", "remove_scsi_host"):
         parts.append(function(core, "ufshcd_" + name))
 for name in ("get_max_pwr_mode config_pwr_mode device_params_init post_device_init "
@@ -75,7 +92,9 @@ for name in ("get_max_pwr_mode config_pwr_mode device_params_init post_device_in
 start = core.index("err = ufshcd_add_scsi_host(hba);" if fixed else
                    "/* Hold auto suspend until async scan completes */")
 end = core.index("EXPORT_SYMBOL_GPL(ufshcd_init)", start)
-parts.append("static int cold(struct ufs_hba *hba) { int err = 0, irq = -1;\n" + core[start:end])
+decl = "bool mcq_configured = false;" if review else ""
+parts.append("static int cold(struct ufs_hba *hba) { int err = 0, irq = -1; " +
+             decl + "\n" + core[start:end])
 parts.append('#include "replay-ufs-gear-tests.h"')
 
 with tempfile.TemporaryDirectory() as tmp:

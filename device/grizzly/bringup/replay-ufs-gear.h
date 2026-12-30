@@ -30,7 +30,13 @@ struct ufs_host_params {
 struct ufs_pa_layer_attr { u32 lane_rx, lane_tx, pwr_rx, pwr_tx, gear_rx, gear_tx, hs_rate; };
 struct ufs_hba;
 struct variant_ops { void (*abort_esi)(struct ufs_hba *); };
+struct blk_mq_tag_set { int nr_hw_queues, queue_depth; void *ops; };
 struct ufs_hba {
+    bool lsdb_sup, mcq_esi_enabled, shutting_down;
+    int nutmrs, eh_work, eeh_work;
+    struct blk_mq_tag_set tmf_tag_set;
+    void *tmf_queue, *tmf_rqs, *ufs_device_wlun;
+    struct device *dev, *hwmon_device;
     void *variant;
     const struct variant_ops *vops;
     int nr_hw_queues, nr_queues[1];
@@ -47,7 +53,9 @@ struct response { int status, failures, count; u32 value; };
 static struct {
     struct response read[2][4];
     int sends, changes, change_error, failures, resets, exits, queued, added, pm, warnings;
-    int step, fail_at, eq;
+    int step, fail_at, eq, partial, masks, cq, toggles, fw_put, fw_get;
+    bool fw_enabled;
+    int hwmon_registrations;
     bool negotiate, completed, race;
     struct ufs_pa_layer_attr last;
 } sim;
@@ -144,6 +152,7 @@ static int ufshcd_vops_negotiate_pwr_mode(struct ufs_hba *,
 
 #ifdef FIXED
 /* A successful host add owns one full set of resources before the PM get. */
+#ifndef REVIEW
 static int add_host(struct ufs_hba *h)
 {
     if (sim.fail_at == 1)
@@ -152,9 +161,18 @@ static int add_host(struct ufs_hba *h)
     h->scsi_host_added = true;
     return 0;
 }
+#endif
 static void unwind(int step)
 {
+#ifdef REVIEW
+    if (!sim.pm && step >= 5) {
+        sim.partial = 10 * sim.partial + step;
+        return;
+    }
+    assert(sim.step + 1 == step && !sim.exits);
+#else
     assert(sim.step + 1 == step && sim.pm == 1 && !sim.exits);
+#endif
     sim.step = step;
 }
 #define ufshcd_add_scsi_host(h) add_host(h)
@@ -165,13 +183,14 @@ static void unwind(int step)
 #define MTK_MCQ_INVALID_IRQ UINT32_MAX
 struct ufs_qcom_irq { int irq, idx; struct ufs_hba *hba; };
 struct ufs_qcom_host {
-    bool esi_enabled;
+    bool esi_enabled, fw_initial_reset_done;
+    int nr_esi_irqs;
     struct ufs_qcom_irq *esi_irqs;
     struct { int major; } hw_ver;
 };
 struct ufs_mtk_host {
     u32 mcq_irqs_requested, mcq_nr_intr;
-    bool is_mcq_intr_enabled;
+    bool is_mcq_intr_enabled, mcq_set_intr;
     struct { u32 qid, irq; } mcq_intr_info[4];
 };
 static struct ufs_qcom_irq qi_storage[4];
@@ -188,6 +207,9 @@ static int request_handler(int irq, void *data)
 static void release_handler(int n, void *data, struct ufs_hba *h)
 {
     if (data == h) {
+#ifdef REVIEW
+        assert(sim.masks == 1);
+#endif
         unwind(3);
         return;
     }
@@ -230,4 +252,38 @@ static void free_vectors(void)
 #define ufshcd_device_geo_params_init(...) (sim.fail_at == 5 ? -EIO : 0)
 #define ufs_get_device_desc(...) (sim.fail_at == 6 ? -EIO : 0)
 #define ufshcd_retrieve_tx_eq_settings(...) (++sim.eq)
+#endif
+#ifdef REVIEW
+#undef ufshcd_add_scsi_host
+#undef disable_work_sync
+#undef devm_kcalloc
+#define devm_kcalloc(d,n,s,g) ((void *)(sim.fail_at == 9 ? NULL : qi_storage))
+static bool use_mcq_mode;
+static int ufshcd_tmf_ops;
+#define ufshcd_alloc_mcq(...) 0
+#define ufshcd_mcq_disable(...) ((void)0)
+#define scsi_add_host(...) (sim.fail_at == 1 ? -ENOMEM : 0)
+#define blk_mq_alloc_tag_set(...) (sim.fail_at == 7 ? -ENOMEM : 0)
+#define blk_mq_alloc_queue(...) (sim.fail_at == 8 ? (void *)-1 : (void *)1)
+#define IS_ERR(p) ((p) == (void *)-1)
+#define IS_ERR_OR_NULL(p) (!(p) || IS_ERR(p))
+#define PTR_ERR(p) (-ENOMEM)
+#define READ_ONCE(p) (p)
+#define disable_work_sync(w) unwind((w) == &hba->eeh_work ? 1 : 4)
+#define REG_CQIE 0
+#define mcq_opr_base(h,k,i) (i)
+#define writel(v,n) do { assert(!(v) && (n) == sim.cq && !sim.masks); sim.cq++; } while (0)
+#define ufshcd_writel(h,v,r) do { assert(!(v) && sim.step == 2); sim.masks++; } while (0)
+#define enable_irq(i) do { assert(handlers[i]); sim.toggles++; } while (0)
+#define disable_irq(i) enable_irq(i)
+struct device { int id; };
+static struct device monitor;
+static struct ufs_hwmon_data { struct ufs_hba *hba; u8 mask; } hwmon_data;
+#define kzalloc_obj(x) (&hwmon_data)
+#define kfree(x) ((void)0)
+#define hwmon_device_register_with_info(...) (++sim.hwmon_registrations, &monitor)
+#define pm_runtime_enabled(d) sim.fw_enabled
+#undef pm_runtime_put_sync
+#define pm_runtime_put_sync(d) do { if (sim.pm) sim.pm--; else sim.fw_put++; } while (0)
+#define pm_runtime_resume_and_get(d) (++sim.fw_get, 0)
 #endif
