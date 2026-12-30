@@ -17515,3 +17515,40 @@ BusyBox replay accepted the original rows from 39 saved traces under
 a synthetic profile and exercised partial registration cleanup. New
 probe behavior and log survival require an attended trial. No device
 access or hardware result is recorded here.
+
+###### Attended v127 UIC wait window
+
+One stock D1 slot B trial at `3bb7aef` started at 2026-12-30 15:42:08
+UTC. Both fresh backups passed phone and independent host checks for
+all nine partitions. Both vendor boot readbacks matched. The fixture
+verified all 131,027,802 payload bytes.
+
+Two reads of the same retained console matched byte for byte including
+the trial and boot markers. The new DropBox tail omitted early UFS, so
+there is no independent second source for those events. All 14 probes
+registered with zero reported misses. All 60 events decoded with no
+reported loss. Seven commands returned success. No expiry or absent
+command was observed. The 0x1587 capability read returned gear 5.
+No 0x1586 read was observed.
+
+| Attribute in capture order | Send to IRQ handler (µs) | Signalled to resumed (µs) | Dispatch to result (µs) |
+| --- | ---: | ---: | ---: |
+| 0x1580 | 12 | 4 | 41 |
+| 0x1560 | 9 | 5 | 37 |
+| 0x1571 | 104 | separate path | 139 |
+| 0x1587 | 9 | 4 | 36 |
+| 0x1580 | 9 | 130 | 165 |
+| 0x1560 | 6 | 4 | 36 |
+| 0x1571 | 1987 | separate path | 2019 |
+
+The second 0x1580 delay followed interrupt-side completion. The second
+power change spent most of its time before handler entry. These are
+software timestamps. They cannot date hardware assertion or explain
+the intermittent v126 failure. Keep the existing timeouts.
+
+The direct and DropBox Composer records agreed on all four supplier
+paths (R, E, E, R), with ON votes on the first, second and fourth.
+The worker diagnostic rejected attribution with `parent-active`.
+Keep the independent hold and frame-start mask. Timed warm return
+was requested at 120.005829 s. Fastboot recorded Volume Down and
+one B attempt. Stock A returned to its enforcing D1 baseline.
