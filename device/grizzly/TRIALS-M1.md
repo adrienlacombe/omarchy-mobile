@@ -17293,3 +17293,72 @@ abort device initialization. Before changing either path, replay
 failed versus valid zero reads and confirm cleanup, recovery and
 handling of late completions. Never infer ownership from a pending
 bit or synthesize success. No additional device sampling was used.
+
+###### Offline UFS gear replay after v126
+
+Run `python3 replay-ufs-gear.py /path/to/linux` from `bringup/` with
+a local Git copy of Linux `82e3cf0b7f744d2aeafa7cad3ad7a3c1c825d213`.
+The host replay compiles selected functions from
+`drivers/ufs/core/ufshcd.c`, the synchronous tail of `ufshcd_init`,
+the inline getters from `include/ufs/ufshcd.h` and the generic
+negotiator from `drivers/ufs/host/ufshcd-pltfrm.c`. ASan and UBSan
+passed. Dispatch, IRQ result accumulation, mode responses, link
+startup, scheduling and resource operations are simulated. The
+test counts calls to the scan and PM boundaries. It does not run
+a kernel, reproduce interrupt timing or exercise a G301 variant.
+
+**Discovery.** With two lanes, HS gear 5 and PWM gear 1 as controls,
+the normal request was `0x11`. A successful local HS read of zero,
+a terminal timeout and positive UIC result 2 each produced zero
+through the getter. Only the return status distinguished them.
+Discovery ignored it and accepted PWM 1 in all three cases. This
+reproduces a route to the first v126 mode byte given that input.
+It cannot identify which command supplied the apparent PWM value.
+The earlier lane write failure on the retry is outside this replay.
+
+| HS input with PWM 1 available | Cached RX/TX | No negotiator | Generic HS host |
+| --- | --- | --- | --- |
+| Local zero or error | `0x21` | `0x21` | `0x21` |
+| Peer zero or exhausted error | `0x12` | `0x12` | `0x11` at gear 1 |
+| Both successful zero | `0x22` | `0x22` | untested |
+
+The generic helper tests RX for HS support. When it declines
+local PWM, the core uses the original parameters. On peer-only
+fallback it instead selects symmetric HS at the lower gear.
+These are requests, not evidence that hardware accepted a mode.
+
+**Retries and attribution.** Local GET ran once. Peer GET stopped
+after one successful zero, recovered on attempt two after a timeout,
+or exhausted three attempts. Simulating the IRQ's result-bit OR on
+the reused command preserved a positive error across two otherwise
+successful replies. A wait expiring with an already completed command
+returned its result. A failed peer auto-mode pre-switch left the
+output untouched. Check status before consuming any value. A timeout
+message alone cannot identify a terminal failure or a late reply.
+
+**Recovery.** With PWM also zero or failed, discovery returned
+`-EINVAL`. Parameter initialization logged the failure and returned
+success. The scan reached LU addition at the initial slow-auto mode
+without a gear change. Ordinary host restore and error-handler resets
+used `init_dev_params=false`. Neither refreshed invalid capabilities
+nor replaced a valid cached fallback, even after HS became available.
+Explicit rediscovery recovered an invalid cache. Async reinitialization
+with the max-gear quirk also retried an invalid cache, but reused a
+valid one. A failed async mode change skipped LU addition and reached
+the PM put.
+
+A cold mode-change timeout exited through host teardown before async
+scan, with IRQ enabled state cleared and no automatic reset. Positive
+failure normalized to `-EIO`. The synchronous slice had already taken
+its PM hold and did not reach the async put. This does not establish
+a leak across the entire caller stack. Separately, after successful
+scan, injected reset-time mode failure recovered on attempt two or
+exhausted five attempts, restored both saved error masks and left
+the host in error. Neither outcome retried gear discovery.
+
+**Patch boundary.** Preserve successful zero fallback. Reject failed
+reads before selecting or caching PWM and account for the caller's
+log-and-continue behavior. Before propagating errors out of probe,
+test PM and SCSI host unwind and establish how outstanding commands
+are retired before rediscovery. A reset loop alone cannot correct
+cached capability data. No kernel behavior or timeouts changed.

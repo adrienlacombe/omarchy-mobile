@@ -15,6 +15,10 @@ found different completion requirements. The retry had command
 completion pending and enabled after timeout. The first boot needed
 a separate power event and showed an invalid attribute value.
 Neither capture establishes when the controller signaled completion.
+The [mainline gear replay](TRIALS-M1.md#offline-ufs-gear-replay-after-v126)
+reproduced the same PWM fallback after a failed HS read and a
+successful zero. Ordinary reset reused the cached mode. The origin
+of the stock PWM reply remains unresolved.
 
 The [v125 runtime PM investigation](TRIALS-M1.md#offline-runtime-pm-investigation-after-v125)
 found that one runtime rejection can suppress all three reports.
