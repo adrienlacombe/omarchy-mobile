@@ -5,9 +5,11 @@
 
 ## Where it stands
 
-The [v126 attempt](#v126-runtime-pm-rejection) stopped during UFS
-startup. The `0x1587` read and subsequent `0x1571` power change timed
-out. Composer never ran, so the new diagnostic remains untested on D1.
+Both [v126 attempts](#v126-runtime-pm-rejection) stopped during UFS
+startup. The first timed out on a `0x1587` read and a `0x1571` power
+change. The unchanged retry timed out earlier on the first `0x1560`
+lane write. Composer never ran, so the new diagnostic remains
+untested on D1.
 The [retry investigation](TRIALS-M1.md#offline-runtime-pm-investigation-after-v125)
 found that one runtime rejection can suppress all three reports.
 The triggering event remains unknown.
@@ -362,7 +364,9 @@ immediately.** See [return risks](#return-risks) before staging.
 
 ## v126 runtime PM rejection
 
-**Stopped before payload transfer.** See the [attended result](TRIALS-M1.md#attended-v126-ufs-timeouts-before-runtime-pm-capture).
+**Both attempts stopped before payload transfer.** See the
+[first attempt](TRIALS-M1.md#attended-v126-ufs-timeouts-before-runtime-pm-capture)
+and [unchanged retry](TRIALS-M1.md#attended-v126-retry-ufs-lane-timeout).
 
 The [first rejection diagnostic](bringup/README.md#v126-runtime-pm-rejection)
 uses existing records. Only the tagged collector changed in the

@@ -17177,3 +17177,30 @@ inconclusive because the fixture never enumerated. Fastboot recorded
 Volume Down and one B attempt with retries falling from three to two.
 Stock A returned to its enforcing D1 baseline. Keep the previous
 standalone backup, independent hold and frame-start mask. No retry.
+
+###### Attended v126 retry UFS lane timeout
+
+One approved unchanged slot B retry at fork revision `748ea38`
+started at 2026-12-30 12:44:46 UTC. The fresh shared-store and standalone
+backups passed phone-side and independent host verification for all
+nine read-only, unmounted partitions. Both vendor boot readbacks matched.
+
+The direct console and one new Android DropBox entry matched the trial
+tag, boot ID, last 64 KiB and UFS UIC records. The boot ID differed
+from the [first attempt](#attended-v126-ufs-timeouts-before-runtime-pm-capture).
+All four UIC entries were present with no reported loss or missed probes.
+The first `0x1560=2` write was sent at 2.818095 s and returned `-110`
+at 3.324027 s (505.932 ms). Link startup and the scan failed. At
+3.677952 s, 353.925 ms after the result, the IRQ probe saw status
+`0x400` with no active command. This does not date hardware assertion
+or identify the source of the delay. Both such lane writes had
+succeeded on the first attempt.
+
+All nine labels were missing. Inventory stopped before fixture guard
+completion. The USB monitor saw no fixture and marked coverage
+inconclusive. No payload transferred. Composer never ran, so neither
+RD nor the four supplier paths were available. Timed warm return was
+requested at 120.006132 s. Fastboot recorded Volume Down and one B
+attempt with retries falling from three to two. Stock A returned to
+its enforcing D1 baseline. Keep the previous standalone backup,
+independent hold and frame-start mask. No further attempt.
