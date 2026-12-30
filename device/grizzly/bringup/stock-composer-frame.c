@@ -132,6 +132,10 @@ static void wr_fail(struct worker_resume *wr, const char *reason)
 
 struct window {
     struct worker_resume wr;
+    /* Independent display-parent status timeline, never a PM ledger. */
+    struct rpm_sample parent_status[20];
+    unsigned parent_count;
+    bool parent_bad;
     struct rpm_row rm[64];
     struct get_note gets[8];
     unsigned get_count, rm_samples;
@@ -927,8 +931,32 @@ static void wr_conflict(struct worker_resume *wr, const struct record *r)
     }
 }
 
+/* Keep parent transitions outside the worker get as well. A suspend
+ * may have started before the worker or after a later disable. */
+static void parent_note(struct window *w, const struct record *r)
+{
+    struct rpm_sample sample;
+    if (w->parent_bad || strcmp(r->event, "rpm_status"))
+        return;
+    if (!rpm_parse(r, &sample, true)) {
+        w->parent_bad = true;
+        return;
+    }
+    if (sample.role != 'D')
+        return;
+    unsigned n = w->parent_count;
+    if (n == COUNT(w->parent_status) || !sample.us || sample.us >= 120000000 ||
+        (n && sample.us <= w->parent_status[n - 1].us)) {
+        w->parent_bad = true;
+        return;
+    }
+    w->parent_status[w->parent_count++] = sample;
+}
+
 static bool rpm_note(struct window *w, const struct record *r)
 {
+    if (ENTRY_STACKS)
+        parent_note(w, r);
     bool worker = !w->rm_tid && w->wr.open;
     if (!w->rm_tid && !worker)
         return true;
@@ -1038,6 +1066,28 @@ static const char *wr_reason(const struct window *w)
     if (wr->entry.matched != 3)
         return "stack-short";
     return w->entry_bad ? "shared" : NULL;
+}
+
+/* Only supplement the exact rejected shortcut. No task IDs or inferred
+ * supplier edges. A damaged stream cannot yield a partial sequence. */
+static void report_parent(const struct window *w, void (*emit)(const char *))
+{
+    if (!w->wr.seen)
+        return;
+    const char *reason = wr_reason(w);
+    if (!reason || strcmp(reason, "parent-active"))
+        return;
+    if (w->parent_bad || !w->parent_count) {
+        emit("WM unavailable");
+        return;
+    }
+    char seq[9 * COUNT(w->parent_status) + 1], line[sizeof(seq) + 32];
+    for (unsigned i = 0; i < w->parent_count; i++) {
+        const struct rpm_sample *s = &w->parent_status[i];
+        snprintf(seq + 9 * i, 10, "%08x%c", s->us, s->kind);
+    }
+    snprintf(line, sizeof(line), "WM n=%u seq=%s end", w->parent_count, seq);
+    emit(line);
 }
 
 /* Compare only numeric task IDs in the v124 overlap. The original
@@ -1934,8 +1984,10 @@ static const char *report(FILE **source, FILE *profile, const char *map, void (*
                      n->seen, n->zero, n->done, n->other, n->result);
             emit(line);
         }
-        if (ENTRY_STACKS)
+        if (ENTRY_STACKS) {
             report_worker_sweep(&w, emit);
+            report_parent(&w, emit);
+        }
     }
 #endif
     return NULL;

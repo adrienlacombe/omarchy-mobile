@@ -2201,6 +2201,52 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v128 display parent status window
+
+The worker can get the backend when its display parent is already
+active. A successful backend get then lacks the supplier walk needed
+for attribution. The remaining question is when the parent starts
+suspending relative to disable and the next suspend sweep.
+
+Keep the [v127 UIC helper](#v127-uic-wait-window), trace setup, NV
+guard, payload and 120-second return intact. Replace only the
+collector, including a fresh tag. Check the v127 and v128 bundle
+directories and a separately rebuilt collector with
+`python3 check-v128-build.py OLD NEW REBUILT --negative`. This checks
+both image manifests, the D1 boot image, packed ramdisks, all 46
+inventory entries and the collector digest. Still check AVB, layout,
+the actual slot and both fresh backups before any trial.
+
+The collector observes existing filtered rpm_status events for the
+display parent across the frame trace, including outside get brackets.
+Only WR reason `parent-active` with a completed SD report can emit
+WM. Each entry is eight lowercase hex digits of trace microseconds
+followed by R (resuming), A (active), P (suspending) or D (suspended).
+Zero entries, malformed status, a tied or reversed parent time, or
+more than 20 entries suppress the whole sequence. No task IDs are
+added. WM stays outside the recovery relay. Other worker outcomes
+still use their original checks, including the
+[v125 comparison](#v125-parent-suspend-comparison).
+
+After an approved trial, verify the boot and capture integrity
+before running
+`python3 decode-stock-parent-window.py --copies DIRECT DROPBOX TAG_FILE`.
+Require the matching tail, Binder profile, caller counts, complete
+VO and SD records and a rejected six-event worker shortcut. Only an
+uninterrupted worker, pending-set and successful disable sequence
+followed by a separate successful sweep qualifies. Compare the signed
+offsets from the worker, final disable return and sweep start. Negative
+offsets precede the marker. Ties across these streams are inconclusive.
+A missing transition cannot prove continuous activity. Timing cannot
+identify a supplier, transfer a reference or confirm a drop.
+
+For structural replay only, pipe ordered VO, WR, SD and WM lines to
+the decoder without arguments. This skips copy and caller checks.
+`python3 test-stock-parent-window.py PRIVATE_WORK_DIR` adds synthetic
+status rows in memory to both saved v125 attempts and v127.
+`python3 test-stock-wm-trace.py` exercises the collector from trace
+input. Neither test establishes device ordering.
+
 ### v127 UIC wait window
 
 This D1 stock fixture keeps the v126 Composer diagnostics. The early
@@ -2248,7 +2294,7 @@ and 120-second return even when capture fails.
 
 Run the [worker checks](#v125-parent-suspend-comparison) independently.
 For successful RM captures continue using the existing resume decoder.
-For v126 and v127, expect a single RD immediately after `RM unavailable`.
+For v126 through v128, expect a single RD immediately after `RM unavailable`.
 Verify adjacency and uniqueness in both complete console copies before
 stripping log prefixes and passing the two lines in order to
 `python3 decode-stock-rm.py`. A missing pair, a duplicate, a mismatch

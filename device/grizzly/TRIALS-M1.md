@@ -17518,7 +17518,7 @@ access or hardware result is recorded here.
 
 ###### Attended v127 UIC wait window
 
-One stock D1 slot B trial at `3bb7aef` started at 2026-12-30 15:42:08
+One approved stock D1 slot B trial at `3bb7aef` started at 2026-12-30 15:42:08
 UTC. Both fresh backups passed phone and independent host checks for
 all nine partitions. Both vendor boot readbacks matched. The fixture
 verified all 131,027,802 payload bytes.
@@ -17616,3 +17616,43 @@ Keep timeouts, power settings, IRQ routing and frame-start masking
 unchanged. For future passive captures, correlate the existing wait
 markers with waiter CPU, idle exit, targeted IPI and switch-in only
 when task identity and loss checks hold. No new MMIO or device access.
+
+###### Offline v128 parent status window after v127
+
+The v127 worker get returned zero 20 µs after entry. Pending was set
+at +23. Disable saw cancel clear at +3030 and a positive temporary
+get at +3041. Its put sites ran at +3066 and +3079. The final
+normalized return was zero at +3098. The next suspend sweep began
+at +3170. Both copies agree on the six-event parent-active rejection.
+The worker interval lies inside an observed DSI0 ON interval. It
+provides no supplier walk and cannot identify who kept the parent on.
+
+| Capture | Worker get return to next sweep (µs) | Final disable return to sweep (µs) |
+| --- | ---: | ---: |
+| v125 | 266 | 33 |
+| v125 retry | 657 | 28 |
+| v127 | 3150 | 72 |
+
+These are software boundaries. The previous captures do not retain
+the parent's intervening status changes. The [v128 diagnostic](bringup/README.md#v128-display-parent-status-window)
+keeps those changes independently of WR, RM and sweep attribution.
+The overlap seen in v124 remains a conflict. The v127 panel wait
+lasted 104,610 µs and the first initialization command followed its
+return by 60 µs. A subsequent frame-path fence signal does not
+identify a latched update or prove fetch retirement.
+
+The [ownership replay](bringup/test-dc9x00-parent-active.c) injects
+worker transfer and callback completion separately. It tests earlier
+and later worker exit and uncertainty at each of eight possible puts.
+Unconfirmed drops block drain and preserve the independent scanout
+hold. Aggregate zero returns supply none of the injected receipts.
+
+Both saved copies of all three captures passed the timing comparison
+with synthetic status rows. In 147 host replays every previous output
+row matched v127, including rejected gets. The collector replay passed
+on arm64 and under host address and undefined behavior sanitizers.
+The private build passed AVB, layout, signed ramdisk readback and
+12 negative controls. Only the collector changed in the inventory.
+The 14-probe UIC helper and every trace site are unchanged.
+No new MMIO reads, timeout or frame-start mask changes. Actual
+parent timing needs a separately approved trial.
