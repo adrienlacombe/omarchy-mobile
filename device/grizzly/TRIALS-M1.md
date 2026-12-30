@@ -63,8 +63,9 @@ one acquisition. SELinux denied access to the runtime link flags.
 The trace establishes the path taken during that run. Persistent
 supplier identity and physical isolation remain unproven.
 
-Each fixture boot followed a fresh verified nine-partition backup.
-All attempts returned to stock A.
+The trial records list each attempt as separately approved. Each
+fixture boot followed a fresh verified nine-partition backup. All
+attempts returned to stock A.
 
 **Mainline.** Check ownership before each acquisition, including
 reuse, and balance each reference independently. During rollback,
