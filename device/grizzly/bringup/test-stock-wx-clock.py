@@ -45,8 +45,15 @@ def exercise(tmp):
     (ring / "options/context-info").write_text("1\n")
     raw = ring / "options/raw"
     raw.write_text("0\n")
-    for active, tokens in ((False, "E4R0A0X0"), (True, "E4X1")):
+    splice = runpy.run_path(str(root / "test-stock-wx-trace.py"))["splice"]
+    for active, tokens in ((False, "E4R0A0X0"), (True, "E4X1"), (True, None)):
         text = trace(active, True, 127, v128=True)
+        if tokens is None:
+            # Put a foreign return and a skipped worker return in the same
+            # displayed microsecond. Neither may enter the worker samples.
+            extra = [f"worker-{tid} ( 101) [001] d.... 55.989135: rpm_return_int: "
+                     "rpm_idle+0x4/0x80:f600000.dc9x00 ret=0" for tid in (127, 123)]
+            text = splice(text, "55.989135:", "55.989135:", extra)
         rows = []
         ids = {}
         for m in record.finditer(text):
@@ -62,20 +69,26 @@ def exercise(tmp):
         assert header in text
         # The worker role-0 entry and the following stack header can round
         # to a single microsecond. Only a strictly ordered raw pair qualifies.
-        i, = [j for j, r in enumerate(rows) if " 55989153000 " in r]
-        assert " 55989152000 " in rows[i-1]
-        text = text.replace("55.989153:", "55.989152:")
-        for ns in (55989152001, 55989152000, 55989151999, 55989152500):
-            sample = rows[i].replace("55989153000", str(ns))
+        us = 989152 if tokens else 989135
+        anchor = 55_000_000_000 + us * 1000
+        i, = [j for j, r in enumerate(rows) if f" {anchor+1000} " in r]
+        assert f" {anchor} " in rows[i-1]
+        text = text.replace(f"55.{us+1}:", f"55.{us}:")
+        for delta in (1, 0, -1, 500):
+            sample = rows[i].replace(str(anchor+1000), str(anchor+delta))
             (ring / "trace").write_text(header + "".join(rows[:i] + [sample] + rows[i+1:]))
             p = subprocess.run([exe], cwd=tmp, input=text, capture_output=True,
                                text=True, timeout=10, check=True)
             assert not p.stderr and raw.read_text() == "0\n"
             assert "WR unavailable reason=rpm-task" in p.stdout
-            if ns == 55989152001:
+            if delta != 1:
+                assert "NT unavailable reason=raw-time" in p.stdout
+                assert "WX " not in p.stdout and "WF " not in p.stdout
+            elif tokens:
                 assert p.stdout.count("WX ") == 1 and f"tokens={tokens} end" in p.stdout
             else:
-                assert "NT unavailable reason=raw-time" in p.stdout and "WX " not in p.stdout
+                assert "WX unavailable reason=foreign foreign=2 end" in p.stdout
+                assert "WF events=FDD.2FDI02LDI02 end" in p.stdout
 
 
 if __name__ == "__main__":
@@ -83,4 +96,4 @@ if __name__ == "__main__":
         raise SystemExit("Run without -O")
     with tempfile.TemporaryDirectory() as work:
         exercise(Path(work))
-    print("Both WX paths require distinct ordered raw timestamps at the stack boundary")
+    print("WX stack and WF skipped returns require distinct ordered raw timestamps")

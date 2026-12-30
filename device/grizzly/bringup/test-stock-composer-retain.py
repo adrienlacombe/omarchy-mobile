@@ -149,7 +149,13 @@ def exercise(binary, collector):
     vo = [EXEC + f"VO {i}/64 us=55500000 cpu=1 tid=21 vo_get 0" for i in range(1, 65)]
     vo.append(EXEC + "VO total=64 profile=7fff end")
     overflow = EXEC + "VO unavailable reason=limit row=65 site=vo_get end"
+    # The longest WF detail and a rejected history must stay direct-only.
+    wx = EXEC + "WX unavailable reason=foreign foreign=16 end"
+    wf = EXEC + "WF events=FDD.2" + "O0I02" * 15 + "LDS-2" * 8 + " end"
+    assert len(wf) - len(EXEC) == 134
     for extra in (direct, direct + [pc], direct + [pc] + vo, direct + [pc, overflow],
+                  direct + [pc] + vo + [wx, wf],
+                  [wx, EXEC + "WF unavailable reason=damage end"],
                   [EXEC + "PU unavailable"], [rejected],
                   [mixed, EXEC + "PZ total=41 hits=2,2,2 end", blocked],
                   [mixed, EXEC + "PZ total=41 hits=2,2,2 end"],

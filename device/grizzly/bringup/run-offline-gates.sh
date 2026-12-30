@@ -69,6 +69,8 @@ gate 'overlap supplier collector' python3 test-stock-wx-trace.py
 gate 'overlap raw clock' python3 test-stock-wx-clock.py
 gate 'overlap paired copies' python3 test-stock-wx-copies.py
 gate 'multiple foreign PM records' python3 test-stock-wx-foreign.py
+gate 'conflicting PM detail' python3 test-stock-wf-trace.py
+gate 'conflicting PM decoder' python3 test-stock-wf.py
 gate 'parent status timeline' python3 test-stock-parent-window.py
 gate 'parent status collector' python3 test-stock-wm-trace.py
 gate 'worker sweep comparison' python3 test-stock-ws-trace.py

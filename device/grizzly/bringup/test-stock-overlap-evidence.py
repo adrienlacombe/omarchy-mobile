@@ -13,7 +13,7 @@ root = Path(__file__).resolve().parent
 parent = runpy.run_path(str(root / "test-stock-parent-suspend.py"))
 # Only inspect an unmodified rejected window. Never clear the first error.
 inspect = r"""
-    printf("AUDIT %u %u %u\n", foreign, malformed, skipped);
+    printf("AUDIT %u %u %u\n", audit_foreign, malformed, skipped);
     if (w.wr.entry.rm && w.wr.entry.rm <= w.wr.count) {
         unsigned i = w.wr.entry.rm - 1;
         printf("TEST entry=%u tokens=", i + 1);
@@ -71,8 +71,8 @@ if __name__ == "__main__":
     source = (root / "stock-composer-frame.c").read_text()
     # Count branches in the host copy only. Check each insertion site is unique.
     hooks = (
-        ("static bool rpm_note(", "static unsigned foreign, malformed, skipped;\n{}"),
-        ("wr_conflict(&w->wr, r);", "foreign++, {}"),
+        ("static bool rpm_note(", "static unsigned audit_foreign, malformed, skipped;\n{}"),
+        ("wr_conflict(&w->wr, r);", "audit_foreign++, {}"),
         ("if (!rpm_parse(r, &sample, false)) {", "{}\n        malformed += worker;"),
         ("if (sample.kind == 'I' || sample.kind == 'S')", "{}\n        skipped += worker;\n    {}"),
         ("        report_worker(&w, emit);", "{}" + inspect),

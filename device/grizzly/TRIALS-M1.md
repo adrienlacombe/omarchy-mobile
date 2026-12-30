@@ -17970,3 +17970,33 @@ or ambiguous raw ordering, including ties at the worker boundaries.
 Emit no partial sequence, raw identifiers or supplier tokens. Test the
 direct-console size and paired-copy checks before a build. Keep all
 ownership and release decisions unchanged and frame-start masked.
+
+###### Offline v130 conflicting runtime PM events
+
+The [v130 collector](bringup/README.md#v130-conflicting-pm-events-and-skipped-worker-returns)
+adds one direct console row after a valid sweep comparison and a
+multiple-record WX rejection. WF reports up to 16 foreign records
+and eight skipped worker idle or suspend returns in raw clock order.
+It records relative task identity, role, operation, return class and
+the number of preceding worker samples. No raw identifiers are added.
+The worker get stays rejected. WF cannot establish a supplier path,
+ownership or permission to release power.
+
+Synthetic cases matching the v129 counts now distinguish the five
+idle and suspend pairs hypothesis from a task change or a skipped
+worker idle return. The same exclusions can still accompany different
+supplier paths. The actual v129 copies lack WF. Adding a synthetic
+row to temporary copies tested the paired decoder only.
+
+The maximum detail row was 134 characters. Overflow, malformed input,
+uncertain IDs, nested gets and loss produced no partial sequences.
+A mock ring distinguished two returns a nanosecond apart while raw
+ties and reversals blocked disclosure. All pre-existing output rows
+matched v129 across 183 replay comparisons.
+
+Only the collector changed among 46 inventory entries. A separate
+rebuild matched and 18 negative controls were rejected. AVB, signed
+ramdisk, layout and slot checks passed with saved inputs. UIC tracing,
+the NV guard, 120-second return, payload and probe set are unchanged.
+Frame-start stays masked. No new MMIO reads. Hardware confirmation
+requires an approved trial and fresh verified backups.

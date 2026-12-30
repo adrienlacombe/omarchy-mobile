@@ -112,7 +112,17 @@ struct worker_conflict {
     char role, op;
 };
 
+/* WF describes selected records excluded from the worker ledger. Record
+ * only relative identity, never a new task ID or a raw return value. */
+enum { WF_FOREIGN = 16, WF_SKIPPED = 8, WF_WIDTH = 5 };
+struct worker_exclusions {
+    unsigned used, skipped;
+    bool limit, format, damage, inexact;
+    char events[(WF_FOREIGN + WF_SKIPPED) * WF_WIDTH + 1];
+};
+
 struct worker_resume {
+    struct worker_exclusions wf;
     struct worker_conflict conflict;
     struct entry_stack entry;
     struct rpm_sample samples[8 + 7 * 4]; /* backend, parent and seven supplier groups */
@@ -129,6 +139,10 @@ struct worker_resume {
  * describe the final bounded capture, not the position of that error. */
 static void wr_fail(struct worker_resume *wr, const char *reason)
 {
+    /* Repeated foreign records still damage WX. Keep distinct WF
+     * damage so that they cannot hide a separate worker failure. */
+    if (strcmp(reason, "rpm-task"))
+        wr->wf.damage = true;
     if (!wr->reason)
         wr->reason = reason;
     else
@@ -742,6 +756,11 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
             return;
     }
     struct worker_resume *wr = &w->wr;
+    /* Do not splice a trigger and its stack header across a WF boundary. */
+    if (probe == TE_pm_worker || probe == TE_vo_get)
+        for (unsigned i = 0; i < COUNT(w->pending_entry); i++)
+            if (w->pending_entry[i].tid)
+                wr->wf.damage = true;
     if (probe == TE_pm_worker) {
         if (wr->seen)
             wr_fail(wr, "repeated");
@@ -771,8 +790,10 @@ static void rpm_boundary(struct window *w, const struct record *r, int probe)
     if (probe != TE_pm_get && probe != TE_pm_got &&
         probe != TE_rp_sync && probe != TE_rp_syncret)
         return;
-    if (wr->open)
+    if (wr->open) {
         wr->damaged = true;
+        wr->wf.damage = true;
+    }
     if (probe == TE_pm_get || probe == TE_rp_sync) {
         if (wr->open)
             wr_fail(wr, "overlap");
@@ -962,6 +983,26 @@ static void parent_note(struct window *w, const struct record *r)
     w->parent_status[w->parent_count++] = sample;
 }
 
+static void wf_note(struct worker_resume *wr, const struct record *r,
+                    const struct rpm_sample *s)
+{
+    static const char prior[] = "0123456789abcdefghijklmnopqrstuvwxyz_";
+    struct worker_exclusions *wf = &wr->wf;
+    bool local = r->tid == wr->tid;
+    if ((local && ++wf->skipped > WF_SKIPPED) || wr->foreign_count > WF_FOREIGN ||
+        wf->used >= WF_FOREIGN + WF_SKIPPED || wr->count >= sizeof(prior) - 1) {
+        wf->limit = true;
+        return;
+    }
+    char *e = wf->events + WF_WIDTH * wf->used++;
+    e[0] = local ? 'L' : r->tid == wr->conflict.tid ? 'F' : 'O';
+    e[1] = s->role;
+    e[2] = s->kind;
+    e[3] = !strchr("XIS", s->kind) ? '.' :
+           s->value < 0 ? '-' : s->value > 1 ? '+' : '0' + s->value;
+    e[4] = prior[wr->count];
+}
+
 static bool rpm_note(struct window *w, const struct record *r)
 {
     if (ENTRY_STACKS)
@@ -981,21 +1022,30 @@ static bool rpm_note(struct window *w, const struct record *r)
     if (!w->rm_tid && !worker)
         return true;
     if (r->tid != (worker ? w->wr.tid : w->rm_tid)) {
-        if (worker)
+        if (worker) {
+            struct rpm_sample foreign;
             wr_conflict(&w->wr, r);
-        else
+            if (rpm_parse(r, &foreign, true))
+                wf_note(&w->wr, r, &foreign);
+            else
+                w->wr.wf.format = true;
+        } else
             rm_reject(w, "task", r);
         return false;
     }
     struct rpm_sample sample;
     if (!rpm_parse(r, &sample, false)) {
-        if (!worker)
+        if (worker)
+            w->wr.wf.format = true;
+        else
             rm_reject(w, "format", r);
         return false;
     }
     if (sample.kind == 'I' || sample.kind == 'S') {
-        if (worker)
+        if (worker) {
             w->wr.damaged = true;
+            wf_note(&w->wr, r, &sample);
+        }
         return true;
     }
     if (worker) {
@@ -1181,6 +1231,52 @@ static void report_worker_tokens(const struct window *w, void (*emit)(const char
     emit(line);
 }
 
+/* The shared raw join must cover the entire bracket. Check every
+ * ordinal, including skipped returns, stacks and both boundaries. */
+static bool wf_order(const struct worker_resume *wr)
+{
+    unsigned long long last = clock114_ns(wr->begin_ord);
+    if (!last || wr->end_ord <= wr->begin_ord)
+        return false;
+    for (unsigned i = wr->begin_ord + 1; i <= wr->end_ord; i++) {
+        unsigned long long ns = clock114_ns(i);
+        if (ns <= last)
+            return false;
+        last = ns;
+    }
+    return true;
+}
+
+/* Direct only, after the complete WS and the WX multiple-record veto.
+ * Never emit a partial history or feed an exclusion back into WR. */
+static void report_worker_exclusions(const struct worker_resume *wr, void (*emit)(const char *))
+{
+    const struct worker_exclusions *wf = &wr->wf;
+    const char *reason = NULL;
+    if (wr->foreign_count <= 1)
+        return;
+    if (wr->foreign_count > WF_FOREIGN || wf->limit)
+        reason = "limit";
+    else if (wr->inexact || wf->inexact)
+        reason = "task";
+    else if (wf->format)
+        reason = "format";
+    else if (wf->damage || wf->used != wr->foreign_count + wf->skipped ||
+             (wr->entry.rm && wr->entry.matched != 3))
+        reason = "damage";
+    else if (!wf_order(wr))
+        reason = "order";
+
+    char line[160];
+    _Static_assert(sizeof("WF events= end") + sizeof(wf->events) - 1 <= sizeof(line),
+                   "WF output bound");
+    if (reason)
+        snprintf(line, sizeof(line), "WF unavailable reason=%s end", reason);
+    else
+        snprintf(line, sizeof(line), "WF events=%s end", wf->events);
+    emit(line);
+}
+
 /* Compare only numeric task IDs in the v124 overlap. The original
  * rejection remains final. Never print the foreign ID or infer ownership. */
 static void report_worker_sweep(const struct window *w, void (*emit)(const char *))
@@ -1237,6 +1333,7 @@ static void report_worker_sweep(const struct window *w, void (*emit)(const char 
              selected, log->count, c->us - n->end, c->tid == n->tid ? "same" : "different");
     emit(line);
     report_worker_tokens(w, emit);
+    report_worker_exclusions(wr, emit);
 }
 
 static void report_worker(const struct window *w, void (*emit)(const char *))
@@ -1644,6 +1741,8 @@ static const char *trace_failure(FILE *trace, FILE *profile, struct window *w)
         typeof(w->pending_entry[0]) *pending = &w->pending_entry[r.cpu];
         if (stack) {
             if (pending->tid) {
+                if (w->wr.open && (!r.exact_tid || !r.tid || r.cpu > 7))
+                    w->wr.wf.inexact = true;
                 if (pending->tid != r.tid || w->op_pending[r.cpu]) {
                     if (pending->target == &w->wr.entry)
                         wr_fail(&w->wr, "stack-header");

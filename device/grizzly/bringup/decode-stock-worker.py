@@ -183,6 +183,57 @@ def overlap(lines):
     return dict(**report, wx=dict(entry=entry, roles=m[2], tokens=tokens))
 
 
+WF = re.compile(r"WF events=([a-zA-Z0-9_+.-]{10,120}) end")
+WF_EVENT = re.compile(r"([FOL])([BD0123HYM])([ERAXISPD])([01+.-])([0-9a-z_])")
+WF_UNAVAILABLE = re.compile(r"WF unavailable reason=(limit|task|format|order|damage) end")
+PRIOR = "0123456789abcdefghijklmnopqrstuvwxyz_"
+
+
+def foreign(lines):
+    """Describe selected conflicts and skipped worker returns without joining them."""
+    limit = vo["LIMIT"] + 12  # Full overlap input followed by exactly one WF.
+    rows = list(islice(lines, limit + 1))
+    if not rows or len(rows) > limit:
+        raise ValueError("missing or oversized foreign block")
+    report = overlap(rows[:-1])
+    if report["wx"].get("reason") != "foreign":
+        raise ValueError("WF requires multiple foreign records")
+    count = report["wx"]["foreign"]
+    if m := WF_UNAVAILABLE.fullmatch(rows[-1]):
+        if count > 16 and m[1] != "limit":
+            raise ValueError("WF foreign overflow requires a limit rejection")
+        return dict(**report, wf=dict(reason=m[1]))
+    if count > 16 or not (m := WF.fullmatch(rows[-1])) or len(m[1]) % 5:
+        raise ValueError("expected one bounded WF summary")
+
+    if report["stack"] not in (0, 3) or (report["stack"] and not report["n"]):
+        raise ValueError("WF detail with incomplete or unanchored worker stack")
+    events = []
+    previous = seen = skipped = 0
+    wc = report["conflict"]
+    for i in range(0, len(m[1]), 5):
+        event = WF_EVENT.fullmatch(m[1][i:i+5])
+        if not event:
+            raise ValueError("invalid WF event")
+        task, role, op, result, position = event.groups()
+        prior = PRIOR.index(position)
+        if not previous <= prior <= report["n"] or (op in "XIS") != (result != "."):
+            raise ValueError("invalid WF position or result")
+        if task == "L":
+            if op not in "IS" or skipped == 8:
+                raise ValueError("unexpected skipped worker return")
+            skipped += 1
+        else:
+            if not seen and (task, role, op, prior) != ("F", wc["role"], wc["op"], wc["prior"]):
+                raise ValueError("WF first conflict disagrees with WC")
+            seen += 1
+        previous = prior
+        events.append(dict(task=task, role=role, op=op, result=result, prior=prior))
+    if count != seen:
+        raise ValueError("WF foreign count disagrees with WX")
+    return dict(**report, wf=dict(events=events, skipped=skipped))
+
+
 def decode(lines):
     rows = list(islice(lines, vo["LIMIT"] + 3))
     if not rows or len(rows) > vo["LIMIT"] + 2 or not (m := ROW.fullmatch(rows[-1])):
@@ -211,6 +262,8 @@ if __name__ == "__main__":
                       help="read VO, rejected WR, WC, all SD rows and WS for task comparison")
     mode.add_argument("--overlap", dest="parse", action="store_const", const=overlap,
                       help="read the complete sweep block and WX, retaining the WR rejection")
+    mode.add_argument("--foreign", dest="parse", action="store_const", const=foreign,
+                      help="read the complete overlap block and WF, retaining both rejections")
     parse = parser.parse_args().parse or decode
     try:
         print(json.dumps(parse(line.removesuffix("\n") for line in sys.stdin), indent=2))

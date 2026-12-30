@@ -130,7 +130,9 @@ static void covered_new_early(void)
 int main(void)
 {
  early();coalesced(0);coalesced(1);during_run();disabled();
- for(int i=0;i<3;i++)negatives(i);exhaustion();
+ for (int i = 0; i < 3; i++)
+  negatives(i);
+ exhaustion();
  covered_new_early();
  puts("PASS 10 wake schedules: early arrival, coalescing, running requeue, disabled recovery, uncertainty and exhaustion");return 0;
 }

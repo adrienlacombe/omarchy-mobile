@@ -2201,6 +2201,51 @@ exclude an intervening rebind or prove pointer equality, physical
 isolation, firmware ownership or a safe power release. Keep both
 admission gates and frame-start masked.
 
+### v130 conflicting PM events and skipped worker returns
+
+Use WF to test whether a parent suspend overlaps the vblank worker
+with additional idle or suspend returns. The first foreign event still
+rejects the worker get. Only a complete WS comparison followed by
+`WX unavailable reason=foreign` can produce WF. A single conflict
+continues to use the [v129 diagnostic](#v129-supplier-observations-during-suspend-overlap).
+There are no new tracepoints, hardware reads or recovery relay fields.
+
+The direct console adds at most one row, `WF events=... end`, up to
+134 characters before the log prefix and newline. Read each group of
+five characters in trace order.
+
+| Position | Meaning |
+| --- | --- |
+| 1 | F matches the first conflicting numeric task ID. O differs from both that ID and the worker. L marks a skipped local idle or suspend return. |
+| 2 | B backend, D display parent, 0–3 power domains, H DSI host, Y PHY, M display SMMU |
+| 3 | E resume entry, R resuming, A active, P suspending, D suspended, X resume return, I idle return, S suspend return |
+| 4 | Return class 0, 1, + for greater than one, or - for negative. A dot marks a non-return. |
+| 5 | Number of preceding worker samples, encoded as 0–9, a–z for 10–35 or underscore for 36 |
+
+For example, synthetic `FDD.2FDI02LDI02` describes a foreign parent
+suspended status, an idle return from that same numeric ID and a
+skipped worker idle return. Both returns are zero. All three follow
+two worker samples. Two O records need not share an ID. These fields
+cannot establish ownership, pairing, supplier activation or release.
+
+Above 16 foreign records or eight skipped returns the entire detail
+is withheld. Other reasons for `WF unavailable` include uncertain
+identity, invalid syntax, damaged context or ambiguous raw ordering.
+A failed enclosing check can suppress the row entirely. Never infer
+inactivity from missing detail or reconstruct it from another boot.
+
+Run `python3 check-v130-build.py OLD NEW REBUILT --negative` with
+the v129 and v130 bundle directories and the rebuilt collector.
+Keep the slot, layout, AVB, 20 GB minimum, fresh verified shared-store
+and standalone backups, NV guard and 120-second return checks.
+
+After an approved trial use
+`python3 decode-stock-parent-window.py --foreign --copies DIRECT DROPBOX TAG_FILE`.
+Require the matching trial, intact frame join and adjacent WS, WX and
+WF in both copies. For structural replay alone, feed VO, WR, WC, SD,
+WS, WX and WF in order to `python3 decode-stock-worker.py --foreign`.
+This mode cannot verify retention or paired copies.
+
 ### v129 supplier observations during suspend overlap
 
 The worker's runtime PM walk can overlap a parent suspend on another

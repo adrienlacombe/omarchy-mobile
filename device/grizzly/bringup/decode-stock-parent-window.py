@@ -83,8 +83,10 @@ def decode(lines):
                 parent_statuses=statuses)
 
 
-def paired(direct, copy, tag, *, overlap=False):
+def paired(direct, copy, tag, *, overlap=False, foreign=False):
     """Allow a clipped Android copy only with the exact retained 64 KiB tail."""
+    if overlap and foreign:
+        raise ValueError("choose one diagnostic mode")
     marker = b"grizzly-retain: boot "
     if (not re.fullmatch(rb"[0-9a-f]{32}", tag) or direct.count(marker) != 1
             or not re.search(marker + tag + rb" [0-9a-f]{32}$", direct, re.M)
@@ -95,22 +97,22 @@ def paired(direct, copy, tag, *, overlap=False):
         for blob in (direct, copy)]
     if not copy_rows or direct_rows[-len(copy_rows):] != copy_rows:
         raise ValueError("collector suffix mismatch")
-    prefixes = ("PC ", "VO ", "WR ", "WC ", "WS ", "SD ", "WM ", "WX ")
+    prefixes = ("PC ", "VO ", "WR ", "WC ", "WS ", "SD ", "WM ", "WX ", "WF")
     a, b = [[r for r in rows if r.startswith(prefixes)] for rows in (direct_rows, copy_rows)]
     if (not a or a != b or not a[0].startswith("PC ")
             or any(rows.count("Binder profile intact") != 1 for rows in (direct_rows, copy_rows))):
         raise ValueError("missing or inconsistent evidence")
     worker["vo"]["with_callers"]([r for r in a if r.startswith(("PC ", "VO "))])
-    if overlap:
+    if overlap or foreign:
+        suffix = a[-3:] if foreign else a[-2:]
         for rows in (direct_rows, copy_rows):
             ends = [r for r in rows if r.startswith("frame end ")]
             if (len(ends) != 1 or [v for v in ends[0].split() if v.startswith("joined=")] != ["joined=1"]
                     or any(r.startswith("frame unavailable") for r in rows)):
                 raise ValueError("missing or ambiguous frame join")
-            if not any(x.startswith("WS ") and y.startswith("WX ")
-                       for x, y in zip(rows, rows[1:])):
-                raise ValueError("missing adjacent supplier diagnostic")
-        report = worker["overlap"](a[1:])
+            if not any(rows[i:i+len(suffix)] == suffix for i, row in enumerate(rows) if row.startswith("WS ")):
+                raise ValueError("missing adjacent overlap diagnostics")
+        report = worker["foreign" if foreign else "overlap"](a[1:])
     else:
         report = decode(a[1:])
     return dict(report, caller_counts_checked=True, matching_tail=True)
@@ -119,20 +121,23 @@ def paired(direct, copy, tag, *, overlap=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--copies", type=Path, nargs=3, metavar=("DIRECT", "COPY", "TAG_FILE"))
-    parser.add_argument("--overlap", action="store_true", help="check a WX observation in both copies")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--foreign", action="store_true", help="check a WF observation in both copies")
+    mode.add_argument("--overlap", action="store_true", help="check a WX observation in both copies")
     args = parser.parse_args()
-    if args.overlap and not args.copies:
-        parser.error("--overlap requires --copies")
+    if (args.overlap or args.foreign) and not args.copies:
+        parser.error("overlap diagnostics require --copies")
     try:
         if args.copies:
             direct, copy, tag = args.copies
             data, expected = direct.read_bytes(), tag.read_bytes().strip()
-            if args.overlap:
+            if args.overlap or args.foreign:
                 decision = runpy.run_path(str(Path(__file__).with_name("check-te-decision.py")))
                 decision["verified"](data, expected.decode("ascii"))
-            report = paired(data, copy.read_bytes(), expected, overlap=args.overlap)
+            report = paired(data, copy.read_bytes(), expected, overlap=args.overlap, foreign=args.foreign)
         else:
             report = decode(line.removesuffix("\n") for line in sys.stdin)
         print(json.dumps(report, indent=2))
     except (OSError, ValueError) as exc:
-        sys.exit(f"{'WX' if args.overlap else 'WM'} unavailable: {exc}")
+        kind = "WF" if args.foreign else "WX" if args.overlap else "WM"
+        sys.exit(f"{kind} unavailable: {exc}")
