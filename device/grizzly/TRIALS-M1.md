@@ -12996,7 +12996,7 @@ the [attended check](BRINGUP-M1.md#v106-passive-reset-and-dsi-check).
 
 ###### Attended v106 reset and DSI shutdown
 
-One approved attempt at fork revision `a05263e` answered the
+Adrien Lacombe approved one attempt. Fork revision `a05263e` answered the
 [reset caller question](#offline-v106-reset-and-dsi-shutdown).
 All 13 DX rows formed complete, ordered sequences. In `vs_drm.ko`
 both observed full resets followed DRM postclose. The first ran
@@ -13070,7 +13070,7 @@ and branch selection remain unknown until an attended run.
 
 ###### Attended v107 lane observations
 
-One approved attempt at fork revision `bc10723` answered the
+Adrien Lacombe approved one attempt. Fork revision `bc10723` answered the
 [route question](#offline-v107-lane-observations). All 11 LP rows
 and 13 DX rows agreed on a direct disable from high speed. The
 two successful lane reads in `mipi-dsi2h.ko` belonged to earlier
@@ -13133,7 +13133,7 @@ See the [v108 checklist](BRINGUP-M1.md#v108-passive-platform-votes).
 
 ###### Attended v108 rescue stopped at snapshot validation
 
-One approved attempt at fork revision `e09a176` stopped before a
+Adrien Lacombe approved one attempt. Fork revision `e09a176` stopped before a
 fresh backup. Only the rescue ran. Its vendor boot readback verified.
 The NV guard protected five parents and nine targets. USB configured
 at high speed. At 6.026376 s the reader reported snapshot validation
@@ -13187,7 +13187,7 @@ Hardware acceptance and a fresh verified pair of backups remain open.
 
 ###### Attended v108 platform vote overflow
 
-One approved retry at fork revision `d649c37` completed the
+Adrien Lacombe approved one retry. Fork revision `d649c37` completed the
 [LUN-aware rescue](#offline-v108-rescue-reader-correction). Eight
 targets used sda and devinfo used sdd1. Live acceptance of the sdc
 layout remains untested. The host recovered from one serial stall.
@@ -13244,7 +13244,7 @@ remains open. A firmware reply alone cannot prove physical isolation.
 
 ###### Attended v109 DSI0 vote ordering
 
-One approved attempt at fork revision `99a1cdb` exercised the
+Adrien Lacombe approved one attempt. Fork revision `99a1cdb` exercised the
 [bounded collector](#offline-v109-bounded-platform-votes). Of 84
 events, all 12 DSI0 events survived. The six request and reply pairs
 alternated ON and OFF. All replies returned zero. The remaining
@@ -13336,7 +13336,7 @@ return remain unchanged. No device run yet.
 
 ###### Attended v110 reset power requests
 
-On 2026-12-28 one approved slot B attempt at fork revision `e550077`
+Adrien Lacombe approved one slot B attempt. On 2026-12-28 fork revision `e550077`
 ran the [bounded collector](#offline-v110-reset-power-requests) on
 `6.12.81-android16-6-gf5369e7496cb-ab16467452-4k`. Both postclose
 resets placed the DSI0 ON send and reply inside synchronous BE runtime
@@ -13403,7 +13403,7 @@ requires separate approval. No device trial yet.
 
 ###### Attended v111 DSI0 ON call paths
 
-On 2026-12-28 one approved B attempt with the
+Adrien Lacombe approved one slot B attempt. On 2026-12-28 the
 [v111 collector](BRINGUP-M1.md#v111-dsi0-on-call-paths)
 at `9258219` captured all three DSI0 ON requests. In D1 `vs_drm.ko`,
 the first and last stacks included postclose and software reset.
@@ -13532,7 +13532,7 @@ after separate approval.
 
 ###### Attended v112 runtime resume paths
 
-On 2026-12-28 one approved slot B attempt at fork revision `d50e32e`
+Adrien Lacombe approved one slot B attempt. On 2026-12-28 fork revision `d50e32e`
 ran the [v112 collector](bringup/README.md#v112-runtime-resume-paths).
 All three DSI0 ON stacks had the same three adjacent return classes.
 In unwind order these were callback, supplier, parent (`CSP`).
@@ -13672,7 +13672,7 @@ after separate approval.
 
 ###### Attended v113 DSI0 supplier identity
 
-On 2026-12-28 one approved slot B attempt at fork revision `54dbf40`
+Adrien Lacombe approved one slot B attempt. On 2026-12-28 fork revision `54dbf40`
 ran the [v113 collector](bringup/README.md#v113-dsi0-supplier-identity).
 **Supplier identity remains unconfirmed.** The three DSI0 ON stacks
 again had callback, supplier, parent in unwind order. Each send and
@@ -13826,7 +13826,7 @@ separate approval.
 
 ###### Attended v114 DSI0 get windows
 
-On 2026-12-28 one approved slot B attempt at fork revision `52a13ca`
+Adrien Lacombe approved one slot B attempt. On 2026-12-28 fork revision `52a13ca`
 ran the [v114 collector](bringup/README.md#v114-dsi0-get-windows).
 The second rendering worked on D1. All three DSI0 ON pairs matched
 the named virtual supplier `genpd:0:f600000.dc9x00` within their
@@ -13966,7 +13966,7 @@ attempt](BRINGUP-M1.md#v115-dsi0-resume-entry-paths).
 
 ###### Attended v115 DSI0 resume entry paths
 
-On 2026-12-28 one approved slot B attempt at fork revision `305d85a`
+Adrien Lacombe approved one slot B attempt. On 2026-12-28 fork revision `305d85a`
 ran the [v115 collector](bringup/README.md#v115-dsi0-resume-entry-paths).
 **All four gets traversed the DSI0 supplier path.** The private
 resume trigger worked on D1. All four entry stacks matched the
